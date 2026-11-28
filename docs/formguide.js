@@ -1614,7 +1614,13 @@
     const races = groupBy(card.runs, (r) => r.race);
     const nums = Object.keys(races).map(Number).sort((a, b) => a - b);
     $("#m-races").textContent = nums.length; $("#m-runners").textContent = card.runs.filter((r) => !isScr(r)).length;
-    goingChanges($("#meta"), nums.map((k) => races[k][0]));
+    // only a real change once racing is under way: run races carry the official rating; races still to come are
+    // added only when their fields all agree (fields loaded at different times can disagree before anything has run)
+    if (!up) {
+      const ran = nums.filter((k) => !upR(k)), toCome = nums.filter((k) => upR(k));
+      const comeGoings = new Set(toCome.map((k) => goingLabel(races[k][0])).filter(Boolean));
+      if (ran.length) goingChanges($("#meta"), [...ran, ...(comeGoings.size === 1 ? toCome : [])].map((k) => races[k][0]));
+    }
     if (up) { $("#m-first-box").classList.remove("hidden"); $("#m-first").textContent = fmtTime(card.runs.map((r) => r.start_time).filter(Boolean).sort()[0]) || "—"; }
     $("#m-going").textContent = goingLabel(card.runs[0] || {}) || "—";
     trackLeaders($("#leaders"), t, card.runs[0], card.runs);
