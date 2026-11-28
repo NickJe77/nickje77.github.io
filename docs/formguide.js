@@ -2118,7 +2118,11 @@
       get(`/api/last-start-winners?races=${encodeURIComponent(JSON.stringify(woKeys.slice(i * 40, i * 40 + 40).map((k) => { const [a, b, c] = k.split("|"); return [a, b, Number(c)]; })))}&before=${d}`).catch(() => ({}))))));
     const woOf = (h, self) => { const x = WO[`${String(h.track).toUpperCase()}|${h.date}|${h.race}`]; if (!x) return "";
       const n = (x.winners || []).filter((w) => nameKey(w.horse || "") !== nameKey(self)).length; return `<span class="${n ? "rbwo" : "mini"}">${n}wo</span>`; };
-    const at84 = (h) => { const a = num(h.pos_800), b = num(h.pos_400); return a || b ? `${a || "–"}-${b || "–"}` : ""; };
+    // where it settled, the same way as on the site: position at the 1200m in races of 1400m+, otherwise at the 800m
+    const settledAt = (h) => { const at = (v) => { const n = parseInt(v, 10); return n > 0 ? n : null; };
+      const st = num(h.distance) >= 1400 && at(h.pos_1200) ? at(h.pos_1200) : at(h.pos_800), n = parseInt(h.starters, 10);
+      if (!st || !n) return "";
+      return st === 1 ? "Leader" : n < 2 ? "" : (st - 1) / (n - 1) <= 0.25 ? "On Pace" : (st - 1) / (n - 1) <= 0.55 ? "Midfield" : (st - 1) / (n - 1) <= 0.8 ? "Off Pace" : "Backmarker"; };
     const figTxt = (L) => { if (L === null) return ""; const k = Math.min(1, Math.abs(L) / 8), a = (0.12 + 0.38 * k).toFixed(2);
       return `<span class="fpill ${L > 0 ? "fplus" : L < 0 ? "fminus" : ""}" style="background:${L > 0 ? `rgba(22,163,74,${a})` : L < 0 ? `rgba(220,38,38,${a})` : "#eef0f3"}">${L > 0 ? "+" : L < 0 ? "−" : ""}${Math.abs(L).toFixed(1)}L</span>`; };
     const rec = (x) => x && x.n ? x.text : "—";
@@ -2137,7 +2141,7 @@
            ["Distance", "1200m", "Race distance"], ["Going", "Good 4", "Track rating"], ["Class", "BM70", "Class or grade of the race"],
            ["Winners out", "2wo", "How many other horses from that race have won since (before this meeting)"],
            ["Barrier", "b5", "Barrier it jumped from"], ["Weight", "58kg", "Weight it carried"], ["Jockey", "J Kah", "Jockey that day (first initial)"],
-           ["800m-400m", "6-3", "Its position in the running at the 800m and at the 400m (– = not recorded)"], ["SP", "$4.60", "Starting price"],
+           ["Settled", "Midfield", "Where it settled in the running: Leader, On Pace (front quarter), Midfield, Off Pace or Backmarker (last fifth). Taken at the 1200m in races of 1400m or more, otherwise at the 800m. Blank = not recorded"], ["SP", "$4.60", "Starting price"],
            ["1st / 2nd", "1st Fast Lad 57", "The winner and its weight, or if this horse won, the runner-up"],
            ["Time", "1:09.85", "Winning time of the race"], ["Margin", "1.5L", "Lengths behind the winner (or the winning margin if it won)"],
            ["Speed", "+1.2L", "Lengths faster (+) or slower (−) than the average winner of that class at that track, distance and going"],
@@ -2173,7 +2177,7 @@
           const gd = (g) => rec(record(prior.filter((h) => going(h) === g)));
           const last3 = prior.slice(0, 5).map((h) => { const e = exOf(h), other = pos(h) === 1 ? e.second : e.first, cm = (e.stewards || {})[r.horse_key];
             return `<tr><td class="${["", "p1", "p2", "p3"][pos(h)] || ""}"><b>${posLabel(h)}</b>${h.starters ? "/" + esc(h.starters) : ""}</td><td>${esc(track(h.track, h).name)}</td><td>${fmtDate(h.date)}</td><td>${dash(h.distance)}m</td>
-            <td>${esc(goingLabel(h)) || "—"}</td><td>${esc(classLabel(h) || "")}</td><td>${woOf(h, r.horse)}</td><td>${h.barrier ? "b" + esc(h.barrier) : ""}</td><td>${h.weight ? esc(h.weight) + "kg" : ""}</td><td>${esc(shortJ(h.jockey))}</td><td class="rb84">${at84(h)}</td><td>${dash(h.starting_odds)}</td>
+            <td>${esc(goingLabel(h)) || "—"}</td><td>${esc(classLabel(h) || "")}</td><td>${woOf(h, r.horse)}</td><td>${h.barrier ? "b" + esc(h.barrier) : ""}</td><td>${h.weight ? esc(h.weight) + "kg" : ""}</td><td>${esc(shortJ(h.jockey))}</td><td class="rb84">${settledAt(h)}</td><td>${dash(h.starting_odds)}</td>
             <td class="rbwho">${other ? `${pos(h) === 1 ? "2nd " : "1st "}${esc(other.horse)}${other.weight ? " " + esc(other.weight) : ""}` : ""}</td><td>${timeCell(h)}</td><td>${marginTxt(pos(h) === 1 && e.second ? { ...h, win_margin: e.second.margin } : h)}</td><td title="Lengths faster (+) or slower (−) than the average winner of this class here">${figTxt(lengthsVsAvg(h, avgs))}</td></tr>`
               + (cm ? `<tr class="rbstew"><td></td><td colspan="15">🗒 ${esc(cm)}</td></tr>` : ""); }).join("");
           const f5 = prior.slice(0, 5).map((h) => lengthsVsAvg(h, avgs)).filter((x) => x !== null), fig = f5.length ? Math.round(f5.reduce((a, b) => a + b, 0) / f5.length * 10) / 10 : null;
