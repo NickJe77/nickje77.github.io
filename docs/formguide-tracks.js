@@ -282,6 +282,7 @@ window.TRACKS = {
   "KYTO": ["Kyoto", "JPN", "International"],
   "L RG": ["Lightning Ridge", "NSW", "Country"],
   "LARO": ["La Roche-Posay", "FR", "International"],
+  "LARK": ["Lark Hill", "WA", "Provincial"],
   "LAUN": ["Launceston", "TAS", "Metro"],
   "LAYT": ["Laytown", "IRE", "International"],
   "LCHP": ["Longchamp", "FR", "International"],
