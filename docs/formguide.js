@@ -14,7 +14,7 @@
   const DAY = 86400000;
   const toDate = (iso) => new Date(iso + "T12:00:00");
   const days = (a, b) => Math.round((toDate(b) - toDate(a)) / DAY);
-  const todayISO = () => new Date(Date.now() + 10 * 3600000).toISOString().slice(0, 10);
+  const todayISO = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Australia/Melbourne" }).format(new Date());
   const fmtDate = (iso, long) => !iso ? "" : toDate(iso).toLocaleDateString("en-AU",
     long ? { weekday: "long", day: "numeric", month: "long", year: "numeric" } : { day: "2-digit", month: "short", year: "2-digit" });
   const num = (v) => { const n = parseFloat(String(v ?? "").replace(/[^0-9.\-]/g, "")); return isNaN(n) ? null : n; };
@@ -1222,7 +1222,8 @@
       rows.innerHTML = L.map((m) => `<tr><td class="name"><a href="?date=${data.date}&track=${encodeURIComponent(m.track)}" data-t="${esc(m.track)}">${esc(m.t.name)}</a></td>
         <td>${esc(m.t.state) || "—"}</td><td>${m.heats}${m.jumpouts ? ' <span class="mini">incl. jump-outs</span>' : ""}</td><td>${m.runners}</td><td>${esc(goingLabel(m)) || "—"}</td>
         <td><a class="btn" href="?date=${data.date}&track=${encodeURIComponent(m.track)}" data-t="${esc(m.track)}">Results →</a></td></tr>`).join("")
-        || `<tr><td colspan="6">No trials${data.meetings.length ? " match" : " on this date"}.</td></tr>`;
+        || `<tr><td colspan="6">No trials${data.meetings.length ? " match" : " on this date"}.${!data.meetings.length && data.prev ? ` <a href="#" id="tprevlink">See the latest trials (${esc(fmtDate(data.prev, true))}) →</a>` : ""}</td></tr>`;
+      const pl = $("#tprevlink"); if (pl) pl.onclick = (e) => { e.preventDefault(); load(data.prev); };
     }
     async function showCard(code) {
       const m = list().find((x) => String(x.track).toUpperCase() === code.toUpperCase()) || { ...data.meetings.find((x) => String(x.track).toUpperCase() === code.toUpperCase()) };
@@ -1317,7 +1318,7 @@
     $("#date").onchange = () => load($("#date").value);
     $("#prev").onclick = () => data && data.prev && load(data.prev);
     $("#next").onclick = () => data && data.next && load(data.next);
-    load(qs("date"));
+    load(qs("date") || todayISO());
   };
 
   pages["form-guide"] = async function () {
@@ -1389,7 +1390,7 @@
     $("#date").onchange = () => load($("#date").value);
     $("#prev").onclick = () => data && data.prev && load(data.prev);
     $("#next").onclick = () => data && data.next && load(data.next);
-    load(qs("date"));
+    load(qs("date") || todayISO());
   };
 
   // ---------------------------------------------- 2. Meeting
