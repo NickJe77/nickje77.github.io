@@ -1271,7 +1271,10 @@
         const fmtS = (x) => x < 60 ? x.toFixed(2) : Math.floor(x / 60) + ":" + (x % 60).toFixed(2).padStart(5, "0");
         const wt = heatT(H), same = nums.filter((k) => kindOf(heats[k]) === kindOf(H) && heatT(heats[k]) !== null);
         const bestN = same.sort((x, y) => heatT(heats[x]) - heatT(heats[y]) || x - y)[0];
-        const heatTime = wt === null ? "" : ` · ${fmtS(wt)} <span class="heatbest">${same.length < 2 ? "" : bestN === n ? "(Best of the day)" : `(Best ${fmtS(heatT(heats[bestN]))} – <a href="#heat${bestN}">Heat ${bestN}</a>)`}</span>`;
+        // fastest heat over this distance across every kind of trial that morning
+        const allD = nums.filter((k) => num(heats[k][0].distance) === num(h0.distance) && heatT(heats[k]) !== null).sort((x, y) => heatT(heats[x]) - heatT(heats[y]) || x - y);
+        const morningBest = allD.length >= 2 && allD[0] === n;
+        const heatTime = wt === null ? "" : ` · ${fmtS(wt)} <span class="heatbest">${morningBest ? "(Best of the morning)" : same.length < 2 ? "" : bestN === n ? "(Best of the day)" : `(Best ${fmtS(heatT(heats[bestN]))} – <a href="#heat${bestN}">Heat ${bestN}</a>)`}</span>`;
         return `<section class="panel" id="heat${n}"><div class="panelhead"><span>Heat ${n} · ${esc(raceName(h0.race_name) || kind)}${heatTime}</span>
           <span class="mini">${[num(h0.distance) ? num(h0.distance) + "m" : "", goingLabel(h0), H.length + " runners"].filter(Boolean).join(" · ")}</span></div>
           ${woBox(H)}
