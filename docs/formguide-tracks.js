@@ -521,6 +521,7 @@ window.TRACKS = {
   "TOW": ["Towong", "VIC", "Picnic"],
   "TOWN": ["Townsville", "QLD", "Provincial"],
   "TRAN": ["Trangie", "NSW", "Country"],
+  "TRAR": ["Traralgon", "VIC", "Country"],
   "TREN": ["Trentham", "NZ", "International"],
   "TTHM": ["Tottenham", "NSW", "Picnic"],
   "TUMB": ["Tumbarumba", "NSW", "Country"],
