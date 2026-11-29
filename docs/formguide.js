@@ -767,15 +767,16 @@
   // ------------------------------------------------------------ rail history: last 5 meetings here, and where the winners came from
   async function railHistory(host, code, r0, d, mode) {
     if (!host) return;
-    let today = String(r0.rail || "").trim();
-    if (!today) {        // results days: the rail isn't on the runners, so look it up
+    const aus = track(code, r0).aus;          // overseas meetings: no rail or running positions, just the barriers
+    let today = aus ? String(r0.rail || "").trim() : "";
+    if (!today && aus) {        // results days: the rail isn't on the runners, so look it up
       const x = await get(`/api/rail-of?tracks=${encodeURIComponent(sameTrackCodes(code, r0).join(","))}&date=${d}`).catch(() => null);
       today = String((x && x.rail) || "").trim();
       if (today) { r0 = { ...r0, rail: today }; const m = $("#meta"); if (m && !/Rail:/.test(m.textContent)) m.textContent += " · Rail: " + today; }
     }
     const rk = (x) => { const t = String(x || "").toLowerCase().trim(), m = t.match(/(\d+(?:\.\d+)?)/);   // "+9m" = "Out 9m Entire Circuit"
       return m ? (Number(m[1]) === 0 ? "true" : Number(m[1]) + "m") : /true/.test(t) ? "true" : t.replace(/[^a-z0-9]/g, ""); };
-    mode = mode || (today ? "same" : "last");
+    mode = aus ? (mode || (today ? "same" : "last")) : "last";
     const codes = encodeURIComponent(sameTrackCodes(code, r0).join(","));
     let H; try { H = await get(`/api/rail-history?tracks=${codes}&before=${d}&n=5${mode === "same" ? "&same=" + encodeURIComponent(today) : ""}`); } catch (e) { return; }
     if (!H) return;
@@ -784,19 +785,20 @@
     const tr = track(code, r0);
     const cell = (m, k) => { const top = Math.max(...SETTLE.map((x) => m[x])); return `<td class="${m[k] && m[k] === top ? "railtop" : ""}">${m[k] || "·"}</td>`; };
     const bcell = (m, k) => { const top = Math.max(...Object.values(m.bar)); return `<td class="${m.bar[k] && m.bar[k] === top ? "railtop" : ""}">${m.bar[k] || "·"}</td>`; };
-    const title = mode === "same" ? `Rail positions · last ${H.length} meeting${H.length === 1 ? "" : "s"} at ${esc(tr.name)} with the rail ${esc(today)}`
+    const showGoing = H.some((m) => m.going);
+    const title = !aus ? `Winners' barriers · last ${H.length} meeting${H.length === 1 ? "" : "s"} at ${esc(tr.name)}` : mode === "same" ? `Rail positions · last ${H.length} meeting${H.length === 1 ? "" : "s"} at ${esc(tr.name)} with the rail ${esc(today)}`
       : `Rail positions · last ${H.length} meetings at ${esc(tr.name)}`;
     const toggle = today ? `<span class="railtoggle"><button class="filter ${mode === "same" ? "active" : ""}" data-mode="same">Same rail as ${d < todayISO() ? "this meeting" : "today"}</button><button class="filter ${mode === "last" ? "active" : ""}" data-mode="last">Last 5 meetings</button></span>` : "";
-    host.innerHTML = `<div class="rowbetween"><h3 style="margin:0">${title}</h3><span class="mini">${d < todayISO() ? "This meeting's rail" : "Today's rail"}: <b>${esc(today || "not listed yet")}</b> ${toggle}</span></div>
+    host.innerHTML = `<div class="rowbetween"><h3 style="margin:0">${title}</h3>${aus ? `<span class="mini">${d < todayISO() ? "This meeting's rail" : "Today's rail"}: <b>${esc(today || "not listed yet")}</b> ${toggle}</span>` : ""}</div>
       ${mode === "same" && H.length < 5 ? `<p class="mini" style="margin:4px 0 0">Only ${H.length} earlier meeting${H.length === 1 ? "" : "s"} here on this rail.</p>` : ""}
       <div class="tablewrap"><table class="railhist"><thead>
-        <tr><th rowspan="2" class="name">Meeting</th><th rowspan="2" class="name">Rail</th><th rowspan="2">Going</th><th rowspan="2">Races</th><th colspan="5">Where the winners were at the 400m</th><th colspan="3">Winners' barriers (share of field)</th></tr>
-        <tr>${SETTLE.map((k) => `<th>${k}</th>`).join("")}<th>Inside</th><th>Middle</th><th>Outside</th></tr></thead><tbody>
+        <tr><th rowspan="2" class="name">Meeting</th>${aus ? '<th rowspan="2" class="name">Rail</th>' : ""}${aus || showGoing ? '<th rowspan="2">Going</th>' : ""}<th rowspan="2">Races</th>${aus ? '<th colspan="5">Where the winners were at the 400m</th>' : ""}<th colspan="3">Winners' barriers (share of field)</th></tr>
+        <tr>${aus ? SETTLE.map((k) => `<th>${k}</th>`).join("") : ""}<th>Inside</th><th>Middle</th><th>Outside</th></tr></thead><tbody>
         ${H.map((m) => `<tr><td class="name"><a href="${meetingURL(code, m.date)}">${esc(fmtDate(m.date))}</a></td>
-          <td class="name">${esc(m.rail || "—")}${mode === "last" && today && m.rail && rk(m.rail) === rk(today) ? ' <span class="pill sameRail">same as today</span>' : ""}</td>
-          <td>${esc(m.going || "—")}</td><td title="${esc(m.winners.map((w) => `R${w.race}: barrier ${w.barrier || "?"}${w.field ? " of " + w.field : ""}`).join("\n"))}">${m.races}</td>${SETTLE.map((k) => cell(m, k)).join("")}${["Inside", "Middle", "Outside"].map((k) => bcell(m, k)).join("")}</tr>`).join("")}
+          ${aus ? `<td class="name">${esc(m.rail || "—")}${mode === "last" && today && m.rail && rk(m.rail) === rk(today) ? ' <span class="pill sameRail">same as today</span>' : ""}</td>` : ""}
+          ${aus || showGoing ? `<td>${esc(m.going || "—")}</td>` : ""}<td title="${esc(m.winners.map((w) => `R${w.race}: barrier ${w.barrier || "?"}${w.field ? " of " + w.field : ""}`).join("\n"))}">${m.races}</td>${aus ? SETTLE.map((k) => cell(m, k)).join("") : ""}${["Inside", "Middle", "Outside"].map((k) => bcell(m, k)).join("")}</tr>`).join("")}
       </tbody></table></div>
-      <p class="mini" style="margin:6px 0 0">Position at the 400m as a share of the field (1st = Leader). Barriers are split into thirds of each race's field (barrier 8 of 8 = outside, 8 of 15 = middle). Shaded = where most winners came from that day.</p>`;
+      <p class="mini" style="margin:6px 0 0">${aus ? "Position at the 400m as a share of the field (1st = Leader). " : ""}Barriers are split into thirds of each race's field (barrier 8 of 8 = outside, 8 of 15 = middle). Shaded = where most winners came from that day.</p>`;
     host.classList.remove("hidden");
     $$("[data-mode]", host).forEach((b) => b.onclick = () => railHistory(host, code, r0, d, b.dataset.mode));
   }
