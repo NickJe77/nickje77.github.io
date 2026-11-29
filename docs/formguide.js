@@ -401,7 +401,7 @@
     return g.runs;
   }
   // after scratchings the barriers move in: drew 3 with 1 and 2 scratched -> jumps from 1. Only for races still to be
-  // run; the drawn barrier is kept in barrier_drawn and shown beside it ("1 (3)")
+  // run; the drawn barrier is kept in barrier_drawn (not shown)
   const adjustBarriers = (card) => {
     const byRace = {}; (card.runs || []).forEach((r) => (byRace[r.race] ||= []).push(r));
     Object.values(byRace).forEach((runs) => {
@@ -415,8 +415,7 @@
     });
     return card;
   };
-  const barTxt = (r) => r && r.barrier_drawn != null && String(r.barrier_drawn) !== String(r.barrier)
-    ? `${esc(r.barrier)} <span class="mini" title="Drew ${esc(r.barrier_drawn)}; moves in after scratchings">(${esc(r.barrier_drawn)})</span>` : dash(r && r.barrier);
+  const barTxt = (r) => dash(r && r.barrier);                                      // the barrier it jumps from now
   const fixHistory = (card) => {
     adjustBarriers(card);
     // oldest horse in each race of the card (3 = a 3yo-only race), for the age-matched averages
