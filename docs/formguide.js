@@ -400,7 +400,25 @@
     if (sa && sb && sa[1].toUpperCase().replace(/^GBR$/, "GB") !== sb[1].toUpperCase().replace(/^GBR$/, "GB")) return [];
     return g.runs;
   }
+  // after scratchings the barriers move in: drew 3 with 1 and 2 scratched -> jumps from 1. Only for races still to be
+  // run; the drawn barrier is kept in barrier_drawn and shown beside it ("1 (3)")
+  const adjustBarriers = (card) => {
+    const byRace = {}; (card.runs || []).forEach((r) => (byRace[r.race] ||= []).push(r));
+    Object.values(byRace).forEach((runs) => {
+      if (runs.some((r) => parseInt(r.position, 10) > 0)) return;                  // already run
+      const live = runs.filter((r) => !isScr(r) && parseInt(r.barrier, 10) > 0);
+      live.forEach((r) => {
+        if (r.barrier_drawn == null) r.barrier_drawn = r.barrier;
+        const b = parseInt(r.barrier_drawn, 10);
+        r.barrier = String(1 + live.filter((o) => parseInt(o.barrier_drawn ?? o.barrier, 10) < b).length);
+      });
+    });
+    return card;
+  };
+  const barTxt = (r) => r && r.barrier_drawn != null && String(r.barrier_drawn) !== String(r.barrier)
+    ? `${esc(r.barrier)} <span class="mini" title="Drew ${esc(r.barrier_drawn)}; moves in after scratchings">(${esc(r.barrier_drawn)})</span>` : dash(r && r.barrier);
   const fixHistory = (card) => {
+    adjustBarriers(card);
     // oldest horse in each race of the card (3 = a 3yo-only race), for the age-matched averages
     const oldest = {}; (card.runs || []).forEach((r) => { const a = parseInt(r.horse_age, 10) || 0; oldest[r.race] = Math.max(oldest[r.race] || 0, a); });
     (card.runs || []).forEach((r) => { if (r.field_age == null && oldest[r.race]) r.field_age = oldest[r.race]; });
@@ -975,7 +993,7 @@
         <div class="speedmap">${COLS.map((c, ci) => `<div class="mapcol ${fx[ci] > 0 ? "good" : fx[ci] < 0 ? "bad" : ""}" data-col="${ci}"><h4>${c} ${tone(fx[ci])}</h4>${Object.keys(place)
           .filter((k) => place[k].c === ci).sort((a, b) => place[a].o - place[b].o).map((k) => { const r = byKey[k];
             const fin = !upcoming && pos(r) ? ` → ${posLabel(r)}` : "";
-            return `<div class="runner" draggable="true" data-k="${esc(k)}" title="Drag to move">${silk(r)}<span class="rname">${r.number ? esc(r.number) + ". " : ""}${esc(r.horse)} <span class="mini">(b${dash(r.barrier)}${fin})${place[k].guess ? " ?" : ""}</span></span>
+            return `<div class="runner" draggable="true" data-k="${esc(k)}" title="Drag to move">${silk(r)}<span class="rname">${r.number ? esc(r.number) + ". " : ""}${esc(r.horse)} <span class="mini">(b${barTxt(r)}${fin})${place[k].guess ? " ?" : ""}</span></span>
               <span class="nudge"><button data-n="${esc(k)}" data-dc="-1" title="Further forward">◀</button><button data-n="${esc(k)}" data-dy="-1" title="Up">▲</button><button data-n="${esc(k)}" data-dy="1" title="Down">▼</button><button data-n="${esc(k)}" data-dc="1" title="Further back">▶</button></span></div>`; }).join("") || '<span class="mini droph">Drop horses here</span>'}</div>`).join("")}</div>
         <p class="pad note" style="padding-top:0">${upcoming ? "Starting positions are predicted from where each horse settled in its last 5 runs (? = no settling data yet). Within each column, the lowest barrier is on the rail (top)." : "Starting positions are where each horse settled at the 800m (or 400m), with where it finished."}
           Drag horses to change the map, or use the arrows. Your map and pace are saved in this browser.</p>`;
@@ -1168,7 +1186,7 @@
       const s = horseStats(history[r.horse_key] || [], r), scr = isScr(r), dual = scr ? [] : dualOthers(r);
       return `<tr class="${dual.length ? "dualrow" : ""}" style="${scr ? "opacity:.45;text-decoration:line-through" : ""}"><td><b>${dash(r.number)}</b>${Number(r.emergency) === 1 ? ' <span class="pill">EM</span>' : ""}</td>
         <td class="name">${horseCell(r)}${firstAusNote(firstInAus(r, history[r.horse_key]))}${dual.length ? `<div class="mini dualnote"><b>Dual accepted</b> · also ${dual.map((x) =>
-          `<a href="${raceURL({ track: x.track, date: r.date, race: x.race })}">${esc(track(x.track).name)} R${x.race}</a>${x.start_time ? ` <span>${esc(fmtTime(x.start_time))}</span>` : ""}`).join(", ")}</div>` : ""}${r.gear ? `<div class="mini">Gear: ${esc(r.gear)}</div>` : ""}${stewLine(lastStew(r, history))}</td><td>${dash(r.barrier)}</td><td>${wt(r)}</td>
+          `<a href="${raceURL({ track: x.track, date: r.date, race: x.race })}">${esc(track(x.track).name)} R${x.race}</a>${x.start_time ? ` <span>${esc(fmtTime(x.start_time))}</span>` : ""}`).join(", ")}</div>` : ""}${r.gear ? `<div class="mini">Gear: ${esc(r.gear)}</div>` : ""}${stewLine(lastStew(r, history))}</td><td>${barTxt(r)}</td><td>${wt(r)}</td>
         <td>${personLink("jockey", r.jockey)}</td><td>${personLink("trainer", r.trainer)}${((st) => st && st.n < 3
           ? `<div class="mini newstable" title="Previously trained by ${esc(pname(st.from))}"><b>New stable</b> · ${ordStart(st.n + 1)} start<br>was ${esc(pname(st.from))}</div>` : "")(stableStint(r.trainer, history[r.horse_key]))}</td>${lswCell(history[r.horse_key] || [], r)}<td>${s.career.text}</td><td>${s.dist.text}</td><td>${s.going.text}</td>
         <td>${s.daysSince ?? "1st"}</td>${mypCell(r, scr)}<td><button class="star ${b[r.horse] ? "on" : ""}" data-h="${esc(r.horse)}" title="Blackbook">${b[r.horse] ? "★" : "☆"}</button></td></tr>`;
@@ -1712,7 +1730,7 @@
       }
       $("#runners").innerHTML = byFinish(runs).map((r) => {
         const s = horseStats(card.history[r.horse_key] || [], r);
-        return `<tr class="${pos(r) === 1 ? "win" : ""}"><td>${posLabel(r)}</td><td class="name">${horseCell(r)}</td><td>${dash(r.barrier)}</td><td>${personLink("trainer", r.trainer)}</td><td>${personLink("jockey", r.jockey)}</td><td>${dash(r.weight)}</td>
+        return `<tr class="${pos(r) === 1 ? "win" : ""}"><td>${posLabel(r)}</td><td class="name">${horseCell(r)}</td><td>${barTxt(r)}</td><td>${personLink("trainer", r.trainer)}</td><td>${personLink("jockey", r.jockey)}</td><td>${dash(r.weight)}</td>
           <td>${s.last10}</td><td>${s.career.text}</td><td>${dash(r.starting_odds)}</td><td>${marginTxt(r, runs)}</td></tr>`;
       }).join("");
       speedMapEditor($('[data-tabcontent="speed"]'), runs, card.history, false, mapKey(r0));
@@ -1792,7 +1810,7 @@
       const b = book();
       $("#field").innerHTML = runs.map((r) => {
         const s = horseStats(card.history[r.horse_key] || [], r);
-        return `<tr class="${pos(r) === 1 ? "win" : ""}"><td>${posLabel(r)}</td><td class="name">${horseCell(r)}</td><td>${dash(r.barrier)}</td><td>${dash(r.weight)}</td><td>${personLink("jockey", r.jockey)}</td><td>${personLink("trainer", r.trainer)}</td>
+        return `<tr class="${pos(r) === 1 ? "win" : ""}"><td>${posLabel(r)}</td><td class="name">${horseCell(r)}</td><td>${barTxt(r)}</td><td>${dash(r.weight)}</td><td>${personLink("jockey", r.jockey)}</td><td>${personLink("trainer", r.trainer)}</td>
           <td>${s.last5}</td><td>${s.career.text}</td><td>${s.dist.text}</td><td>${dash(r.starting_odds)}</td>
           <td><button class="star ${b[r.horse] ? "on" : ""}" data-h="${esc(r.horse)}" title="Blackbook">${b[r.horse] ? "★" : "☆"}</button></td></tr>`;
       }).join("");
@@ -1937,7 +1955,7 @@
         const i = runs.indexOf(r), p = runs[i + 1];
         return `<tr class="${pos(r) === 1 ? "win" : ""}"><td>${fmtDate(r.date)}</td><td><a href="${meetingURL(r.track, r.date)}">${esc(track(r.track).name)}</a></td>
           <td class="name"><a href="${raceURL(r)}">${esc(raceName(r.race_name)) || "Race " + r.race}</a></td><td>${dash(r.distance)}</td><td>${esc(goingLabel(r)) || "—"}</td><td>${esc(classLabel(r)) || "—"}</td>
-          <td><b>${posLabel(r)}</b>${r.starters ? `<span class="mini">/${esc(r.starters)}</span>` : ""}</td><td>${marginTxt(r)}</td>${raceWOCell(r)}<td>${dash(r.barrier)}</td><td>${dash(r.weight)}</td>
+          <td><b>${posLabel(r)}</b>${r.starters ? `<span class="mini">/${esc(r.starters)}</span>` : ""}</td><td>${marginTxt(r)}</td>${raceWOCell(r)}<td>${barTxt(r)}</td><td>${dash(r.weight)}</td>
           <td>${personLink("jockey", r.jockey)}</td><td>${dash(r.starting_odds)}</td><td>${timeCell(r)}</td>${avgs ? vsAverage(r, avgs) : `<td class="mini">…</td>`}<td>${dash(r.pos_400)}</td><td>${dash(r.pos_800)}</td>
           <td>${p ? fmtDelta(num(r.weight), num(p.weight), "") : "—"}</td><td>${p ? fmtDelta(dist(r), dist(p), "") : "—"}</td>
           <td>${p && classLabel(p) !== classLabel(r) ? esc(classLabel(p) + " → " + classLabel(r)) : "—"}</td></tr>`
@@ -1974,7 +1992,7 @@
       : [...runs].sort((a, b) => (num(a.starting_odds) ?? 999) - (num(b.starting_odds) ?? 999)).slice(0, 4);
     $("#horses").innerHTML = runs.map((r, i) => `<option value="${i}">${esc(r.horse)}</option>`).join("");
     const rowsDef = [
-      ["Silk", (r) => silk(r, true)], up ? ["Number", (r) => `<b>${dash(r.number)}</b>`] : ["Finished", (r) => `<b>${posLabel(r)}</b>`], ["Barrier", (r) => dash(r.barrier)], ["Weight", (r) => wt(r)],
+      ["Silk", (r) => silk(r, true)], up ? ["Number", (r) => `<b>${dash(r.number)}</b>`] : ["Finished", (r) => `<b>${posLabel(r)}</b>`], ["Barrier", (r) => barTxt(r)], ["Weight", (r) => wt(r)],
       ["Jockey", (r) => personLink("jockey", r.jockey)], ["Trainer", (r) => personLink("trainer", r.trainer)], up ? ["Gear changes", (r) => dash(r.gear)] : ["Starting price", (r) => dash(r.starting_odds)],
       ["Recent form", (r) => stats.get(r).last10], ["Career", (r) => stats.get(r).career.text], ["At this distance", (r) => stats.get(r).dist.text],
       ["On this going", (r) => stats.get(r).going.text], ["At this track", (r) => stats.get(r).track.text], ["With this jockey", (r) => stats.get(r).jockey.text],
@@ -2120,7 +2138,7 @@
           <div class="skimg">${r.silk ? `<img src="${esc(r.silk)}" alt="">` : `<span class="silk none big"></span>`}</div>
           <div class="sknum">${esc(r.number || "")}</div>
           <div class="skname">${esc(r.horse)}${isScr(r) ? " <small>SCR</small>" : ""}</div>
-          <div class="skmeta">${r.barrier ? `Barrier ${esc(r.barrier)}` : ""}${r.jockey ? `<br>${esc(pname(r.jockey))}` : ""}${r.trainer ? `<br><span>${esc(pname(r.trainer))}</span>` : ""}</div></div>`).join("")}</div></section>`;
+          <div class="skmeta">${r.barrier ? `Barrier ${barTxt(r)}` : ""}${r.jockey ? `<br>${esc(pname(r.jockey))}` : ""}${r.trainer ? `<br><span>${esc(pname(r.trainer))}</span>` : ""}</div></div>`).join("")}</div></section>`;
     }).join("");
     const pageEach = $("#skpage"); pageEach.onchange = () => out.classList.toggle("skpaged", pageEach.checked);
     // wait for every silk to load before printing, so none are missing from the PDF
@@ -2217,7 +2235,7 @@
           ${sorted.map((r) => { const p = card.history[r.horse_key] || [], x = horseStats(p, r);
             return isScr(r) ? `<tr class="scr"><td>${esc(r.number || "")}</td><td></td><td class="name"><s>${esc(r.horse)}</s></td><td colspan="7" class="mini">scratched</td></tr>`
               : `<tr><td><b>${esc(r.number || "")}</b></td><td class="rbform">${x.last10 || "—"}</td><td class="name"><b>${esc(r.horse)}</b>${Number(r.emergency) === 1 ? " (EM)" : ""}${firstInAus(r, p) ? ' <span class="rbaus">1st in Aus</span>' : ""}</td><td>${x.career.text}</td>
-                 <td class="name">${esc(pname(r.trainer) || "—")}</td><td class="name">${esc(shortJ(r.jockey) || "—")}</td><td>${dash(r.barrier)}</td><td>${wt(r)}</td><td>${x.daysSince ?? "1st"}</td><td class="rbprice"></td></tr>`; }).join("")}</tbody></table>
+                 <td class="name">${esc(pname(r.trainer) || "—")}</td><td class="name">${esc(shortJ(r.jockey) || "—")}</td><td>${barTxt(r)}</td><td>${wt(r)}</td><td>${x.daysSince ?? "1st"}</td><td class="rbprice"></td></tr>`; }).join("")}</tbody></table>
         ${live.some((r) => r.gear) ? `<p class="rbgear"><b>Gear changes:</b> ${live.filter((r) => r.gear).map((r) => `No. ${esc(r.number || "")} <b>${esc(r.horse)}</b>: ${esc(r.gear)}`).join(" · ")}</p>` : ""}
         ${sorted.map((r) => {
           const prior = card.history[r.horse_key] || [], s = horseStats(prior, r), scr = isScr(r);
@@ -2230,7 +2248,7 @@
               + (cm ? `<tr class="rbstew"><td></td><td colspan="15">🗒 ${esc(cm)}</td></tr>` : ""); }).join("");
           const f5 = prior.slice(0, 5).map((h) => lengthsVsAvg(h, avgs)).filter((x) => x !== null), fig = f5.length ? Math.round(f5.reduce((a, b) => a + b, 0) / f5.length * 10) / 10 : null;
           return `<div class="rbrunner"><div class="rbtop"><span class="rbnum">${esc(r.number || "")}</span>${silk(r)}
-              <div class="rbname"><b>${esc(r.horse)}</b>${Number(r.emergency) === 1 ? ' <span class="pill">EM</span>' : ""}<div class="mini">Barrier ${dash(r.barrier)} · ${wt(r)}kg · ${esc(shortJ(r.jockey) || "—")} · Trainer: ${esc(pname(r.trainer) || "—")}</div>${firstAusNote(firstInAus(r, prior))}</div>
+              <div class="rbname"><b>${esc(r.horse)}</b>${Number(r.emergency) === 1 ? ' <span class="pill">EM</span>' : ""}<div class="mini">Barrier ${barTxt(r)} · ${wt(r)}kg · ${esc(shortJ(r.jockey) || "—")} · Trainer: ${esc(pname(r.trainer) || "—")}</div>${firstAusNote(firstInAus(r, prior))}</div>
               <div class="rbcareer"><div><span class="mini">Career</span> <b>${s.career.text}</b></div><div><span class="mini">Last 10</span> <b>${s.last10 || "—"}</b></div>${fig === null ? "" : `<div><span class="mini">Speed (${f5.length} run${f5.length === 1 ? "" : "s"})</span> <b>${figTxt(fig)}</b></div>`}</div></div>
             <div class="rbstats">Track ${rec(s.track)} · Dist ${rec(s.dist)} · Trk/Dist ${rec(s.trackDist)} · Good ${gd("Good")} · Soft ${gd("Soft")} · Heavy ${gd("Heavy")} · 1st up ${rec(s.firstUp)} · 2nd up ${rec(s.secondUp)} · 3rd up ${rec(s.thirdUp)} · ${s.daysSince === null ? "First starter" : s.daysSince + " days since run"}${((w) => w ? ` · ${days(w.date, d)} days since win` : prior.length ? " · no wins yet" : "")(prior.find((h) => pos(h) === 1))}${r.gear ? ` · <b>Gear:</b> ${esc(r.gear)}` : ""}</div>
             ${last3 ? `<table class="rblast">${last3}</table>` : `<p class="mini" style="margin:2px 0 0">No race starts yet.</p>`}</div>`;
