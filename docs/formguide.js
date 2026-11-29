@@ -271,6 +271,19 @@
     const byTrainer = {};
     keys.forEach((k) => units[k].forEach((r) => trainerKeys(r.trainer).forEach((t) => (byTrainer[t] ||= new Set()).add(k))));
     Object.values(byTrainer).forEach((set) => { const l = [...set]; l.slice(1).forEach((k) => join(l[0], k)); });
+    // the same trainer spelt slightly differently by another country's results ("F Graffard" in France, "F Graffal" in
+    // Japan): same initial, the first 5 letters of the surname alike and at most 2 letters different -> same horse.
+    // Only across regions, so two local stables with similar names are never mixed up.
+    const near = (a, b) => {
+      if (a === b || a.length < 6 || b.length < 6 || a.slice(0, 6) !== b.slice(0, 6)) return false;
+      const d = Array.from({ length: b.length + 1 }, (_, j) => j);
+      for (let i = 1; i <= a.length; i++) { let prev = d[0]; d[0] = i;
+        for (let j = 1; j <= b.length; j++) { const t = d[j]; d[j] = Math.min(d[j] + 1, d[j - 1] + 1, prev + (a[i - 1] === b[j - 1] ? 0 : 1)); prev = t; } }
+      return d[b.length] <= 2;
+    };
+    const tks = Object.keys(byTrainer);
+    tks.forEach((a, i) => tks.slice(i + 1).forEach((b) => { if (!near(a, b)) return;
+      byTrainer[a].forEach((x) => byTrainer[b].forEach((y) => { if (x.split("|")[0] !== y.split("|")[0]) join(x, y); })); }));
     // within a region: join stables one after the other; keep apart stables racing at the same time
     const span = (k) => { const ds = keys.filter((x) => find(x) === k).flatMap((x) => units[x].map((r) => r.date)).sort(); return [ds[0], ds[ds.length - 1]]; };
     const runsIn = (k) => keys.filter((x) => find(x) === k).flatMap((x) => units[x]);
