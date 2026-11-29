@@ -262,11 +262,15 @@
       if (!o || (!TRACKS[String(o.track).toUpperCase()] && TRACKS[String(r.track).toUpperCase()])) once.set(k, r);
     });
     runs = [...once.values()];
-    const units = {};                                   // region|trainer -> runs
-    runs.forEach((r) => { const k = regionOf(r) + "|" + (trainerKeys(r.trainer)[0] || "?"); (units[k] ||= []).push(r); });
+    // country-of-birth suffix when the results give one: "Beyond Question (NZ)" and "Beyond Question (IRE)" can never be
+    // the same horse. Most runs have none (Australian-breds, many overseas results) and those can go with either.
+    const sfx = (r) => { const m = String(r.horse || "").match(/\(([A-Za-z]{2,4})\)\s*$/); return m ? m[1].toUpperCase().replace(/^GBR$/, "GB") : ""; };
+    const units = {};                                   // region|trainer|suffix -> runs
+    runs.forEach((r) => { const k = regionOf(r) + "|" + (trainerKeys(r.trainer)[0] || "?") + "|" + sfx(r); (units[k] ||= []).push(r); });
     const keys = Object.keys(units), parent = Object.fromEntries(keys.map((k) => [k, k]));
+    const bred = Object.fromEntries(keys.map((k) => [k, k.split("|")[2]]));      // per group: its suffix, if any run has one
     const find = (k) => parent[k] === k ? k : (parent[k] = find(parent[k]));
-    const join = (a, b) => { a = find(a); b = find(b); if (a !== b) parent[b] = a; };
+    const join = (a, b) => { a = find(a); b = find(b); if (a === b || (bred[a] && bred[b] && bred[a] !== bred[b])) return false; parent[b] = a; bred[a] ||= bred[b]; return true; };
     // the same trainer (or partner) anywhere = the same horse (an Irish raider in Melbourne)
     const byTrainer = {};
     keys.forEach((k) => units[k].forEach((r) => trainerKeys(r.trainer).forEach((t) => (byTrainer[t] ||= new Set()).add(k))));
@@ -300,7 +304,8 @@
     const byRegion = {};
     keys.forEach((k) => (byRegion[k.split("|")[0]] ||= new Set()).add(find(k)));
     Object.values(byRegion).forEach((set) => {
-      const roots = [...set].filter((k) => !k.endsWith("|?"));
+      const noTrainer = (k) => k.split("|")[1] === "?";
+      const roots = [...set].filter((k) => !noTrainer(k));
       let changed = true;
       while (changed) {
         changed = false;
@@ -308,15 +313,15 @@
         for (let i = 0; i < live.length && !changed; i++) for (let j = i + 1; j < live.length && !changed; j++) {
           const A = live[i], B = live[j], gap = days(A.s[1], B.s[0]);
           // one ends (give or take two weeks) before the other starts: same horse, new stable
-          if (gap >= -14 && gap <= 1095 && !live.some((C, n) => n !== i && n !== j && C.s[0] < B.s[0] && C.s[1] > A.s[1])) { join(A.k, B.k); changed = true; }
+          if (gap >= -14 && gap <= 1095 && !live.some((C, n) => n !== i && n !== j && C.s[0] < B.s[0] && C.s[1] > A.s[1])) { if (join(A.k, B.k)) changed = true; }
           // a stint with another stable that sits in a break between A's runs, then back to A (Grantham -> Leek for a
           // Melbourne spring -> Grantham): A never raced while B did, and the ages agree -> same horse
-          else if (nested(A.k, B.k) || nested(B.k, A.k)) { join(A.k, B.k); changed = true; }
+          else if (nested(A.k, B.k) || nested(B.k, A.k)) { if (join(A.k, B.k)) changed = true; }
         }
       }
       // runs with no trainer go with the biggest group in that region
-      [...set].filter((k) => k.endsWith("|?")).forEach((k) => {
-        const others = [...new Set(roots.map(find))];
+      [...set].filter(noTrainer).forEach((k) => {
+        const others = [...new Set(roots.map(find))].filter((o) => !(bred[o] && bred[find(k)] && bred[o] !== bred[find(k)]));
         if (others.length) join(others.sort((a, b) => keys.filter((x) => find(x) === b).reduce((n, x) => n + units[x].length, 0) - keys.filter((x) => find(x) === a).reduce((n, x) => n + units[x].length, 0))[0], k);
       });
     });
