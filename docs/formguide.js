@@ -253,6 +253,23 @@
   const stableArrivals = (t) => arrivalsFor[stableKey(t)] ||= get(`/api/stable-arrivals?trainer=${encodeURIComponent(t)}`).catch(() => null);
   // Groups of runs that are one horse. Within a country, different trainers at the same time = different horses;
   // a trainer change from one period to the next = the same horse changing stables.
+  // two trainer keys that are the same name spelt slightly differently ("fgraffard" / "fgraffal")
+  const nearName = (a, b) => {
+    if (a === b || a.length < 6 || b.length < 6 || a.slice(0, 6) !== b.slice(0, 6)) return false;
+    const d = Array.from({ length: b.length + 1 }, (_, j) => j);
+    for (let i = 1; i <= a.length; i++) { let prev = d[0]; d[0] = i;
+      for (let j = 1; j <= b.length; j++) { const t = d[j]; d[j] = Math.min(d[j] + 1, d[j - 1] + 1, prev + (a[i - 1] === b[j - 1] ? 0 : 1)); prev = t; } }
+    return d[b.length] <= 2;
+  };
+  // the way a trainer's name is usually written in this horse's runs, so one misspelt result ("F Graffal" in Japan)
+  // doesn't become the name on the page
+  const usualTrainer = (t, runs) => {
+    const k = trainerKeys(t)[0]; if (!k || !runs || !runs.length) return t;
+    const n = {}; runs.forEach((r) => { const rk = trainerKeys(r.trainer)[0]; if (rk && (rk === k || nearName(rk, k))) n[r.trainer] = (n[r.trainer] || 0) + 1; });
+    const best = Object.entries(n).sort((a, b) => b[1] - a[1])[0];
+    return best && best[1] > (n[t] || 0) ? best[0] : t;
+  };
+
   function horseGroups(runs) {
     // the same run stored twice under two codes for one track (SING and SINGAPORE): keep one, preferring a known code
     const once = new Map();
@@ -278,15 +295,8 @@
     // the same trainer spelt slightly differently by another country's results ("F Graffard" in France, "F Graffal" in
     // Japan): same initial, the first 5 letters of the surname alike and at most 2 letters different -> same horse.
     // Only across regions, so two local stables with similar names are never mixed up.
-    const near = (a, b) => {
-      if (a === b || a.length < 6 || b.length < 6 || a.slice(0, 6) !== b.slice(0, 6)) return false;
-      const d = Array.from({ length: b.length + 1 }, (_, j) => j);
-      for (let i = 1; i <= a.length; i++) { let prev = d[0]; d[0] = i;
-        for (let j = 1; j <= b.length; j++) { const t = d[j]; d[j] = Math.min(d[j] + 1, d[j - 1] + 1, prev + (a[i - 1] === b[j - 1] ? 0 : 1)); prev = t; } }
-      return d[b.length] <= 2;
-    };
     const tks = Object.keys(byTrainer);
-    tks.forEach((a, i) => tks.slice(i + 1).forEach((b) => { if (!near(a, b)) return;
+    tks.forEach((a, i) => tks.slice(i + 1).forEach((b) => { if (!nearName(a, b)) return;
       byTrainer[a].forEach((x) => byTrainer[b].forEach((y) => { if (x.split("|")[0] !== y.split("|")[0]) join(x, y); })); }));
     // within a region: join stables one after the other; keep apart stables racing at the same time
     const span = (k) => { const ds = keys.filter((x) => find(x) === k).flatMap((x) => units[x].map((r) => r.date)).sort(); return [ds[0], ds[ds.length - 1]]; };
@@ -1860,8 +1870,8 @@
     $("#horseName").textContent = disp.toUpperCase();
     $("#silk").innerHTML = silk(last.silk ? last : next || last, true);
     // current trainer: from the next start's field if there is one, else the last start
-    if (next && next.trainer) { $("#trainerlabel").textContent = "Trainer"; $("#trainer").innerHTML = personLink("trainer", next.trainer); }
-    else $("#trainer").innerHTML = personLink("trainer", last.trainer);
+    if (next && next.trainer) { $("#trainerlabel").textContent = "Trainer"; $("#trainer").innerHTML = personLink("trainer", usualTrainer(next.trainer, runs)); }
+    else $("#trainer").innerHTML = personLink("trainer", usualTrainer(last.trainer, runs));
     $("#star").onclick = () => { toggleBook(disp); star(disp); }; star(disp);
     if (!$("#cmpbtn")) $("#star").insertAdjacentHTML("afterend", `<a id="cmpbtn" class="btn" style="margin-left:8px" href="comparison.html?a=${encodeURIComponent(disp)}">Compare ⇄</a>`);
 
