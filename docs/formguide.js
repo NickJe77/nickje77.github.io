@@ -383,11 +383,22 @@
   // the runs that belong to the same horse as "ref" (a run or a field entry)
   function sameHorse(runs, ref) {
     if (!runs || !runs.length || !ref) return runs || [];
-    const gs = horseGroups(runs); if (gs.length < 2) return runs;
-    const tk = new Set(trainerKeys(ref.trainer)), rg = regionOf(ref);
-    const g = gs.find((x) => x.runs.some((r) => trainerKeys(r.trainer).some((k) => tk.has(k))))
-      || gs.filter((x) => x.regions.has(rg)).sort((a, b) => Math.abs(days(a.latest.date, ref.date || todayISO())) - Math.abs(days(b.latest.date, ref.date || todayISO())))[0];
-    return g ? g.runs : [];
+    const gs = horseGroups(runs);
+    const tk = new Set(trainerKeys(ref.trainer)), rg = regionOf(ref), when = ref.date || todayISO();
+    const byTrainer = gs.find((x) => x.runs.some((r) => trainerKeys(r.trainer).some((k) => tk.has(k))));
+    if (byTrainer) return byTrainer.runs;
+    const local = gs.filter((x) => x.regions.has(rg)).sort((a, b) => Math.abs(days(a.latest.date, when)) - Math.abs(days(b.latest.date, when)))[0];
+    if (local) return local.runs;
+    if (gs.length > 1) return [];
+    // only runs in another country under another trainer (a namesake at Woodbine, or a genuine import): it can only be
+    // this horse if it had time to travel (4+ weeks: quarantine both ends) and the ages agree
+    const g = gs[0], gap = days(g.latest.date, when);
+    const fy = (rs) => { const y = rs.map(foalYear).filter((x) => x > 1990).sort(); return y.length ? y[Math.floor(y.length / 2)] : null; };
+    const a = foalYear(ref), b = fy(g.runs);
+    if (gap < 28 || (a && b && Math.abs(a - b) > 1)) return [];
+    const sa = String(ref.horse || "").match(/\(([A-Za-z]{2,4})\)\s*$/), sb = g.runs.map((r) => String(r.horse || "").match(/\(([A-Za-z]{2,4})\)\s*$/)).find(Boolean);
+    if (sa && sb && sa[1].toUpperCase().replace(/^GBR$/, "GB") !== sb[1].toUpperCase().replace(/^GBR$/, "GB")) return [];
+    return g.runs;
   }
   const fixHistory = (card) => {
     // oldest horse in each race of the card (3 = a 3yo-only race), for the age-matched averages
