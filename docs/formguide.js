@@ -467,6 +467,7 @@
   }
   document.addEventListener("load", (e) => { const t = e.target; if (t && t.tagName === "IMG" && /\/silks\//.test(t.src || "")) trimSilk(t); }, true);
   const silk = (r, big) => r && r.silk ? `<img class="silk${big ? " big" : ""}" src="${esc(r.silk)}" alt="" loading="lazy">` : `<span class="silk none${big ? " big" : ""}"></span>`;
+  const dropCell = (r) => `<span class="horsecell">${silk(r)}<a href="${horseURL(r.horse, r)}" data-drop="${esc(r.race + "|" + r.horse_key)}" title="Click for its form · Ctrl/⌘-click for the full page">${esc(r.horse)} <span class="dropcar">▾</span></a></span>`;
   const horseCell = (r) => `<span class="horsecell">${silk(r)}<a href="${horseURL(r.horse, r)}">${esc(r.horse)}</a></span>`;
 
   // records like "24: 5-3-4"
@@ -513,6 +514,8 @@
   const near = (a, b, tol = 50) => a !== null && b !== null && Math.abs(a - b) <= tol;
 
   // a horse's stats from earlier runs (newest first), relative to a run "at"
+  // on a finished race the form and records include that race, so a horse that just ran 2nd doesn't read 1: 1-0-0
+  const withThisRun = (r, hist) => (parseInt(r.position, 10) > 0 && !isScr(r) ? [r, ...(hist || []).filter((h) => h !== r)] : (hist || []));
   function horseStats(prior, at) {
     const tags = upTags(prior.concat(at ? [] : []));
     const last = prior[0];
@@ -1069,7 +1072,7 @@
   const mapKey = (r) => `${r.track}|${r.date}|${r.race}`;
 
   // upcoming field table (shared by meeting and race pages)
-  const FIELD_HEAD = `<tr><th>No.</th><th class="name">Horse</th><th>Barrier</th><th>Weight</th><th>Jockey</th><th>Trainer</th><th title="Winners out of each runner's last start: how many horses from that race have won since">Winners Out</th><th>Career</th><th>At Dist</th><th>On Going</th><th>Days</th><th title="Your own rated price for each runner. Saved in this browser. The % under it is the chance that price means (100 ÷ price); the total is at the bottom">My Price</th><th>Blackbook</th></tr>`;
+  const FIELD_HEAD = `<tr><th>No.</th><th class="name">Horse</th><th>Barrier</th><th>Weight</th><th>Jockey</th><th>Trainer</th><th title="Winners out of each runner's last start: how many horses from that race have won since">Winners Out</th><th>Career</th><th>At Dist</th><th title="Record on each track rating it has raced on. Today's rating is first, in bold (F Firm, G Good, S Soft, H Heavy, Syn Synthetic)">Going</th><th>Days</th><th title="Your own rated price for each runner. Saved in this browser. The % under it is the chance that price means (100 ÷ price); the total is at the bottom">My Price</th><th>Blackbook</th></tr>`;
   // ---- "My Price": your own rated market. 100 ÷ price = the chance it means; all runners added up = your market %
   // (a bookmaker's market adds up to more than 100% - that's their margin; a fair market of your own is 100%)
   const MYP = "tsa-myprices";
@@ -1178,16 +1181,62 @@
   // jockey with an initial: "Jamie Kah" -> "J Kah"
   const shortJ = (j) => { const w = pname(j).trim().split(/\s+/); return w.length < 2 ? (j || "") : w[0][0] + " " + w.slice(1).join(" "); };
 
+  // record on every track rating, not just today's: punters who think the track is better or worse than rated can
+  // see the horse on each. Today's rating first and in bold; others only when it has raced on them.
+  const GOINGS = ["Firm", "Good", "Soft", "Heavy", "Synthetic"];
+  const goingAll = (prior, at) => {
+    const today = going(at || {});
+    const rows = GOINGS.map((g) => ({ g, rec: record((prior || []).filter((h) => going(h) === g)) }))
+      .filter((x) => x.g === today || x.rec.n);
+    return rows.length ? rows.sort((a, b) => (b.g === today) - (a.g === today))
+      .map((x) => `<div class="goall${x.g === today ? " today" : ""}" title="${x.g}${x.g === today ? " (today's rating)" : ""}">${x.g === "Synthetic" ? "Syn" : x.g[0]} ${x.rec.n ? x.rec.text : "–"}</div>`).join("") : "—";
+  };
+  // where it settled, the same rule as everywhere else
+  const settledWord = (h) => { const at = (v) => { const n = parseInt(v, 10); return n > 0 ? n : null; };
+    const st = num(h.distance) >= 1400 && at(h.pos_1200) ? at(h.pos_1200) : at(h.pos_800), n = parseInt(h.starters, 10);
+    if (!st || !n) return "";
+    const f = n < 2 ? 0 : (st - 1) / (n - 1);
+    return st === 1 ? "Leader" : n < 2 ? "" : f <= 0.25 ? "On Pace" : f <= 0.55 ? "Midfield" : f <= 0.8 ? "Off Pace" : "Backmarker"; };
+  // ---- click a horse in the field: its form drops down under the row
+  const DROP = new Map();
+  function horseDrop(r, prior) {
+    prior = prior || [];
+    const s = horseStats(prior, r), last = prior.slice(0, 10);
+    const chip = (label, rec) => `<span class="hdchip"><small>${label}</small> ${rec && rec.n ? rec.text : "–"}</span>`;
+    const goings = GOINGS.map((g) => ({ g, rec: record(prior.filter((h) => going(h) === g)) })).filter((x) => x.rec.n || x.g === going(r));
+    return `<div class="hdrop">
+      <div class="hdchips">${chip("Career", s.career)}${chip("Track", s.track)}${chip("Dist", s.dist)}${chip("Trk/Dist", s.trackDist)}
+        ${goings.map((x) => chip(x.g + (x.g === going(r) ? " (today)" : ""), x.rec)).join("")}
+        ${chip("1st up", s.firstUp)}${chip("2nd up", s.secondUp)}${chip("3rd up", s.thirdUp)}${r.jockey ? chip(esc(pname(r.jockey)) + " on it", s.jockey) : ""}</div>
+      ${last.length ? `<div class="tablewrap"><table class="hdform"><thead><tr><th>Date</th><th class="name">Track</th><th>Dist</th><th>Going</th><th>Class</th><th>Finish</th><th>Margin</th><th>Bar</th><th>Wt</th><th class="name">Jockey</th><th>Settled</th><th>SP</th><th>Time</th></tr></thead><tbody>
+        ${last.map((h) => `<tr class="${pos(h) === 1 ? "win" : ""}"><td><a href="${raceURL(h)}">${esc(fmtDate(h.date))}</a></td><td class="name">${esc(track(h.track, h).name)}</td><td>${dash(h.distance)}</td>
+          <td>${esc(goingLabel(h)) || "—"}</td><td>${esc(classLabel(h) || "")}</td><td><b>${posLabel(h)}</b>${h.starters ? `<span class="mini">/${esc(h.starters)}</span>` : ""}</td>
+          <td>${marginTxt(h)}</td><td>${dash(h.barrier)}</td><td>${dash(h.weight)}</td><td class="name">${esc(pname(h.jockey) || "—")}</td><td>${settledWord(h) || "—"}</td><td>${dash(h.starting_odds)}</td><td>${timeCell(h)}</td></tr>`).join("")}
+      </tbody></table></div>` : `<p class="note">First starter — no race record yet.</p>`}
+      <p class="mini" style="margin:6px 0 0"><a href="${horseURL(r.horse, r)}">Full profile for ${esc(r.horse)} →</a></p></div>`;
+  }
+  document.addEventListener("click", (e) => {
+    const a = e.target.closest && e.target.closest("a[data-drop]");
+    if (!a || e.metaKey || e.ctrlKey || e.shiftKey) return;        // cmd/ctrl-click still opens the horse's page
+    const tr = a.closest("tr"), x = DROP.get(a.dataset.drop); if (!tr || !x) return;
+    e.preventDefault();
+    const open = tr.nextElementSibling && tr.nextElementSibling.classList.contains("hdroprow") ? tr.nextElementSibling : null;
+    if (open) { open.remove(); tr.classList.remove("dropped"); return; }
+    const row = document.createElement("tr"); row.className = "hdroprow";
+    row.innerHTML = `<td colspan="${tr.children.length}">${horseDrop(x.r, x.prior)}</td>`;
+    tr.after(row); tr.classList.add("dropped");
+  });
+
   function fieldRows(runs, history) {
     const b = book();
     return (runs.length && !runs.some((r) => Number(r.barrier) > 0) ? `<tr class="nomrow"><td colspan="13"><b>Nominations</b> · this isn't the final field: barriers, weights and the final list come with acceptances, usually 2–4 days before the race.</td></tr>` : "")
       + runs.map((r) => {
       const s = horseStats(history[r.horse_key] || [], r), scr = isScr(r), dual = scr ? [] : dualOthers(r);
       return `<tr class="${dual.length ? "dualrow" : ""}" style="${scr ? "opacity:.45;text-decoration:line-through" : ""}"><td><b>${dash(r.number)}</b>${Number(r.emergency) === 1 ? ' <span class="pill">EM</span>' : ""}</td>
-        <td class="name">${horseCell(r)}${firstAusNote(firstInAus(r, history[r.horse_key]))}${dual.length ? `<div class="mini dualnote"><b>Dual accepted</b> · also ${dual.map((x) =>
+        <td class="name">${(DROP.set(r.race + "|" + r.horse_key, { r, prior: history[r.horse_key] || [] }), dropCell(r))}${firstAusNote(firstInAus(r, history[r.horse_key]))}${dual.length ? `<div class="mini dualnote"><b>Dual accepted</b> · also ${dual.map((x) =>
           `<a href="${raceURL({ track: x.track, date: r.date, race: x.race })}">${esc(track(x.track).name)} R${x.race}</a>${x.start_time ? ` <span>${esc(fmtTime(x.start_time))}</span>` : ""}`).join(", ")}</div>` : ""}${r.gear ? `<div class="mini">Gear: ${esc(r.gear)}</div>` : ""}${stewLine(lastStew(r, history))}</td><td>${barTxt(r)}</td><td>${wt(r)}</td>
         <td>${personLink("jockey", r.jockey)}</td><td>${personLink("trainer", r.trainer)}${((st) => st && st.n < 3
-          ? `<div class="mini newstable" title="Previously trained by ${esc(pname(st.from))}"><b>New stable</b> · ${ordStart(st.n + 1)} start<br>was ${esc(pname(st.from))}</div>` : "")(stableStint(r.trainer, history[r.horse_key]))}</td>${lswCell(history[r.horse_key] || [], r)}<td>${s.career.text}</td><td>${s.dist.text}</td><td>${s.going.text}</td>
+          ? `<div class="mini newstable" title="Previously trained by ${esc(pname(st.from))}"><b>New stable</b> · ${ordStart(st.n + 1)} start<br>was ${esc(pname(st.from))}</div>` : "")(stableStint(r.trainer, history[r.horse_key]))}</td>${lswCell(history[r.horse_key] || [], r)}<td>${s.career.text}</td><td>${s.dist.text}</td><td class="gocell">${goingAll(history[r.horse_key], r)}</td>
         <td>${s.daysSince ?? "1st"}</td>${mypCell(r, scr)}<td><button class="star ${b[r.horse] ? "on" : ""}" data-h="${esc(r.horse)}" title="Blackbook">${b[r.horse] ? "★" : "☆"}</button></td></tr>`;
     }).join("") + `<tr class="myprow"><td colspan="13" class="myptot"></td></tr>`
 
@@ -1728,8 +1777,9 @@
         return;
       }
       $("#runners").innerHTML = byFinish(runs).map((r) => {
-        const s = horseStats(card.history[r.horse_key] || [], r);
-        return `<tr class="${pos(r) === 1 ? "win" : ""}"><td>${posLabel(r)}</td><td class="name">${horseCell(r)}</td><td>${barTxt(r)}</td><td>${personLink("trainer", r.trainer)}</td><td>${personLink("jockey", r.jockey)}</td><td>${dash(r.weight)}</td>
+        const s = horseStats(withThisRun(r, card.history[r.horse_key]), r);
+        DROP.set(r.race + "|" + r.horse_key, { r, prior: card.history[r.horse_key] || [] });
+        return `<tr class="${pos(r) === 1 ? "win" : ""}"><td>${posLabel(r)}</td><td class="name">${dropCell(r)}</td><td>${barTxt(r)}</td><td>${personLink("trainer", r.trainer)}</td><td>${personLink("jockey", r.jockey)}</td><td>${dash(r.weight)}</td>
           <td>${s.last10}</td><td>${s.career.text}</td><td>${dash(r.starting_odds)}</td><td>${marginTxt(r, runs)}</td></tr>`;
       }).join("");
       speedMapEditor($('[data-tabcontent="speed"]'), runs, card.history, false, mapKey(r0));
@@ -1808,8 +1858,9 @@
     function render() {
       const b = book();
       $("#field").innerHTML = runs.map((r) => {
-        const s = horseStats(card.history[r.horse_key] || [], r);
-        return `<tr class="${pos(r) === 1 ? "win" : ""}"><td>${posLabel(r)}</td><td class="name">${horseCell(r)}</td><td>${barTxt(r)}</td><td>${dash(r.weight)}</td><td>${personLink("jockey", r.jockey)}</td><td>${personLink("trainer", r.trainer)}</td>
+        const s = horseStats(withThisRun(r, card.history[r.horse_key]), r);
+        DROP.set(r.race + "|" + r.horse_key, { r, prior: card.history[r.horse_key] || [] });
+        return `<tr class="${pos(r) === 1 ? "win" : ""}"><td>${posLabel(r)}</td><td class="name">${dropCell(r)}</td><td>${barTxt(r)}</td><td>${dash(r.weight)}</td><td>${personLink("jockey", r.jockey)}</td><td>${personLink("trainer", r.trainer)}</td>
           <td>${s.last5}</td><td>${s.career.text}</td><td>${s.dist.text}</td><td>${dash(r.starting_odds)}</td>
           <td><button class="star ${b[r.horse] ? "on" : ""}" data-h="${esc(r.horse)}" title="Blackbook">${b[r.horse] ? "★" : "☆"}</button></td></tr>`;
       }).join("");
