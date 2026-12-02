@@ -385,9 +385,14 @@
     if (!runs || !runs.length || !ref) return runs || [];
     const gs = horseGroups(runs);
     const tk = new Set(trainerKeys(ref.trainer)), rg = regionOf(ref), when = ref.date || todayISO();
-    const byTrainer = gs.find((x) => x.runs.some((r) => trainerKeys(r.trainer).some((k) => tk.has(k))));
+    // same trainer: initial + surname is enough at home, but overseas it must be the full name, or any "J Williams"
+    // in Ireland would claim Allan & Jason Williams' horse
+    const fullT = (t) => String(t || "").toLowerCase().replace(/[^a-z&]/g, "");
+    const byTrainer = gs.find((x) => x.runs.some((r) => regionOf(r) === rg ? trainerKeys(r.trainer).some((k) => tk.has(k)) : fullT(r.trainer) === fullT(ref.trainer)));
     if (byTrainer) return byTrainer.runs;
-    const local = gs.filter((x) => x.regions.has(rg)).sort((a, b) => Math.abs(days(a.latest.date, when)) - Math.abs(days(b.latest.date, when)))[0];
+    // a horse here whose last start was also here; one that raced here once and went on overseas (Pen To Paper: NZ in
+    // 2022, Ireland since) counts as an overseas horse and has to pass the import checks below
+    const local = gs.filter((x) => regionOf(x.latest) === rg).sort((a, b) => Math.abs(days(a.latest.date, when)) - Math.abs(days(b.latest.date, when)))[0];
     if (local) return local.runs;
     if (gs.length > 1) return [];
     // only runs in another country under another trainer (a namesake at Woodbine, or a genuine import): it can only be
