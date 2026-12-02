@@ -1461,6 +1461,17 @@
     load(qs("date") || todayISO());
   };
 
+  // where an upcoming field is up to: nominations -> weights -> acceptances (barriers drawn: the final field)
+  const STAGES = {
+    nominations: ["Nominations", "nompill", "Nominations: horses entered. Weights and barriers aren't out yet, and many won't accept."],
+    weights: ["Weights", "wtpill", "Weights are out. The field isn't final until acceptances, when barriers are drawn."],
+    acceptances: ["Acceptances", "accpill", "Acceptances: the final field, with barriers drawn. Scratchings can still happen."],
+  };
+  const stagePill = (st, d) => { const x = STAGES[st]; if (!x || (st === "acceptances" && d <= todayISO())) return "";
+    return ` <span class="pill ${x[1]}" title="${esc(x[2])}">${x[0]}</span>`; };
+  const fieldStage = (runs) => { const live = (runs || []).filter((r) => !isScr(r));
+    return live.some((r) => parseInt(r.barrier, 10) > 0) ? "acceptances" : live.some((r) => num(r.weight) > 0) ? "weights" : "nominations"; };
+
   pages["form-guide"] = async function () {
     let state = "ALL", data = null;
     const rows = $("#rows");
@@ -1487,7 +1498,7 @@
       $("#count").textContent = list.length + " meetings · " + fmtDate(data.date, true) + (data.date === data.today ? " (today)" : "");
       shown = list; nextUp();
       dayTabs();
-      rows.innerHTML = list.map((m) => `<tr><td class="name"><a href="${meetingURL(m.track, data.date)}">${esc(m.t.name)}</a>${m.noms ? ` <span class="pill nompill" title="Nominations: the field isn't final until acceptances">Nominations</span>` : ""}</td>
+      rows.innerHTML = list.map((m) => `<tr><td class="name"><a href="${meetingURL(m.track, data.date)}">${esc(m.t.name)}</a>${stagePill(m.stage || (m.noms ? "nominations" : ""), data.date)}</td>
         <td>${esc(({ GBR: "GB", UK: "GB", IRL: "IRE" })[m.t.state] || m.t.state) || "—"}</td><td>${m.races}</td><td>${m.runners}</td>
         <td>${esc(goingLabel(m)) || "—"}</td><td>${m.upcoming ? esc(fmtTime(m.first_race)) || "—" : '<span class="pill">Results</span>'}</td>
         <td><a class="btn" href="${meetingURL(m.track, data.date)}">${m.upcoming ? "Form Guide →" : "View Meeting →"}</a></td></tr>`).join("")
@@ -1750,7 +1761,7 @@
       $("#trackname").insertAdjacentHTML("afterend", `<a id="rbbtn" class="btn" href="racebook.html?track=${encodeURIComponent(t)}&date=${d}">🖨 Racebook (PDF)</a> <a id="skbtn" class="btn" href="silks.html?track=${encodeURIComponent(t)}&date=${d}">🎽 Silks (PDF)</a>`);
       $("#rbbtn").onclick = (e) => { if (!loggedIn()) { e.preventDefault(); signIn("signup"); } };
     }
-    $("#meta").textContent = [tr.state, tr.type, fmtDate(d, true), up ? "Upcoming" : upSet.size ? "Racing today · results so far" : "Results", card.runs[0] && card.runs[0].rail ? "Rail: " + card.runs[0].rail : ""].filter(Boolean).join(" · ");
+    $("#meta").textContent = [tr.state, tr.type, fmtDate(d, true), up ? "Upcoming" + (d > todayISO() ? " · " + STAGES[fieldStage(card.runs)][0] : "") : upSet.size ? "Racing today · results so far" : "Results", card.runs[0] && card.runs[0].rail ? "Rail: " + card.runs[0].rail : ""].filter(Boolean).join(" · ");
 
     const races = groupBy(card.runs, (r) => r.race);
     const nums = Object.keys(races).map(Number).sort((a, b) => a - b);
