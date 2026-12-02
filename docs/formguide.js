@@ -396,8 +396,14 @@
     const fy = (rs) => { const y = rs.map(foalYear).filter((x) => x > 1990).sort(); return y.length ? y[Math.floor(y.length / 2)] : null; };
     const a = foalYear(ref), b = fy(g.runs);
     if (gap < 28 || (a && b && Math.abs(a - b) > 1)) return [];
-    const sa = String(ref.horse || "").match(/\(([A-Za-z]{2,4})\)\s*$/), sb = g.runs.map((r) => String(r.horse || "").match(/\(([A-Za-z]{2,4})\)\s*$/)).find(Boolean);
-    if (sa && sb && sa[1].toUpperCase().replace(/^GBR$/, "GB") !== sb[1].toUpperCase().replace(/^GBR$/, "GB")) return [];
+    // an import racing here carries its birthplace in its name ("Marco Polo (NZ)", "Sir Delius (GB)"); a plain
+    // name is Australian-bred, so the overseas horse is a namesake ("Pen To Paper" in Ireland, "Riveting" in South Africa)
+    const sfx = (n) => { const m = String(n || "").match(/\(([A-Za-z]{2,4})\)\s*$/); return m ? m[1].toUpperCase().replace(/^GBR$/, "GB") : ""; };
+    const sa = sfx(ref.horse), sb = g.runs.map((r) => sfx(r.horse)).find(Boolean);
+    if (!sa || sa === "AUS" || sa === "AUST") return [];
+    if (sb && sa !== sb) return [];
+    // and imports race here within about 18 months of their last start overseas
+    if (gap > 550) return [];
     return g.runs;
   }
   // after scratchings the barriers move in: drew 3 with 1 and 2 scratched -> jumps from 1. Only for races still to be
