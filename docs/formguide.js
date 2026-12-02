@@ -323,7 +323,12 @@
         for (let i = 0; i < live.length && !changed; i++) for (let j = i + 1; j < live.length && !changed; j++) {
           const A = live[i], B = live[j], gap = days(A.s[1], B.s[0]);
           // one ends (give or take two weeks) before the other starts: same horse, new stable
-          if (gap >= -14 && gap <= 1095 && !live.some((C, n) => n !== i && n !== j && C.s[0] < B.s[0] && C.s[1] > A.s[1])) { if (join(A.k, B.k)) changed = true; }
+          // ... unless another horse of the name races right through the change. One whose age shows it's a different
+          // horse doesn't count (Katsu: a 4yo in NZ racing all through 2026 while the 6yo moved from Hayes to Bedggood)
+          const fA = foalOf(runsIn(A.k)), fB = foalOf(runsIn(B.k));
+          const sameAge = (C) => { const fc = foalOf(runsIn(C.k)); return !fc || ((!fA || Math.abs(fc - fA) <= 1) && (!fB || Math.abs(fc - fB) <= 1)); };
+          if (gap >= -14 && gap <= 1095 && !(fA && fB && Math.abs(fA - fB) > 1)
+              && !live.some((C, n) => n !== i && n !== j && C.s[0] < B.s[0] && C.s[1] > A.s[1] && sameAge(C))) { if (join(A.k, B.k)) changed = true; }
           // a stint with another stable that sits in a break between A's runs, then back to A (Grantham -> Leek for a
           // Melbourne spring -> Grantham): A never raced while B did, and the ages agree -> same horse
           else if (nested(A.k, B.k) || nested(B.k, A.k)) { if (join(A.k, B.k)) changed = true; }
