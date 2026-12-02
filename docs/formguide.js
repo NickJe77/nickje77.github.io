@@ -797,7 +797,7 @@
     // several horses with this name: keep the trials from this one's stables (trials are Australian)
     if (groupRuns) {
       const ks = new Set([...groupRuns, ...entries].flatMap((r) => trainerKeys(r.trainer)));
-      const anz = groupRuns.some((r) => regionOf(r) === "ANZ");
+      const anz = groupRuns.some((r) => regionOf(r) === "ANZ") || (!groupRuns.length && entries.length > 0);   // a newcomer: its own stable's trials
       T = anz ? T.filter((t) => trainerKeys(t.trainer).some((k) => ks.has(k))) : [];
     }
     const b = $('[data-panel="trials"]'); if (b) b.textContent = T.length ? `Trials (${T.length})` : "Trials";
@@ -1904,8 +1904,21 @@
       [runs, entries] = await Promise.all([get(`/api/runs?horse=${encodeURIComponent(name)}&limit=5000`).then((x) => x.runs), get(`/api/upcoming?horse=${encodeURIComponent(name)}`).catch(() => [])]);
     } catch (e) { return fail($("#formrows"), e); }
     // more than one horse with this name? show the one asked for (c=country) and offer the others
-    const groups = horseGroups(runs);
-    if (groups.length > 1) {
+    const groups = horseGroups(runs), allRuns = runs;
+    // the horse entered to race here may be none of them (an Australian first starter sharing a name with horses
+    // that raced in NZ and Ireland): it's its own horse, with no form yet
+    const eNew = entries.find((e) => !isScr(e));
+    const newcomer = eNew && runs.length && !sameHorse(runs, eNew).length;
+    const askC = qs("c").toUpperCase();          // links from a race carry the race's country (AUS): that's the newcomer
+    if (newcomer && (!askC || askC === "NEW" || !groups.some((x) => x.id === askC))) {
+      const nm = eNew.horse.replace(/\s*\([A-Z]{2,4}\)\s*$/, "");
+      const box = document.createElement("div");
+      box.className = "twins";
+      box.innerHTML = `<b>${groups.length + 1} horses are called ${esc(nm)}.</b> Showing: <a class="filter active" href="horse.html?horse=${encodeURIComponent(qs("horse"))}&c=NEW">${esc(nm)} · ${esc(dash(pname(eNew.trainer)))} · first starter</a> ` + groups.map((x) =>
+        `<a class="filter" href="horse.html?horse=${encodeURIComponent(qs("horse"))}&c=${x.id}">${esc(nm)} (${esc(x.country)}) · ${esc(dash(pname(x.latest.trainer)))} · ${x.runs.length} start${x.runs.length === 1 ? "" : "s"}</a>`).join(" ");
+      $(".hero").before(box);
+      runs = [];
+    } else if (groups.length > 1 || newcomer) {
       const want = qs("c").toUpperCase(), wantRg = want === "NZ" ? "ANZ" : want === "IRE" || want === "GBR" ? "GBI" : want;
       const e0 = entries.find((e) => !isScr(e));
       const wantT = qs("t").toLowerCase();
@@ -1914,12 +1927,12 @@
         || (want && groups.find((x) => x.regions.has(wantRg) || x.regions.has(want)))
         || (e0 && groups.find((x) => x.runs.includes(sameHorse(runs, e0)[0]))) || groups[0];
       runs = g.runs;
-      entries = entries.filter((e) => g.regions.has(regionOf(e)) || trainerKeys(e.trainer).some((k) => g.runs.some((r) => trainerKeys(r.trainer).includes(k))));
-      if (!g.regions.has("ANZ")) runs = runs.map((r) => ({ ...r, silk: null }));   // the silks folder is Australian horses
+      entries = entries.filter((e) => sameHorse(allRuns, e).some((r) => g.runs.includes(r)));
+      if (!g.regions.has("ANZ") || newcomer) runs = runs.map((r) => ({ ...r, silk: null }));   // the silks folder is Australian horses (and the newcomer's)
       const nm = groups[0].latest.horse.replace(/\s*\([A-Z]{2,4}\)\s*$/, "");
       const box = document.createElement("div");
       box.className = "twins";
-      box.innerHTML = `<b>${groups.length} horses are called ${esc(nm)}.</b> Showing: ` + groups.map((x) =>
+      box.innerHTML = `<b>${groups.length + (newcomer ? 1 : 0)} horses are called ${esc(nm)}.</b> Showing: ` + (newcomer ? `<a class="filter" href="horse.html?horse=${encodeURIComponent(qs("horse"))}&c=NEW">${esc(nm)} · ${esc(dash(pname(eNew.trainer)))} · first starter</a> ` : "") + groups.map((x) =>
         `<a class="filter${x === g ? " active" : ""}" href="horse.html?horse=${encodeURIComponent(qs("horse"))}&c=${x.id}">${esc(nm)} (${esc(x.country)}) · ${esc(dash(x.latest.trainer))} · ${x.runs.length} start${x.runs.length === 1 ? "" : "s"}</a>`).join(" ");
       $(".hero").before(box);
     }
@@ -1927,7 +1940,7 @@
       `<tr style="${isScr(e) ? "opacity:.45;text-decoration:line-through" : ""}"><td>${fmtDate(e.date)}</td><td>${esc(fmtTime(e.start_time))}</td><td>${esc(track(e.track, e).name)}</td><td class="name"><a href="${raceURL(e)}">${esc(raceName(e.race_name)) || "Race " + e.race}</a></td><td>${dash(e.distance)}</td><td>${dash(e.number)}</td><td>${dash(e.barrier)}</td><td>${wt(e)}</td><td>${dash(e.jockey)}</td></tr>`).join("")}</tbody></table></div>`
       : `<p class="note">No upcoming starts in the next few days.</p>`);
     if (entries.length) { const b = $('[data-panel="entries"]'); if (b) b.textContent = `Entries (${entries.length})`; }
-    loadTrials(name, groups.length > 1 ? runs : null, entries);
+    loadTrials(name, groups.length > 1 || newcomer ? runs : null, entries);
     const next = entries.find((e) => !isScr(e)) || entries[0];
     const star = (disp) => { const on = !!book()[disp]; $("#star").textContent = on ? "★" : "☆"; $("#star").classList.toggle("on", on); };
     if (!runs.length) {
