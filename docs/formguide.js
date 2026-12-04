@@ -758,10 +758,30 @@
         <span>${x.s ? `Settled <b>${ordinal(x.s)}</b> of ${x.n} · <b>${bucket(x.s, x.n)}</b>` : "Settled: not recorded"}</span>
         <small>${x.p400 ? `${ordinal(x.p400)} at the 400m` : ""}</small></div>`).join("")}</div></div>`;
   }
+  // a meeting's results (winner, time, rating, placegetters, the meetings either side), fetched once per meeting
+  const MRES = {};
+  const meetingResults = (t, d) => MRES[String(t).toUpperCase() + "|" + d] ||= get(`/api/meeting-results?track=${encodeURIComponent(t)}&date=${d}`).catch(() => null);
+  const goingShort = (g, n) => { const w = String(g || "").trim(); if (!w) return ""; const k = /^syn/i.test(w) ? "Syn" : w[0].toUpperCase(); return k + (n && k !== "Syn" ? n : ""); };
+  // the winning time, how it compares with the other races over the trip today, and the track rating race by race
+  async function raceTimeBox(box, r0) {
+    if (!box) return;
+    const M = await meetingResults(r0.track, r0.date); if (!M || !M.races) return;
+    const me = M.races.find((x) => Number(x.race) === Number(r0.race)); if (!me) { box.innerHTML = ""; return; }
+    const w = me.placed.find((p) => String(p.pos) === "1"); const t = w && timeSecs(w.time);
+    const cls = (x) => esc(classLabel({ class: x.class, race_grade: x.race_grade, race_name: x.race_name }) || "");
+    const same = M.races.filter((x) => x !== me && num(x.distance) === num(me.distance)).map((x) => ({ x, w: x.placed.find((p) => String(p.pos) === "1") }))
+      .map((o) => ({ ...o, t: o.w && timeSecs(o.w.time) })).filter((o) => o.t);
+    const diff = (a) => { if (!t) return ""; const d = a - t; return Math.abs(d) < 0.005 ? "same time" : `${Math.abs(d).toFixed(2)}s ${d > 0 ? "slower" : "quicker"}`; };
+    const changed = new Set(M.races.map((x) => goingShort(x.going, x.rating))).size > 1;
+    box.innerHTML = `<div class="rtime">
+      <p><b>Winning time ${t ? runTime(w.time) : "—"}</b>${me.going ? ` · ${esc(goingShort(me.going, me.rating))}` : ""}${w && w.pir && (w.pir[0] || w.pir[1]) ? ` · winner's run ${esc(pirTxt({ pos_800: w.pir[0], pos_400: w.pir[1] }))}` : ""}</p>
+      ${same.length ? `<p class="mini">Other ${num(me.distance)}m races today: ${same.map((o) => `<a href="${raceURL({ track: r0.track, date: r0.date, race: o.x.race })}">R${o.x.race}</a> ${cls(o.x)} <b>${runTime(o.w.time)}</b>${t ? ` <span class="mini">(${diff(o.t)})</span>` : ""}`).join(" · ")}</p>` : ""}
+      <p class="mini">Track through the day${changed ? " <b>(changed)</b>" : ""}: ${M.races.map((x) => `<span class="${Number(x.race) === Number(r0.race) ? "rtnow" : ""}">R${x.race} ${esc(goingShort(x.going, x.rating)) || "—"}</span>`).join(" · ")}</p></div>`;
+  }
   async function raceExtras(host, runs, allRuns, up) {
     const r0 = runs[0], d = r0.date, code = String(r0.track).toUpperCase(), tr = track(r0.track, r0), dist = num(r0.distance);
-    host.innerHTML = `<div class="extras"><div data-settle><p class="mini">Loading where winners settle…</p></div>${up ? "" : `<div data-placed></div><div data-wout></div>`}</div>`;
-    if (!up) placedSettled($("[data-placed]", host), runs);
+    host.innerHTML = `<div class="extras"><div data-settle><p class="mini">Loading where winners settle…</p></div>${up ? "" : `<div data-rtime></div><div data-placed></div><div data-wout></div>`}</div>`;
+    if (!up) { placedSettled($("[data-placed]", host), runs); raceTimeBox($("[data-rtime]", host), r0); }
     const key = code + "|" + d;
     const c = (extrasCache[key] ||= {
       settled: get(`/api/settled?tracks=${encodeURIComponent(sameTrackCodes(r0.track, r0).join(","))}&dists=${[...new Set(allRuns.map((r) => num(r.distance)).filter(Boolean))].join(",")}`).catch(() => ({})),
@@ -1224,10 +1244,10 @@
       <div class="hdchips">${chip("Career", s.career)}${chip("Track", s.track)}${chip("Dist", s.dist)}${chip("Trk/Dist", s.trackDist)}
         ${goings.map((x) => chip(x.g + (x.g === going(r) ? " (today)" : ""), x.rec)).join("")}
         ${chip("1st up", s.firstUp)}${chip("2nd up", s.secondUp)}${chip("3rd up", s.thirdUp)}${r.jockey ? chip(esc(pname(r.jockey)) + " on it", s.jockey) : ""}</div>
-      ${last.length ? `<div class="tablewrap"><table class="hdform"><thead><tr><th>Date</th><th class="name">Track</th><th>Dist</th><th>Going</th><th>Class</th><th>Finish</th><th>Margin</th><th>Bar</th><th>Wt</th><th class="name">Jockey</th><th>Settled</th><th>SP</th><th>Time</th></tr></thead><tbody>
+      ${last.length ? `<div class="tablewrap"><table class="hdform"><thead><tr><th>Date</th><th class="name">Track</th><th>Dist</th><th>Going</th><th>Class</th><th>Finish</th><th>Margin</th><th>Bar</th><th>Wt</th><th class="name">Jockey</th><th>Settled</th><th title="Positions in running: at the 800m, then the 400m">PIR</th><th>SP</th><th>Time</th></tr></thead><tbody>
         ${last.map((h) => `<tr class="${pos(h) === 1 ? "win" : ""}"><td><a href="${raceURL(h)}">${esc(fmtDate(h.date))}</a></td><td class="name">${esc(track(h.track, h).name)}</td><td>${dash(h.distance)}</td>
           <td>${esc(goingLabel(h)) || "—"}</td><td>${esc(classLabel(h) || "")}</td><td><b>${posLabel(h)}</b>${h.starters ? `<span class="mini">/${esc(h.starters)}</span>` : ""}</td>
-          <td>${marginTxt(h)}</td><td>${dash(h.barrier)}</td><td>${dash(h.weight)}</td><td class="name">${esc(pname(h.jockey) || "—")}</td><td>${settledWord(h) || "—"}</td><td>${dash(h.starting_odds)}</td><td>${timeCell(h)}</td></tr>`).join("")}
+          <td>${marginTxt(h)}</td><td>${dash(h.barrier)}</td><td>${dash(h.weight)}</td><td class="name">${esc(pname(h.jockey) || "—")}</td><td>${settledWord(h) || "—"}</td><td>${pirTxt(h) || "—"}</td><td>${dash(h.starting_odds)}</td><td>${timeCell(h)}</td></tr>`).join("")}
       </tbody></table></div>` : `<p class="note">First starter — no race record yet.</p>`}
       <p class="mini" style="margin:6px 0 0"><a href="${horseURL(r.horse, r)}">Full profile for ${esc(r.horse)} →</a></p></div>`;
   }
@@ -1243,13 +1263,27 @@
     tr.after(row); tr.classList.add("dropped");
   });
 
+  // ⏱ ran the fastest time of the day over its trip last start (or, for a first starter, in its last trial / jump-out)
+  const FAST = {}, fastAsked = {};
+  function loadFast(d, runs) {
+    const keys = [...new Set(runs.filter((r) => !isScr(r)).map((r) => r.horse_key).filter((k) => k && !(d + "|" + k in fastAsked)))];
+    if (!keys.length) return Promise.resolve();
+    keys.forEach((k) => fastAsked[d + "|" + k] = 1);
+    return get(`/api/fast-flags?date=${d}&keys=${encodeURIComponent(JSON.stringify(keys))}`).then((f) => { Object.entries(f || {}).forEach(([k, v]) => FAST[d + "|" + k] = v); }).catch(() => {});
+  }
+  // positions in running: where it was at the 800m and the 400m ("12-12" got back and stayed there, "1-1" led all the way)
+  const pirTxt = (h) => { const a = parseInt(h.pos_800, 10), b = parseInt(h.pos_400, 10); return a > 0 || b > 0 ? `${a > 0 ? a : "–"}-${b > 0 ? b : "–"}` : ""; };
+  const fastIcon = (r) => { const f = FAST[r.date + "|" + r.horse_key]; if (!f) return "";
+    const where = `${track(f.track, f).name} ${fmtDate(f.date)}`;
+    return ` <span class="fastic" title="${esc(f.kind === "trial" ? `Fastest ${f.distance}m trial/jump-out time of the morning (${f.time}) – ${where}, ${f.of} heats over the trip` : `Fastest ${f.distance}m time of the day last start (${f.time}) – ${where}, ${f.of} races over the trip`)}">⏱️${f.kind === "trial" ? "<small>T</small>" : ""}</span>`; };
+
   function fieldRows(runs, history) {
     const b = book();
     return (runs.length && !runs.some((r) => Number(r.barrier) > 0) ? `<tr class="nomrow"><td colspan="13"><b>Nominations</b> · this isn't the final field: barriers, weights and the final list come with acceptances, usually 2–4 days before the race.</td></tr>` : "")
       + runs.map((r) => {
       const s = horseStats(history[r.horse_key] || [], r), scr = isScr(r), dual = scr ? [] : dualOthers(r);
       return `<tr class="${dual.length ? "dualrow" : ""}" style="${scr ? "opacity:.45;text-decoration:line-through" : ""}"><td><b>${dash(r.number)}</b>${Number(r.emergency) === 1 ? ' <span class="pill">EM</span>' : ""}</td>
-        <td class="name">${(DROP.set(r.race + "|" + r.horse_key, { r, prior: history[r.horse_key] || [] }), dropCell(r))}${firstAusNote(firstInAus(r, history[r.horse_key]))}${dual.length ? `<div class="mini dualnote"><b>Dual accepted</b> · also ${dual.map((x) =>
+        <td class="name">${(DROP.set(r.race + "|" + r.horse_key, { r, prior: history[r.horse_key] || [] }), dropCell(r))}${fastIcon(r)}${firstAusNote(firstInAus(r, history[r.horse_key]))}${dual.length ? `<div class="mini dualnote"><b>Dual accepted</b> · also ${dual.map((x) =>
           `<a href="${raceURL({ track: x.track, date: r.date, race: x.race })}">${esc(track(x.track).name)} R${x.race}</a>${x.start_time ? ` <span>${esc(fmtTime(x.start_time))}</span>` : ""}`).join(", ")}</div>` : ""}${r.gear ? `<div class="mini">Gear: ${esc(r.gear)}</div>` : ""}${stewLine(lastStew(r, history))}</td><td>${barTxt(r)}</td><td>${wt(r)}</td>
         <td>${personLink("jockey", r.jockey)}</td><td>${personLink("trainer", r.trainer)}${((st) => st && st.n < 3
           ? `<div class="mini newstable" title="Previously trained by ${esc(pname(st.from))}"><b>New stable</b> · ${ordStart(st.n + 1)} start<br>was ${esc(pname(st.from))}</div>` : "")(stableStint(r.trainer, history[r.horse_key]))}</td>${lswCell(history[r.horse_key] || [], r)}<td>${s.career.text}</td><td>${s.dist.text}</td><td class="gocell">${goingAll(history[r.horse_key], r)}</td>
@@ -1271,6 +1305,14 @@
       ${top("Freshest (fewest days since run)", (e) => e.s.daysSince !== null ? -e.s.daysSince : null, (e) => e.s.daysSince + " days")}
     </div>`;
   }
+  // a little blackbook star beside a horse anywhere (trials, jump-outs): click to add / remove, no page redraw
+  const tStar = (h) => { const on = !!book()[h]; return ` <button class="star tstar ${on ? "on" : ""}" data-th="${esc(h)}" title="${on ? "In your blackbook" : "Add to your blackbook"}">${on ? "★" : "☆"}</button>`; };
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest && e.target.closest("button[data-th]"); if (!b) return;
+    e.preventDefault(); toggleBook(b.dataset.th);
+    const on = !!book()[b.dataset.th];
+    $$(`button[data-th="${CSS.escape(b.dataset.th)}"]`).forEach((x) => { x.textContent = on ? "★" : "☆"; x.classList.toggle("on", on); x.title = on ? "In your blackbook" : "Add to your blackbook"; });
+  });
   function bindStars(root, rerender) { $$(".star[data-h]", root).forEach((x) => x.onclick = () => { toggleBook(x.dataset.h); rerender(); }); }
 
   function raceSummary(runs) {
@@ -1405,7 +1447,7 @@
         ${dists.map((dd) => { const L = byDist[dd].sort((a, b) => timeSecs(a.finish_time) - timeSecs(b.finish_time)).slice(0, 3), nh = new Set(byDist[dd].map((r) => r.race)).size;
           return `<div class="bestdist"><h4>${dd}m <span class="mini">· ${nh} heat${nh === 1 ? "" : "s"}, ${byDist[dd].length} runners</span></h4>
             <div class="tablewrap"><table><thead><tr><th></th><th class="name">Horse</th><th>Heat</th><th>Time</th><th title="Lengths faster (+) or slower (−) than the average trial winner over this track, distance and going">Average</th><th class="name">Trainer</th></tr></thead><tbody>
-            ${L.map((r, i) => `<tr class="${i === 0 ? "winner" : ""}"><td><b>${i + 1}</b></td><td class="name">${r.silk ? `<img class="silk" src="${esc(r.silk)}" alt="" loading="lazy">` : ""}<a href="${horseURL(r.horse)}">${esc(r.horse)}</a></td>
+            ${L.map((r, i) => `<tr class="${i === 0 ? "winner" : ""}"><td><b>${i + 1}</b></td><td class="name">${r.silk ? `<img class="silk" src="${esc(r.silk)}" alt="" loading="lazy">` : ""}<a href="${horseURL(r.horse)}">${esc(r.horse)}</a>${tStar(r.horse)}</td>
               <td><a href="#heat${r.race}">Heat ${r.race}</a> <span class="mini">${pos(r) ? posLabel(r) : ""}</span></td><td><b>${tShow(r)}</b></td>${vsAverage(r, avgs, "trials")}<td class="name">${personLink("trainer", r.trainer)}</td></tr>`).join("")}
             </tbody></table></div></div>`; }).join("")}</section>` : "";
       cardBox.innerHTML = `<p><a href="?date=${data.date}" id="tback">← All trial venues on ${esc(fmtDate(data.date, true))}</a></p>` + best + nums.map((n) => {
@@ -1428,7 +1470,7 @@
           <th title="Lengths faster (+) or slower (−) than the average trial winner over this track, distance and going">Average</th><th>Jockey</th><th>Trainer</th></tr></thead><tbody>
           ${H.map((r) => { const p = pos(r);
             return `<tr class="${p === 1 ? "winner" : ""}"><td><b>${p ? posLabel(r) : dash(r.position)}</b></td>
-              <td class="name">${r.silk ? `<img class="silk" src="${esc(r.silk)}" alt="" loading="lazy">` : ""}<a href="${horseURL(r.horse)}">${esc(r.horse)}</a>${wonSince.has(r) ? ` <span class="pill wonsince" title="Won ${wonSince.get(r).n} race${wonSince.get(r).n > 1 ? "s" : ""} since">W since</span>` : ""}</td>
+              <td class="name">${r.silk ? `<img class="silk" src="${esc(r.silk)}" alt="" loading="lazy">` : ""}<a href="${horseURL(r.horse)}">${esc(r.horse)}</a>${tStar(r.horse)}${wonSince.has(r) ? ` <span class="pill wonsince" title="Won ${wonSince.get(r).n} race${wonSince.get(r).n > 1 ? "s" : ""} since">W since</span>` : ""}</td>
               <td>${p === 1 ? "—" : r.margin ? esc(r.margin) + "L" : "—"}</td>
               <td>${runTime(r.finish_time) === "—" ? "—" : /time_estimated/.test(r.extra || "") ? `<span title="Worked out from the winner's time and the margin (0.17s a length)">≈${runTime(r.finish_time)}</span>` : runTime(r.finish_time)}</td>
               ${vsAverage(r, avgs, "trials")}<td>${personLink("jockey", r.jockey)}</td><td>${personLink("trainer", r.trainer)}</td></tr>`; }).join("")}
@@ -1800,21 +1842,32 @@
         const draw = () => { if (active !== n) return; $("#runners").innerHTML = fieldRows(runs, card.history); bindStars($("#runners"), draw); };
         draw();
         speedMapEditor($('[data-tabcontent="speed"]'), runs, card.history, true, mapKey(r0));
-        stewardsPanel($('[data-tabcontent="stewards"]'), t, d, n, runs, true, card.history).then(draw); loadDual(d).then(draw);
+        stewardsPanel($('[data-tabcontent="stewards"]'), t, d, n, runs, true, card.history).then(draw); loadDual(d).then(draw); loadFast(d, runs).then(draw);
         return;
       }
       $("#runners").innerHTML = byFinish(runs).map((r) => {
         const s = horseStats(withThisRun(r, card.history[r.horse_key]), r);
         DROP.set(r.race + "|" + r.horse_key, { r, prior: card.history[r.horse_key] || [] });
         return `<tr class="${pos(r) === 1 ? "win" : ""}"><td>${posLabel(r)}</td><td class="name">${dropCell(r)}</td><td>${barTxt(r)}</td><td>${personLink("trainer", r.trainer)}</td><td>${personLink("jockey", r.jockey)}</td><td>${dash(r.weight)}</td>
-          <td>${s.last10}</td><td>${s.career.text}</td><td>${dash(r.starting_odds)}</td><td>${marginTxt(r, runs)}</td></tr>`;
+          <td>${s.last5}</td><td>${s.career.text}</td><td title="Positions in running: at the 800m, then the 400m">${pirTxt(r) || "—"}</td><td>${dash(r.starting_odds)}</td><td>${marginTxt(r, runs)}</td></tr>`;
       }).join("");
       speedMapEditor($('[data-tabcontent="speed"]'), runs, card.history, false, mapKey(r0));
       stewardsPanel($('[data-tabcontent="stewards"]'), t, d, n, runs, false, card.history);
     }
-    $("#raceall").innerHTML = nums.map((n) => { const runs = races[n], r0 = runs[0], w = runs.find((r) => pos(r) === 1), up = upR(n);
-      return `<tr><td>${n}</td><td>${up ? esc(fmtTime(r0.start_time)) + " · " : ""}${dash(r0.distance)}m</td><td>${esc(classLabel(r0)) || "—"}</td><td class="name">${esc(raceName(r0.race_name))}</td><td>${runs.filter((r) => !isScr(r)).length}</td><td>${w ? esc(w.horse) : up ? "—" : "—"}</td><td><a href="${raceURL(r0)}">View Race →</a></td></tr>`; }).join("");
-    if (up || upSet.size) $("#raceall").closest("table").querySelector("thead").innerHTML = `<tr><th>Race</th><th>Time · Distance</th><th>Class</th><th class="name">Race Name</th><th>Runners</th><th>Winner</th><th></th></tr>`;
+    // every race on one page: winner, time, track rating, placegetters (and start times for races still to come)
+    const anyRun = nums.some((n) => !upR(n));
+    $("#raceall").closest("table").querySelector("thead").innerHTML = `<tr><th>Race</th><th>${upSet.size ? "Time · " : ""}Distance</th><th>Class</th><th class="name">Race Name</th>${anyRun ? `<th>Going</th><th class="name">Winner</th><th>Time</th><th title="Winner's positions in running: at the 800m, then the 400m">PIR</th><th class="name">2nd · 3rd</th>` : `<th>Runners</th>`}<th></th></tr>`;
+    $("#raceall").innerHTML = nums.map((n) => { const runs = races[n], r0 = runs[0], up = upR(n), by = (p) => runs.find((r) => pos(r) === p);
+      const w = by(1), s2 = by(2), s3 = by(3);
+      const res = anyRun ? (up ? `<td>—</td><td class="name mini">${runs.filter((r) => !isScr(r)).length} runners</td><td>—</td><td>—</td><td>—</td>`
+        : `<td>${esc(goingShort(r0.track_condition, r0.track_condition_numeric)) || "—"}</td><td class="name">${w ? `<a href="${horseURL(w.horse, w)}"><b>${esc(w.horse)}</b></a> <span class="mini">${dash(w.starting_odds)}${winBy(w, runs) ? " · by " + esc(winBy(w, runs)) : ""}</span>` : "—"}</td>
+           <td><b>${w ? timeCell(w) : "—"}</b></td><td>${w ? pirTxt(w) || "—" : "—"}</td><td class="name mini">${[s2, s3].filter(Boolean).map((x) => `${esc(x.horse)} <span>${dash(x.starting_odds)}</span>`).join(" · ") || "—"}</td>`)
+        : `<td>${runs.filter((r) => !isScr(r)).length}</td>`;
+      return `<tr class="${w ? "" : ""}"><td>${n}</td><td>${up && r0.start_time ? esc(fmtTime(r0.start_time)) + " · " : ""}${dash(r0.distance)}m</td><td>${esc(classLabel(r0)) || "—"}</td><td class="name">${esc(raceName(r0.race_name))}</td>${res}<td><a href="${raceURL(r0)}">View →</a></td></tr>`; }).join("");
+    // the meetings either side at this track
+    meetingResults(t, d).then((M) => { if (!M || (!M.prev && !M.next)) return; let nav = $("#meetnav");
+      if (!nav) { nav = document.createElement("div"); nav.id = "meetnav"; nav.className = "meetnav"; $("#raceall").closest("section").querySelector(".panelhead").after(nav); }
+      nav.innerHTML = `${M.prev ? `<a href="${meetingURL(t, M.prev)}">← ${esc(fmtDate(M.prev))}</a>` : "<span></span>"}<span class="mini">${esc(tr.name)} meetings</span>${M.next ? `<a href="${meetingURL(t, M.next)}">${esc(fmtDate(M.next))} →</a>` : "<span></span>"}`; });
     setRace(nums.includes(active) ? active : nums[0]);
     tabs("#meetingtabs");
   };
@@ -1869,7 +1922,7 @@
       const draw = () => { $("#field").innerHTML = fieldRows(runs, card.history); bindStars($("#field"), draw); };
       draw();
       speedMapEditor($('[data-tabcontent="speed"]'), runs, card.history, true, mapKey(r0));
-      stewardsPanel($('[data-tabcontent="stewards"]'), t, d, n, runs, true, card.history).then(draw); loadDual(d).then(draw);
+      stewardsPanel($('[data-tabcontent="stewards"]'), t, d, n, runs, true, card.history).then(draw); loadDual(d).then(draw); loadFast(d, runs).then(draw);
       $$('[data-panel="stats"]').forEach((b) => b.textContent = "Field Stats");
       if ($('[data-tabcontent="stats"]')) $('[data-tabcontent="stats"]').innerHTML = fieldStats(runs, card.history);
       if ($('[data-tabcontent="sectionals"]')) $('[data-tabcontent="sectionals"]').innerHTML = `<div class="pad note">Positions in running appear here after the race.</div>`;
@@ -1888,7 +1941,7 @@
         const s = horseStats(withThisRun(r, card.history[r.horse_key]), r);
         DROP.set(r.race + "|" + r.horse_key, { r, prior: card.history[r.horse_key] || [] });
         return `<tr class="${pos(r) === 1 ? "win" : ""}"><td>${posLabel(r)}</td><td class="name">${dropCell(r)}</td><td>${barTxt(r)}</td><td>${dash(r.weight)}</td><td>${personLink("jockey", r.jockey)}</td><td>${personLink("trainer", r.trainer)}</td>
-          <td>${s.last5}</td><td>${s.career.text}</td><td>${s.dist.text}</td><td>${dash(r.starting_odds)}</td>
+          <td>${s.last5}</td><td>${s.career.text}</td><td>${s.dist.text}</td><td title="Positions in running: at the 800m, then the 400m">${pirTxt(r) || "—"}</td><td>${dash(r.starting_odds)}</td><td>${marginTxt(r, runs)}</td>
           <td><button class="star ${b[r.horse] ? "on" : ""}" data-h="${esc(r.horse)}" title="Blackbook">${b[r.horse] ? "★" : "☆"}</button></td></tr>`;
       }).join("");
       $$("#field .star").forEach((x) => x.onclick = () => { toggleBook(x.dataset.h); render(); });
@@ -2006,6 +2059,11 @@
     $("#c-pct").textContent = `Win ${c.win.toFixed(1)}% · Place ${c.place.toFixed(1)}%`;
     const wins = runs.filter((r) => pos(r) === 1 && dist(r));
     $("#winrange").textContent = wins.length ? `${Math.min(...wins.map(dist))}–${Math.max(...wins.map(dist))}m` : "no wins yet";
+    // and the wins at each distance: "1170 (1) · 1300 (2) · 1400 (3)" says it's really a 1300-1400 horse
+    { const by = {}; wins.forEach((w) => { const d = dist(w); if (d) by[d] = (by[d] || 0) + 1; });
+      const ds = Object.keys(by).map(Number).sort((a, b) => a - b), el = $("#winrange");
+      const old = el.parentNode.querySelector(".windists"); if (old) old.remove();
+      if (ds.length > 1 || (ds.length === 1 && by[ds[0]] > 1)) el.insertAdjacentHTML("afterend", `<span class="mini windists" style="display:block">${ds.map((d) => `${d} <b>(${by[d]})</b>`).join(" · ")}</span>`); }
     $("#goingrec").innerHTML = ["Good", "Soft", "Heavy", "Synthetic", "Firm"].map((g) => [g, record(runs.filter((r) => going(r) === g))])
       .filter(([, r]) => r.n).map(([g, r]) => `<p>${g}: <b>${r.text}</b></p>`).join("") || "<p>—</p>";
     const s = horseStats(runs.slice(1), last), tags = upTags(runs);
@@ -2045,8 +2103,8 @@
         const i = runs.indexOf(r), p = runs[i + 1];
         return `<tr class="${pos(r) === 1 ? "win" : ""}"><td>${fmtDate(r.date)}</td><td><a href="${meetingURL(r.track, r.date)}">${esc(track(r.track).name)}</a></td>
           <td class="name"><a href="${raceURL(r)}">${esc(raceName(r.race_name)) || "Race " + r.race}</a></td><td>${dash(r.distance)}</td><td>${esc(goingLabel(r)) || "—"}</td><td>${esc(classLabel(r)) || "—"}</td>
-          <td><b>${posLabel(r)}</b>${r.starters ? `<span class="mini">/${esc(r.starters)}</span>` : ""}</td><td>${marginTxt(r)}</td>${raceWOCell(r)}<td>${barTxt(r)}</td><td>${dash(r.weight)}</td>
-          <td>${personLink("jockey", r.jockey)}</td><td>${dash(r.starting_odds)}</td><td>${timeCell(r)}</td>${avgs ? vsAverage(r, avgs) : `<td class="mini">…</td>`}<td>${dash(r.pos_400)}</td><td>${dash(r.pos_800)}</td>
+          <td><b>${posLabel(r)}</b>${r.starters ? `<span class="mini">/${esc(r.starters)}</span>` : ""}</td><td>${pirTxt(r) || "—"}</td><td>${marginTxt(r)}</td>${raceWOCell(r)}<td>${barTxt(r)}</td><td>${dash(r.weight)}</td>
+          <td>${personLink("jockey", r.jockey)}</td><td>${dash(r.starting_odds)}</td><td>${timeCell(r)}</td>${avgs ? vsAverage(r, avgs) : `<td class="mini">…</td>`}
           <td>${p ? fmtDelta(num(r.weight), num(p.weight), "") : "—"}</td><td>${p ? fmtDelta(dist(r), dist(p), "") : "—"}</td>
           <td>${p && classLabel(p) !== classLabel(r) ? esc(classLabel(p) + " → " + classLabel(r)) : "—"}</td></tr>`
           + ((c) => c ? `<tr class="stewrow"><td></td><td colspan="19">🗒 <b>Stewards:</b> ${esc(c)}</td></tr>` : "")(stew[r.date + "|" + String(r.track).toUpperCase() + "|" + r.race]);
