@@ -1528,7 +1528,7 @@
     let data; try { data = await get(`/api/best-of-day?date=${d}${kind ? "&kind=" + kind : ""}`); } catch (e) { return; }
     if ($("#date") && $("#date").value && $("#date").value !== d) return;           // moved to another day meanwhile
     const rows = (data && data.distances) || [];
-    if (!rows.length) return;
+    if (!rows.length || (kind === "trials" && data.kind !== "trials")) return;      // an older worker sends race times: show nothing rather than races
     const cls = (x) => esc(classLabel({ class: x.class, race_grade: x.race_grade, race_name: x.race_name }) || "");
     const gap = (a, b) => b ? `${(b.secs - a.secs).toFixed(2)}s` : "";
     const trials = kind === "trials", jo = (x) => /jump/i.test(String(x.race_type || x.race_name || ""));
