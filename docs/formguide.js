@@ -1108,7 +1108,7 @@
   const mapKey = (r) => `${r.track}|${r.date}|${r.race}`;
 
   // upcoming field table (shared by meeting and race pages)
-  const FIELD_HEAD = `<tr><th>No.</th><th class="name">Horse</th><th>Barrier</th><th>Weight</th><th>Jockey</th><th>Trainer</th><th title="Winners out of each runner's last start: how many horses from that race have won since">Winners Out</th><th>Career</th><th>At Dist</th><th title="Record on each track rating it has raced on. Today's rating is first, in bold (F Firm, G Good, S Soft, H Heavy, Syn Synthetic)">Going</th><th>Days</th><th title="Your own rated price for each runner. Saved in this browser. The % under it is the chance that price means (100 ÷ price); the total is at the bottom">My Price</th><th>Blackbook</th></tr>`;
+  const FIELD_HEAD = `<tr><th>No.</th><th class="name">Horse</th><th>Barrier</th><th>Weight</th><th title="Sporting Almanac rating: the average of its best two from its last four runs (past 12 months). 1 point = 0.5kg, so it reads like a benchmark: 64 is about a BM64 horse. Top / #2 / #3 rank the field after adjusting for the weight each carries today. Hover for more">Rating</th><th>Jockey</th><th>Trainer</th><th title="Winners out of each runner's last start: how many horses from that race have won since">Winners Out</th><th>Career</th><th>At Dist</th><th title="Record on each track rating it has raced on. Today's rating is first, in bold (F Firm, G Good, S Soft, H Heavy, Syn Synthetic)">Going</th><th>Days</th><th title="Your own rated price for each runner. Saved in this browser. The % under it is the chance that price means (100 ÷ price); the total is at the bottom">My Price</th><th>Blackbook</th></tr>`;
   // ---- "My Price": your own rated market. 100 ÷ price = the chance it means; all runners added up = your market %
   // (a bookmaker's market adds up to more than 100% - that's their margin; a fair market of your own is 100%)
   const MYP = "tsa-myprices";
@@ -1244,10 +1244,10 @@
       <div class="hdchips">${chip("Career", s.career)}${chip("Track", s.track)}${chip("Dist", s.dist)}${chip("Trk/Dist", s.trackDist)}
         ${goings.map((x) => chip(x.g + (x.g === going(r) ? " (today)" : ""), x.rec)).join("")}
         ${chip("1st up", s.firstUp)}${chip("2nd up", s.secondUp)}${chip("3rd up", s.thirdUp)}${r.jockey ? chip(esc(pname(r.jockey)) + " on it", s.jockey) : ""}</div>
-      ${last.length ? `<div class="tablewrap"><table class="hdform"><thead><tr><th>Date</th><th class="name">Track</th><th>Dist</th><th>Going</th><th>Class</th><th>Finish</th><th>Margin</th><th>Bar</th><th>Wt</th><th class="name">Jockey</th><th>Settled</th><th title="Positions in running: at the 800m, then the 400m">PIR</th><th>SP</th><th>Time</th></tr></thead><tbody>
+      ${last.length ? `<div class="tablewrap"><table class="hdform"><thead><tr><th>Date</th><th class="name">Track</th><th>Dist</th><th>Going</th><th>Class</th><th>Finish</th><th>Margin</th><th title="Sporting Almanac rating for the run">Rtg</th><th>Bar</th><th>Wt</th><th class="name">Jockey</th><th>Settled</th><th title="Positions in running: at the 800m, then the 400m">PIR</th><th>SP</th><th>Time</th></tr></thead><tbody>
         ${last.map((h) => `<tr class="${pos(h) === 1 ? "win" : ""}"><td><a href="${raceURL(h)}">${esc(fmtDate(h.date))}</a></td><td class="name">${esc(track(h.track, h).name)}</td><td>${dash(h.distance)}</td>
           <td>${esc(goingLabel(h)) || "—"}</td><td>${esc(classLabel(h) || "")}</td><td><b>${posLabel(h)}</b>${h.starters ? `<span class="mini">/${esc(h.starters)}</span>` : ""}</td>
-          <td>${marginTxt(h)}</td><td>${dash(h.barrier)}</td><td>${dash(h.weight)}</td><td class="name">${esc(pname(h.jockey) || "—")}</td><td>${settledWord(h) || "—"}</td><td>${pirTxt(h) || "—"}</td><td>${dash(h.starting_odds)}</td><td>${timeCell(h)}</td></tr>`).join("")}
+          <td>${marginTxt(h)}</td>${rtgTd(h)}<td>${dash(h.barrier)}</td><td>${dash(h.weight)}</td><td class="name">${esc(pname(h.jockey) || "—")}</td><td>${settledWord(h) || "—"}</td><td>${pirTxt(h) || "—"}</td><td>${dash(h.starting_odds)}</td><td>${timeCell(h)}</td></tr>`).join("")}
       </tbody></table></div>` : `<p class="note">First starter — no race record yet.</p>`}
       <p class="mini" style="margin:6px 0 0"><a href="${horseURL(r.horse, r)}">Full profile for ${esc(r.horse)} →</a></p></div>`;
   }
@@ -1277,18 +1277,63 @@
     const where = `${track(f.track, f).name} ${fmtDate(f.date)}`;
     return ` <span class="fastic" title="${esc(f.kind === "trial" ? `Fastest ${f.distance}m trial/jump-out time of the morning (${f.time}) – ${where}, ${f.of} heats over the trip` : `Fastest ${f.distance}m time of the day last start (${f.time}) – ${where}, ${f.of} races over the trip`)}">⏱️${f.kind === "trial" ? "<small>T</small>" : ""}</span>`; };
 
+  // Sporting Almanac ratings: a number for every Australian flat run (1 point = 0.5kg, about the benchmark scale)
+  const RATE = {}, rateAsked = {};
+  const rateKey = (h) => `${String(h.track || "").toUpperCase()}|${h.date}|${h.race}|${h.horse_key || horseKey(h.horse)}`;
+  function loadRatings(keys) {
+    keys = [...new Set(keys.filter((k) => k && !(k in rateAsked)))];
+    if (!keys.length) return Promise.resolve();
+    keys.forEach((k) => rateAsked[k] = 0);
+    const parts = []; for (let i = 0; i < keys.length; i += 60) parts.push(keys.slice(i, i + 60));
+    return Promise.all(parts.map((p) => get(`/api/ratings?keys=${encodeURIComponent(JSON.stringify(p))}`).then((x) => {
+      ((x && x.rows) || []).forEach(([t, d, n, k, v, l]) => RATE[`${String(t).toUpperCase()}|${d}|${n}|${k}`] = { v, l });
+      p.forEach((k) => rateAsked[k] = 1);
+    }).catch(() => {}))).then(() => {});
+  }
+  const rtgOf = (h) => RATE[rateKey(h)] || null;
+  const rtgTxt = (h) => { const x = rtgOf(h); return x ? String(x.v) : "—"; };
+  const rtgTd = (h) => { const x = rtgOf(h);
+    return x ? `<td class="rtg" title="Sporting Almanac rating for this run${x.l < 2 ? " (few runners in the race had a rating yet, so it's a rough one)" : ""}">${x.v}${x.l < 2 ? "<small>?</small>" : ""}</td>` : "<td>—</td>"; };
+  // a horse's rating going into a race: the average of its best two from its last four runs in the past year
+  function markOf(prior, date) {
+    const cut = new Date(Date.parse(date) - 365 * 864e5).toISOString().slice(0, 10);
+    const rs = (prior || []).filter((h) => h.date < date && h.date >= cut && rtgOf(h)).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 4);
+    if (!rs.length) return null;
+    const v = rs.map((h) => rtgOf(h).v), top = [...v].sort((a, b) => b - a).slice(0, 2);
+    const best = Math.max(...(prior || []).filter((h) => h.date < date && h.date >= cut && rtgOf(h)).map((h) => rtgOf(h).v));
+    return { mark: Math.round(top.reduce((a, b) => a + b, 0) / top.length), last: v[0], best, n: rs.length };
+  }
+  // carrying 1kg more costs 2 points: the horse's rating adjusted for what it carries today (claims taken off)
+  const carried = (r) => { const w = num(r.weight); return w ? w - (num(r.claim) || 0) : null; };
+  function fieldRatings(runs, history) {
+    const out = {};
+    runs.filter((r) => !isScr(r)).forEach((r) => { const m = markOf(history[r.horse_key], r.date); if (!m) return;
+      const w = carried(r); out[r.horse_key] = { ...m, adj: m.mark - (w ? 2 * (w - 58) : 0) }; });
+    const order = Object.entries(out).sort((a, b) => b[1].adj - a[1].adj);
+    order.forEach(([k, x], i) => { x.rank = i + 1; x.of = order.length; });
+    return out;
+  }
+  function rtgFieldCell(r, F, loaded) {
+    if (isScr(r)) return "<td></td>";
+    const x = F[r.horse_key];
+    if (!x) return `<td class="mini" title="${loaded ? "No rated run in the last 12 months (first starter, or none in Australia)" : "Loading ratings…"}">${loaded ? "—" : "…"}</td>`;
+    const w = carried(r);
+    return `<td class="rtgcell${x.rank === 1 ? " rtgbest" : ""}" title="Rating ${x.mark}: the average of its best two from its last ${x.n} run${x.n === 1 ? "" : "s"} (last start ${x.last}, best this past year ${x.best}).${w ? ` Adjusted for today's ${w}kg: ${Math.round(x.adj)}, ${x.rank === 1 ? "the best in the race" : "ranked " + x.rank + " of " + x.of}.` : ""}">
+      <b>${x.mark}</b>${x.rank <= 3 && x.of >= 3 ? ` <span class="rtgrank r${x.rank}">${x.rank === 1 ? "Top" : "#" + x.rank}</span>` : ""}<div class="mini">last ${x.last}</div></td>`;
+  }
+
   function fieldRows(runs, history) {
-    const b = book();
-    return (runs.length && !runs.some((r) => Number(r.barrier) > 0) ? `<tr class="nomrow"><td colspan="13"><b>Nominations</b> · this isn't the final field: barriers, weights and the final list come with acceptances, usually 2–4 days before the race.</td></tr>` : "")
+    const b = book(), F = fieldRatings(runs, history), loaded = runs.every((r) => rateAsked[r.horse_key] === 1);
+    return (runs.length && !runs.some((r) => Number(r.barrier) > 0) ? `<tr class="nomrow"><td colspan="14"><b>Nominations</b> · this isn't the final field: barriers, weights and the final list come with acceptances, usually 2–4 days before the race.</td></tr>` : "")
       + runs.map((r) => {
       const s = horseStats(history[r.horse_key] || [], r), scr = isScr(r), dual = scr ? [] : dualOthers(r);
       return `<tr class="${dual.length ? "dualrow" : ""}" style="${scr ? "opacity:.45;text-decoration:line-through" : ""}"><td><b>${dash(r.number)}</b>${Number(r.emergency) === 1 ? ' <span class="pill">EM</span>' : ""}</td>
         <td class="name">${(DROP.set(r.race + "|" + r.horse_key, { r, prior: history[r.horse_key] || [] }), dropCell(r))}${fastIcon(r)}${firstAusNote(firstInAus(r, history[r.horse_key]))}${dual.length ? `<div class="mini dualnote"><b>Dual accepted</b> · also ${dual.map((x) =>
-          `<a href="${raceURL({ track: x.track, date: r.date, race: x.race })}">${esc(track(x.track).name)} R${x.race}</a>${x.start_time ? ` <span>${esc(fmtTime(x.start_time))}</span>` : ""}`).join(", ")}</div>` : ""}${r.gear ? `<div class="mini">Gear: ${esc(r.gear)}</div>` : ""}${stewLine(lastStew(r, history))}</td><td>${barTxt(r)}</td><td>${wt(r)}</td>
+          `<a href="${raceURL({ track: x.track, date: r.date, race: x.race })}">${esc(track(x.track).name)} R${x.race}</a>${x.start_time ? ` <span>${esc(fmtTime(x.start_time))}</span>` : ""}`).join(", ")}</div>` : ""}${r.gear ? `<div class="mini">Gear: ${esc(r.gear)}</div>` : ""}${stewLine(lastStew(r, history))}</td><td>${barTxt(r)}</td><td>${wt(r)}</td>${rtgFieldCell(r, F, loaded)}
         <td>${personLink("jockey", r.jockey)}</td><td>${personLink("trainer", r.trainer)}${((st) => st && st.n < 3
           ? `<div class="mini newstable" title="Previously trained by ${esc(pname(st.from))}"><b>New stable</b> · ${ordStart(st.n + 1)} start<br>was ${esc(pname(st.from))}</div>` : "")(stableStint(r.trainer, history[r.horse_key]))}</td>${lswCell(history[r.horse_key] || [], r)}<td>${s.career.text}</td><td>${s.dist.text}</td><td class="gocell">${goingAll(history[r.horse_key], r)}</td>
         <td>${s.daysSince ?? "1st"}</td>${mypCell(r, scr)}<td><button class="star ${b[r.horse] ? "on" : ""}" data-h="${esc(r.horse)}" title="Blackbook">${b[r.horse] ? "★" : "☆"}</button></td></tr>`;
-    }).join("") + `<tr class="myprow"><td colspan="13" class="myptot"></td></tr>`
+    }).join("") + `<tr class="myprow"><td colspan="14" class="myptot"></td></tr>`
 
       + (setTimeout(() => $$("tr.myprow").forEach((x) => mypTotal(x.closest("tbody"))), 0), "");
   }
@@ -1297,6 +1342,7 @@
     const top = (label, f, fmt) => { const x = [...live].filter((e) => f(e) !== null).sort((a, b) => f(b) - f(a))[0];
       return `<div class="stat"><small>${label}</small><b style="font-size:16px">${x ? esc(x.r.horse) : "—"}</b><div class="mini">${x ? fmt(x) : ""}</div></div>`; };
     return `<div class="grid pad" style="margin:0">
+      ${((F) => top("Top rated (for today's weight)", (e) => F[e.r.horse_key] ? F[e.r.horse_key].adj : null, (e) => `Rating ${F[e.r.horse_key].mark} · ${Math.round(F[e.r.horse_key].adj)} at ${carried(e.r) || "?"}kg`))(fieldRatings(runs, history))}
       ${top("Most career wins", (e) => e.s.career.w, (e) => e.s.career.text)}
       ${top("Best win % (3+ starts)", (e) => e.s.career.n >= 3 ? e.s.career.win : null, (e) => e.s.career.win.toFixed(0) + "% · " + e.s.career.text)}
       ${top("Best at this distance", (e) => e.s.dist.n ? e.s.dist.w * 10 + e.s.dist.s * 3 + e.s.dist.t : null, (e) => e.s.dist.text)}
@@ -1869,15 +1915,16 @@
         const draw = () => { if (active !== n) return; $("#runners").innerHTML = fieldRows(runs, card.history); bindStars($("#runners"), draw); };
         draw();
         speedMapEditor($('[data-tabcontent="speed"]'), runs, card.history, true, mapKey(r0));
-        stewardsPanel($('[data-tabcontent="stewards"]'), t, d, n, runs, true, card.history).then(draw); loadDual(d).then(draw); loadFast(d, runs).then(draw);
+        stewardsPanel($('[data-tabcontent="stewards"]'), t, d, n, runs, true, card.history).then(draw); loadDual(d).then(draw); loadFast(d, runs).then(draw); loadRatings(runs.map((r) => r.horse_key)).then(draw);
         return;
       }
-      $("#runners").innerHTML = byFinish(runs).map((r) => {
+      const drawRes = () => { if (active !== n) return; $("#runners").innerHTML = byFinish(runs).map((r) => {
         const s = horseStats(withThisRun(r, card.history[r.horse_key]), r);
         DROP.set(r.race + "|" + r.horse_key, { r, prior: card.history[r.horse_key] || [] });
         return `<tr class="${pos(r) === 1 ? "win" : ""}"><td>${posLabel(r)}</td><td class="name">${dropCell(r)}</td><td>${barTxt(r)}</td><td>${personLink("trainer", r.trainer)}</td><td>${personLink("jockey", r.jockey)}</td><td>${dash(r.weight)}</td>
-          <td>${s.last5}</td><td>${s.career.text}</td><td title="Positions in running: at the 800m, then the 400m">${pirTxt(r) || "—"}</td><td>${dash(r.starting_odds)}</td><td>${marginTxt(r, runs)}</td></tr>`;
-      }).join("");
+          <td>${s.last5}</td><td>${s.career.text}</td><td title="Positions in running: at the 800m, then the 400m">${pirTxt(r) || "—"}</td><td>${dash(r.starting_odds)}</td><td>${marginTxt(r, runs)}</td>${rtgTd(r)}</tr>`;
+      }).join(""); };
+      drawRes(); loadRatings(runs.map((r) => r.horse_key)).then(drawRes);
       speedMapEditor($('[data-tabcontent="speed"]'), runs, card.history, false, mapKey(r0));
       stewardsPanel($('[data-tabcontent="stewards"]'), t, d, n, runs, false, card.history);
     }
@@ -1949,9 +1996,10 @@
       const draw = () => { $("#field").innerHTML = fieldRows(runs, card.history); bindStars($("#field"), draw); };
       draw();
       speedMapEditor($('[data-tabcontent="speed"]'), runs, card.history, true, mapKey(r0));
-      stewardsPanel($('[data-tabcontent="stewards"]'), t, d, n, runs, true, card.history).then(draw); loadDual(d).then(draw); loadFast(d, runs).then(draw);
+      stewardsPanel($('[data-tabcontent="stewards"]'), t, d, n, runs, true, card.history).then(draw); loadDual(d).then(draw); loadFast(d, runs).then(draw); loadRatings(runs.map((r) => r.horse_key)).then(draw);
       $$('[data-panel="stats"]').forEach((b) => b.textContent = "Field Stats");
-      if ($('[data-tabcontent="stats"]')) $('[data-tabcontent="stats"]').innerHTML = fieldStats(runs, card.history);
+      const stats = () => { if ($('[data-tabcontent="stats"]')) $('[data-tabcontent="stats"]').innerHTML = fieldStats(runs, card.history); };
+      stats(); loadRatings(runs.map((r) => r.horse_key)).then(stats);
       if ($('[data-tabcontent="sectionals"]')) $('[data-tabcontent="sectionals"]').innerHTML = `<div class="pad note">Positions in running appear here after the race.</div>`;
       raceHistory($('[data-tabcontent="history"]'), r0);
       tabs("#racetabs");
@@ -1968,11 +2016,12 @@
         const s = horseStats(withThisRun(r, card.history[r.horse_key]), r);
         DROP.set(r.race + "|" + r.horse_key, { r, prior: card.history[r.horse_key] || [] });
         return `<tr class="${pos(r) === 1 ? "win" : ""}"><td>${posLabel(r)}</td><td class="name">${dropCell(r)}</td><td>${barTxt(r)}</td><td>${dash(r.weight)}</td><td>${personLink("jockey", r.jockey)}</td><td>${personLink("trainer", r.trainer)}</td>
-          <td>${s.last5}</td><td>${s.career.text}</td><td>${s.dist.text}</td><td title="Positions in running: at the 800m, then the 400m">${pirTxt(r) || "—"}</td><td>${dash(r.starting_odds)}</td><td>${marginTxt(r, runs)}</td>
+          <td>${s.last5}</td><td>${s.career.text}</td><td>${s.dist.text}</td><td title="Positions in running: at the 800m, then the 400m">${pirTxt(r) || "—"}</td><td>${dash(r.starting_odds)}</td><td>${marginTxt(r, runs)}</td>${rtgTd(r)}
           <td><button class="star ${b[r.horse] ? "on" : ""}" data-h="${esc(r.horse)}" title="Blackbook">${b[r.horse] ? "★" : "☆"}</button></td></tr>`;
       }).join("");
       $$("#field .star").forEach((x) => x.onclick = () => { toggleBook(x.dataset.h); render(); });
     }
+    loadRatings(runs.map((r) => r.horse_key)).then(() => render());
     render();
     speedMapEditor($('[data-tabcontent="speed"]'), runs, card.history, false, mapKey(r0));
     if ($('[data-tabcontent="stats"]')) $('[data-tabcontent="stats"]').innerHTML = raceSummary(runs);
@@ -2124,18 +2173,23 @@
       if (Object.keys(stew).length) renderForm();
     }).catch(() => {});
     get("/api/avgtimes?tracks=" + encodeURIComponent([...new Set(runs.map((r) => String(r.track).toUpperCase()))].join(","))).then((x) => { avgs = x; renderForm(); }).catch(() => {});
+    loadRatings([...new Set(runs.map((r) => r.horse_key).filter(Boolean))]).then(() => {
+      renderForm();
+      const m = markOf(runs, next && !isScr(next) ? next.date : todayISO()), el = $("#lastcmp");
+      if (m && el) el.insertAdjacentHTML("afterbegin", `<p class="rtgline" title="Sporting Almanac rating: the average of its best two from its last four runs (past 12 months). 1 point = 0.5kg, so it reads like a benchmark">Rating: <b>${m.mark}</b> <span class="mini">· last start ${m.last} · best this past year ${m.best}</span></p>`);
+    });
     function renderForm() {
       const list = runs.filter((r) => scope === "all" || (scope === "aus" ? track(r.track).aus : !track(r.track).aus));
       $("#formrows").innerHTML = list.map((r) => {
         const i = runs.indexOf(r), p = runs[i + 1];
         return `<tr class="${pos(r) === 1 ? "win" : ""}"><td>${fmtDate(r.date)}</td><td><a href="${meetingURL(r.track, r.date)}">${esc(track(r.track).name)}</a></td>
           <td class="name"><a href="${raceURL(r)}">${esc(raceName(r.race_name)) || "Race " + r.race}</a></td><td>${dash(r.distance)}</td><td>${esc(goingLabel(r)) || "—"}</td><td>${esc(classLabel(r)) || "—"}</td>
-          <td><b>${posLabel(r)}</b>${r.starters ? `<span class="mini">/${esc(r.starters)}</span>` : ""}</td><td>${pirTxt(r) || "—"}</td><td>${marginTxt(r)}</td>${raceWOCell(r)}<td>${barTxt(r)}</td><td>${dash(r.weight)}</td>
+          <td><b>${posLabel(r)}</b>${r.starters ? `<span class="mini">/${esc(r.starters)}</span>` : ""}</td><td>${pirTxt(r) || "—"}</td><td>${marginTxt(r)}</td>${rtgTd(r)}${raceWOCell(r)}<td>${barTxt(r)}</td><td>${dash(r.weight)}</td>
           <td>${personLink("jockey", r.jockey)}</td><td>${dash(r.starting_odds)}</td><td>${timeCell(r)}</td>${avgs ? vsAverage(r, avgs) : `<td class="mini">…</td>`}
           <td>${p ? fmtDelta(num(r.weight), num(p.weight), "") : "—"}</td><td>${p ? fmtDelta(dist(r), dist(p), "") : "—"}</td>
           <td>${p && classLabel(p) !== classLabel(r) ? esc(classLabel(p) + " → " + classLabel(r)) : "—"}</td></tr>`
-          + ((c) => c ? `<tr class="stewrow"><td></td><td colspan="19">🗒 <b>Stewards:</b> ${esc(c)}</td></tr>` : "")(stew[r.date + "|" + String(r.track).toUpperCase() + "|" + r.race]);
-      }).join("") || `<tr><td colspan="20">No ${scope === "aus" ? "Australian" : "international"} runs.</td></tr>`;
+          + ((c) => c ? `<tr class="stewrow"><td></td><td colspan="20">🗒 <b>Stewards:</b> ${esc(c)}</td></tr>` : "")(stew[r.date + "|" + String(r.track).toUpperCase() + "|" + r.race]);
+      }).join("") || `<tr><td colspan="21">No ${scope === "aus" ? "Australian" : "international"} runs.</td></tr>`;
     }
     $$("[data-scope]").forEach((b) => b.onclick = () => { $$("[data-scope]").forEach((x) => x.classList.toggle("active", x === b)); scope = b.dataset.scope; renderForm(); });
     renderForm();
