@@ -1519,6 +1519,30 @@
   const fieldStage = (runs) => { const live = (runs || []).filter((r) => !isScr(r));
     return live.some((r) => parseInt(r.barrier, 10) > 0) ? "acceptances" : live.some((r) => num(r.weight) > 0) ? "weights" : "nominations"; };
 
+  // best of the day: the fastest winning time at each distance (1000m to 2400m, every 100m) across Australian meetings
+  async function bestOfDay(d) {
+    const box = $("#bestday"); if (!box) return;
+    box.classList.add("hidden"); box.innerHTML = "";
+    if (!d || d > todayISO()) return;
+    let data; try { data = await get(`/api/best-of-day?date=${d}`); } catch (e) { return; }
+    if ($("#date") && $("#date").value && $("#date").value !== d) return;           // moved to another day meanwhile
+    const rows = (data && data.distances) || [];
+    if (!rows.length) return;
+    const cls = (x) => esc(classLabel({ class: x.class, race_grade: x.race_grade, race_name: x.race_name }) || "");
+    const gap = (a, b) => b ? `${(b.secs - a.secs).toFixed(2)}s` : "";
+    box.innerHTML = `<div class="panelhead"><span>Best of the day · fastest winning time at each distance</span><span class="mini">${fmtDate(d, true)}</span></div>
+      <div class="tablewrap"><table class="bestday"><thead><tr><th>Distance</th><th>Time</th><th class="name">Winner</th><th class="name">Race</th><th>Class</th><th>Going</th><th class="name">Next best</th><th>Races</th></tr></thead><tbody>
+      ${rows.map((r) => { const b = r.best, n = r.next, t = track(b.track, b);
+        return `<tr><td><b>${r.distance}m</b>${b.distance !== r.distance ? `<span class="mini"> (${b.distance})</span>` : ""}</td><td><b>${runTime(b.time)}</b></td>
+          <td class="name">${b.silk ? `<img class="silk" src="${esc(b.silk)}" alt="" loading="lazy">` : ""}<a href="${horseURL(b.horse, b)}">${esc(b.horse)}</a> <span class="mini">${dash(b.sp)}</span></td>
+          <td class="name"><a href="${raceURL({ track: b.track, date: d, race: b.race })}">${esc(t.name)} R${b.race}</a></td><td>${cls(b) || "—"}</td>
+          <td>${esc(goingShort(b.going, b.rating)) || "—"}</td>
+          <td class="name mini">${n ? `${esc(track(n.track, n).name)} R${n.race} ${runTime(n.time)} <span>(+${gap(b, n)})</span>` : "—"}</td><td>${r.races}</td></tr>`; }).join("")}
+      </tbody></table></div>
+      <p class="mini" style="margin:6px 12px 10px">Races within 25m count for a distance (1203m goes with 1200m). Times across tracks and track ratings aren't like for like: a Heavy 8 time won't match a Good 4.</p>`;
+    box.classList.remove("hidden");
+  }
+
   pages["form-guide"] = async function () {
     let state = "ALL", data = null;
     const rows = $("#rows");
@@ -1529,6 +1553,7 @@
         $("#date").value = data.date || "";
         history.replaceState(null, "", "?date=" + data.date);
         render();
+        bestOfDay(data.date);
       } catch (e) { fail(rows, e); }
     }
     function render() {
