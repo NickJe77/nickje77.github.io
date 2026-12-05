@@ -2484,5 +2484,43 @@
     if (/^[0-9a-f]{64}$/i.test(resetToken)) signIn("reset");   // arrived from a password-reset email
     const p = document.body.dataset.page;
     if (pages[p]) pages[p]().catch((e) => console.error(e));
+    if (!["racebook", "silks", "simtest", "privacy"].includes(p)) resultsTicker();
   });
+
+  // ---- live results along the bottom of the page: today's latest winners with their silks, checked every 2 minutes.
+  // Pauses under the mouse or a finger, stands still for people who've asked for less motion, and can be hidden (✕).
+  function resultsTicker() {
+    const KEY = "fg_ticker_off";
+    let off = false; try { off = localStorage.getItem(KEY) === todayISO(); } catch (e) { /* storage blocked */ }
+    if (off) return;
+    const bar = document.createElement("div");
+    bar.id = "ticker"; bar.className = "ticker hidden"; bar.setAttribute("role", "region"); bar.setAttribute("aria-label", "Latest results");
+    bar.innerHTML = `<span class="tklabel">Latest results</span><div class="tkview"><div class="tktrack"></div></div><button class="tkclose" title="Hide for today" aria-label="Hide latest results">✕</button>`;
+    document.body.appendChild(bar);
+    $(".tkclose", bar).onclick = () => { bar.remove(); document.body.classList.remove("hasticker"); try { localStorage.setItem(KEY, todayISO()); } catch (e) { /* ignore */ } };
+    const still = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (still) bar.classList.add("still");
+    let last = "";
+    const item = (x) => {
+      const w = x.placed.find((p) => p.pos === 1), o = x.placed.filter((p) => p.pos > 1);
+      const t = track(x.track, x);
+      return `<a class="tkitem" href="${raceURL({ track: x.track, date: todayISO(), race: x.race })}"><b>${esc(t.name)} R${x.race}</b>
+        ${w.silk ? `<img src="${esc(w.silk)}" alt="" loading="lazy">` : ""}<b>${esc(w.horse)}</b>${w.sp ? ` <span>${esc(w.sp)}</span>` : ""}
+        ${o.map((p) => `<span class="tkpl">${p.pos === 2 ? "2nd" : "3rd"} ${esc(p.horse)}</span>`).join("")}
+        ${w.time && runTime(w.time) !== "—" ? `<span class="tkpl">${runTime(w.time)}</span>` : ""}${x.going ? `<span class="tkpl">${esc(goingShort(x.going, x.rating))}</span>` : ""}</a>`;
+    };
+    const load = async () => {
+      let data; try { data = await get(`/api/latest-results?date=${todayISO()}`); } catch (e) { return; }
+      const races = (data && data.races) || [];
+      if (!races.length) { bar.classList.add("hidden"); document.body.classList.remove("hasticker"); return; }
+      const sig = races.map((x) => x.track + x.race).join(",");
+      if (sig === last) return; last = sig;
+      const html = races.map(item).join('<span class="tkdot">•</span>');
+      const tr = $(".tktrack", bar);
+      tr.innerHTML = still ? html : html + '<span class="tkdot">•</span>' + html;   // twice, so the loop is seamless
+      bar.classList.remove("hidden"); document.body.classList.add("hasticker");
+      if (!still) requestAnimationFrame(() => { const half = tr.scrollWidth / 2; tr.style.animationDuration = Math.max(30, half / 60) + "s"; });
+    };
+    load(); setInterval(load, 120000);
+  }
 })();
