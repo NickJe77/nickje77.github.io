@@ -373,6 +373,31 @@
       const fa = foaled(A), fb = foaled(B);
       return gap >= -14 && gap <= 730 && !(fa && fb && Math.abs(fa - fb) > 1);
     };
+    // an overseas trip: a horse that goes away for a race or a few (a Hong Kong horse to Japan or Dubai, an Australian
+    // horse to Hong Kong for December) and comes home again. Away, its trainer is often written differently ("K Mann" in
+    // Japan for Manfred Man's Lucky Sweynesse), so the trainer can't be matched: instead, all the away runs fall in one
+    // break in the home career, with a home run within 4 months before and 6 months after, and the ages agree
+    const trip = (A, B) => {
+      if (B.runs.length > 4 || A.runs.length < B.runs.length || [...A.regions].some((x) => B.regions.has(x))) return false;
+      const ba = bredIn(A), bb = bredIn(B);
+      if (ba && bb && ba !== bb) return false;
+      const [b0, b1] = span2(B), before = A.runs.filter((r) => r.date < b0).map((r) => r.date).sort().pop(), after = A.runs.filter((r) => r.date > b1).map((r) => r.date).sort()[0];
+      if (!before || !after || days(before, b0) > 120 || days(b1, after) > 180) return false;
+      if (A.runs.some((r) => r.date >= b0 && r.date <= b1)) return false;          // it can't be home and away at once
+      const fa = foaled(A), fb = foaled(B);
+      return !(fa && fb && Math.abs(fa - fb) > 1);
+    };
+    for (let again = true; again && out.length > 1;) {
+      again = false;
+      for (const B of out) {
+        const homes = out.filter((A) => A !== B && trip(A, B));
+        if (homes.length === 1) {
+          const A = homes[0];
+          A.runs = [...A.runs, ...B.runs].sort((x, y) => y.date.localeCompare(x.date)); B.regions.forEach((x) => A.regions.add(x));
+          A.latest = A.runs[0]; out.splice(out.indexOf(B), 1); again = true; break;
+        }
+      }
+    }
     for (let again = true; again && out.length > 1;) {
       again = false;
       for (const A of out) {
@@ -2162,7 +2187,7 @@
         || (e0 && groups.find((x) => x.runs.includes(sameHorse(runs, e0)[0]))) || groups[0];
       runs = g.runs;
       entries = entries.filter((e) => sameHorse(allRuns, e).some((r) => g.runs.includes(r)));
-      if (!g.regions.has("ANZ") || newcomer) runs = runs.map((r) => ({ ...r, silk: null }));   // the silks folder is Australian horses (and the newcomer's)
+      if ((!g.regions.has("ANZ") && !g.regions.has("HK")) || newcomer) runs = runs.map((r) => ({ ...r, silk: null }));   // the silks folder is Australian and Hong Kong horses (and the newcomer's)
       const nm = groups[0].latest.horse.replace(/\s*\([A-Z]{2,4}\)\s*$/, "");
       const box = document.createElement("div");
       box.className = "twins";
