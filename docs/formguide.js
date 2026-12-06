@@ -442,7 +442,12 @@
     // oldest horse in each race of the card (3 = a 3yo-only race), for the age-matched averages
     const oldest = {}; (card.runs || []).forEach((r) => { const a = parseInt(r.horse_age, 10) || 0; oldest[r.race] = Math.max(oldest[r.race] || 0, a); });
     (card.runs || []).forEach((r) => { if (r.field_age == null && oldest[r.race]) r.field_age = oldest[r.race]; });
-    (card.runs || []).forEach((r) => { if (card.history && card.history[r.horse_key]) card.history[r.horse_key] = sameHorse(card.history[r.horse_key], r); }); return card; };
+    (card.runs || []).forEach((r) => { const h = card.history && card.history[r.horse_key]; if (!h) return;
+      // starts under its other name (Hong Kong renames) were matched on the server: keep them out of the namesake check
+      const aka = h.filter((x) => x.aka), own = sameHorse(h.filter((x) => !x.aka), r);
+      if (aka.length) AKA[r.horse_key] = [...new Set(aka.map((x) => x.horse_key))];
+      card.history[r.horse_key] = aka.length ? [...own, ...aka].sort((a, b) => b.date.localeCompare(a.date)) : own; }); return card; };
+  const AKA = {};
   const personURL = (type, n) => `person.html?${type === "trainer" ? "trainer" : "jockey"}=${encodeURIComponent(n)}`;
   // people's names without middle initials: "Fred W Kersley" -> "Fred Kersley" (each partner in "A & B" on its own).
   // Only what's shown changes; links and lookups still use the full name.
@@ -1252,7 +1257,7 @@
         ${goings.map((x) => chip(x.g + (x.g === going(r) ? " (today)" : ""), x.rec)).join("")}
         ${chip("1st up", s.firstUp)}${chip("2nd up", s.secondUp)}${chip("3rd up", s.thirdUp)}${r.jockey ? chip(esc(pname(r.jockey)) + " on it", s.jockey) : ""}</div>
       ${last.length ? `<div class="tablewrap"><table class="hdform"><thead><tr><th>Date</th><th class="name">Track</th><th>Dist</th><th>Going</th><th>Class</th><th>Finish</th><th>Margin</th><th title="Sporting Almanac rating for the run">Rtg</th><th>Bar</th><th>Wt</th><th class="name">Jockey</th><th>Settled</th><th title="Positions in running: at the 800m, then the 400m">PIR</th><th>SP</th><th>Time</th></tr></thead><tbody>
-        ${last.map((h) => `<tr class="${pos(h) === 1 ? "win" : ""}"><td><a href="${raceURL(h)}">${esc(fmtDate(h.date))}</a></td><td class="name">${esc(track(h.track, h).name)}</td><td>${dash(h.distance)}</td>
+        ${last.map((h) => `<tr class="${pos(h) === 1 ? "win" : ""}"><td><a href="${raceURL(h)}">${esc(fmtDate(h.date))}</a></td><td class="name">${esc(track(h.track, h).name)}${h.aka ? ` <span class="akatag" title="Raced under its other name">as ${esc(h.aka)}</span>` : ""}</td><td>${dash(h.distance)}</td>
           <td>${esc(goingLabel(h)) || "—"}</td><td>${esc(classLabel(h) || "")}</td><td><b>${posLabel(h)}</b>${h.starters ? `<span class="mini">/${esc(h.starters)}</span>` : ""}</td>
           <td>${marginTxt(h)}</td>${rtgTd(h)}<td>${dash(h.barrier)}</td><td>${dash(h.weight)}</td><td class="name">${esc(pname(h.jockey) || "—")}</td><td>${settledWord(h) || "—"}</td><td>${pirTxt(h) || "—"}</td><td>${dash(h.starting_odds)}</td><td>${timeCell(h)}</td></tr>`).join("")}
       </tbody></table></div>` : `<p class="note">First starter — no race record yet.</p>`}
@@ -1288,7 +1293,7 @@
   const RATE = {}, rateAsked = {};
   const rateKey = (h) => `${String(h.track || "").toUpperCase()}|${h.date}|${h.race}|${h.horse_key || horseKey(h.horse)}`;
   function loadRatings(keys) {
-    keys = [...new Set(keys.filter((k) => k && !(k in rateAsked)))];
+    keys = [...new Set(keys.flatMap((k) => [k, ...(AKA[k] || [])]).filter((k) => k && !(k in rateAsked)))];
     if (!keys.length) return Promise.resolve();
     keys.forEach((k) => rateAsked[k] = 0);
     const parts = []; for (let i = 0; i < keys.length; i += 60) parts.push(keys.slice(i, i + 60));
