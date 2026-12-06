@@ -2703,6 +2703,54 @@
 
   // ------------------------------------------------------------ start
   window.FG = { track, record, figure, horseStats, API, get, runVirtualRace, initialPlacement, suggestPace, fixHistory, pos, num, isScr, SIM };
+  // ---- any Rating column sorts: click once for highest to lowest, again for lowest to highest, a third time for the
+  // usual order. Rows that belong to a row (the form dropdown, a stewards' line) move with it; the nominations note
+  // stays on top and the My Price total at the bottom. The sort sticks when the table redraws (ratings arriving etc.)
+  const RSORT = new WeakMap();
+  const isRtgTh = (th) => th && th.tagName === "TH" && /^(rating|rtg)$/i.test((th.firstChild && th.firstChild.nodeType === 3 ? th.firstChild.textContent : th.textContent).replace(/[▾▴\s]/g, ""))
+    && !th.closest(".apptable");
+  let rsBusy = false;
+  function rtgSort(table) {
+    const st = RSORT.get(table), tb = table && table.tBodies[0]; if (!st || !tb) return;
+    const th = table.tHead && [...table.tHead.querySelectorAll("th")].find(isRtgTh); if (!th) return;
+    st.col = th.cellIndex;                            // the Rating column, wherever it is in this table now
+    rsBusy = true;
+    const rows = [...tb.rows], top = [], bottom = [], groups = [];
+    rows.forEach((r, i) => {
+      if (r.dataset.ord === undefined) r.dataset.ord = String(i);
+      if (r.classList.contains("nomrow")) top.push(r);
+      else if (r.classList.contains("myprow")) bottom.push(r);
+      else if ((r.classList.contains("hdroprow") || r.classList.contains("stewrow")) && groups.length) groups[groups.length - 1].push(r);
+      else groups.push([r]);
+    });
+    const val = (g) => { const c = g[0].cells[st.col]; const m = c && c.textContent.match(/-?\d+(\.\d+)?/); return m ? Number(m[0]) : null; };
+    groups.sort((a, b) => {
+      if (!st.dir) return Number(a[0].dataset.ord) - Number(b[0].dataset.ord);
+      const x = val(a), y = val(b);
+      if (x === null || y === null) return (x === null) - (y === null) || Number(a[0].dataset.ord) - Number(b[0].dataset.ord);
+      return st.dir * (y - x) || Number(a[0].dataset.ord) - Number(b[0].dataset.ord);
+    });
+    [...top, ...groups.flat(), ...bottom].forEach((r) => tb.appendChild(r));
+    table.tHead.querySelectorAll(".rsind").forEach((x) => x.remove());
+    if (st.dir) th.insertAdjacentHTML("beforeend", `<span class="rsind">${st.dir > 0 ? " ▾" : " ▴"}</span>`);
+    setTimeout(() => { rsBusy = false; }, 0);
+  }
+  document.addEventListener("click", (e) => {
+    const th = e.target.closest && e.target.closest("th"); if (!isRtgTh(th)) return;
+    const table = th.closest("table"), cur = RSORT.get(table);
+    const dir = !cur ? 1 : cur.dir === 1 ? -1 : cur.dir === -1 ? 0 : 1;
+    RSORT.set(table, { col: th.cellIndex, dir });
+    rtgSort(table);
+  });
+  // the table was redrawn (new rows): forget the old order and sort the new rows the same way
+  if (window.MutationObserver) new MutationObserver((ms) => {
+    if (rsBusy) return;
+    const tables = new Set(ms.map((m) => m.target.closest && m.target.closest("table")).filter((t) => t && RSORT.has(t)));
+    // only a real redraw (new runner rows), not a form dropdown or stewards' line opening under a row
+    const main = (r) => !/\b(hdroprow|stewrow|nomrow|myprow)\b/.test(r.className);
+    tables.forEach((t) => { const tb = t.tBodies[0]; if (tb && [...tb.rows].some((r) => main(r) && r.dataset.ord === undefined)) { [...tb.rows].forEach((r) => delete r.dataset.ord); rtgSort(t); } });
+  }).observe(document.documentElement, { childList: true, subtree: true });
+
   // wide tables: a second scroll bar along the top, so you don't have to go to the bottom to slide across
   function topScrollbars() {
     $$(".tablewrap").forEach((w) => {
