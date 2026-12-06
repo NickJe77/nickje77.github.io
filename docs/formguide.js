@@ -775,7 +775,8 @@
   const winBy = (r, all) => r.win_margin || ((all || []).find((x) => pos(x) === 2 && num(x.margin)) || {}).margin || "";
   const marginTxt = (r, all) => { const p = pos(r), m = num(r.margin);
     if (p === 1) { const w = winBy(r, all);
-      if (all && r.finish_time && all.some((x) => pos(x) === 2)) return `<span class="wintime" title="Winning time${w ? `, won by ${esc(w)} lengths` : ""}">${esc(runTime(r.finish_time))}</span>`;
+      // in a result the 2nd's margin already says how far it won: the winner's cell stays empty (the time is above the race)
+      if (all && all.some((x) => pos(x) === 2)) return `<span class="mini" title="${w ? `Won by ${esc(w)} lengths` : "The winner"}">—</span>`;
       return w ? `<span class="winby" title="Won by ${esc(w)} lengths">${esc(w)}L</span>` : "—"; }
     return !p || !m ? "—" : r.margin + "L"; };
 
