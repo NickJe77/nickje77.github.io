@@ -1705,6 +1705,54 @@
           <td class="name">${res(a.starts[0])}</td><td class="name">${res(a.starts[1])}</td><td class="name">${res(a.starts[2])}</td></tr>`).join("")}</tbody></table></div></details>` : ""}
     </section>`;
   }
+  // ---------------------------------------------- Apprentices (Australia)
+  pages["apprentices"] = async function () {
+    loading($("#abody"));
+    let data; try { data = await get("/api/apprentices"); } catch (e) { return fail($("#abody"), e); }
+    const all = (data && data.apprentices) || [];
+    const SET = ["Leader", "On Pace", "Midfield", "Off Pace", "Backmarker"];
+    const pct = (w, n) => n ? Math.round(1000 * w / n) / 10 : null;
+    const states = [...new Set(all.map((a) => a.state).filter(Boolean))].sort();
+    let st = qs("state") || "", sortK = "W-2-3", dir = -1;
+    $("#astates").innerHTML = ["", ...states].map((x) => `<button data-s="${x}" class="${x === st ? "active" : ""}">${x || "All"}</button>`).join("");
+    $$("#astates button").forEach((b) => b.onclick = () => { st = b.dataset.s; $$("#astates button").forEach((x) => x.classList.toggle("active", x === b)); draw(); });
+    ["#amin", "#aclaim", "#aview"].forEach((id) => $(id).onchange = draw);
+    const roiTxt = (v) => v === null || v === undefined ? "—" : `<span class="${v >= 0 ? "pos" : "neg"}">${v > 0 ? "+" : ""}${v}%</span>`;
+    const aeTxt = (v) => v === null || v === undefined ? "—" : `<span class="${v >= 1 ? "pos" : ""}">${v.toFixed(2)}</span>`;
+    const wp = (x) => x.rides ? `${x.wins}/${x.rides} <span class="mini">${pct(x.wins, x.rides)}%</span>` : "—";
+    const name = (a) => `<a href="${personURL("jockey", a.name)}"><b>${esc(a.name)}</b></a>`;
+    const COLS = {
+      main: [["Rider", (a) => a.name, name, "name"], ["State", (a) => a.state, (a) => esc(a.state || "—")], ["Claim", (a) => a.claim, (a) => a.claim + "kg"],
+        ["Rides", (a) => a.rides, (a) => a.rides], ["W-2-3", (a) => a.wins, (a) => `${a.wins}-${a.seconds}-${a.thirds}`], ["Win %", (a) => a.strike, (a) => a.strike + "%"],
+        ["Place %", (a) => a.place, (a) => a.place + "%"], ["ROI", (a) => a.roi ?? -999, (a) => roiTxt(a.roi)], ["A/E", (a) => a.ae ?? -1, (a) => aeTxt(a.ae)],
+        ["Last 50", (a) => a.last50.strike, (a) => `${a.last50.wins} wins <span class="mini">${a.last50.strike}%</span>`],
+        ["Rides most for", (a) => a.trainers[0] ? a.trainers[0].rides : 0, (a) => a.trainers.map((t) => `${personLink("trainer", t.name)} <span class="mini">${t.wins}/${t.rides}</span>`).join("<br>") || "—", "name"],
+        ["Rides to come", (a) => a.upcoming, (a) => a.upcoming || "—"]],
+      settle: [["Rider", (a) => a.name, name, "name"], ["State", (a) => a.state, (a) => esc(a.state || "—")], ["Claim", (a) => a.claim, (a) => a.claim + "kg"], ["Rides", (a) => a.rides, (a) => a.rides],
+        ...SET.map((b) => [b, (a) => pct(a.settled[b].wins, a.settled[b].rides) ?? -1, (a) => wp(a.settled[b])])],
+      dist: [["Rider", (a) => a.name, name, "name"], ["State", (a) => a.state, (a) => esc(a.state || "—")], ["Claim", (a) => a.claim, (a) => a.claim + "kg"], ["Rides", (a) => a.rides, (a) => a.rides],
+        ...[0, 1, 2, 3, 4].map((i) => [all[0] ? all[0].dists[i].label : "", (a) => pct(a.dists[i].wins, a.dists[i].rides) ?? -1, (a) => wp(a.dists[i])])],
+    };
+    function draw() {
+      const min = Number($("#amin").value), cl = $("#aclaim").value, view = $("#aview").value, cols = COLS[view];
+      const list = all.filter((a) => (!st || a.state === st) && a.rides >= min && (!cl || Number(a.claim) === Number(cl)));
+      let col = cols.find((c) => c[0] === sortK);
+      if (!col) { sortK = "Rides"; dir = -1; col = cols.find((c) => c[0] === "Rides"); }
+      const sorted = [...list].sort((p, q) => { const a = col[1](p), b = col[1](q); return (typeof a === "string" ? String(a).localeCompare(b) : a - b) * dir; });
+      $("#ahead").innerHTML = `<tr><th>#</th>${cols.map((c) => `<th class="${c[3] || ""} sortable${c[0] === col[0] ? " sorted" : ""}" data-k="${esc(c[0])}">${esc(c[0])}${c[0] === col[0] ? (dir < 0 ? " ▾" : " ▴") : ""}</th>`).join("")}</tr>`;
+      $$("#ahead th[data-k]").forEach((th) => th.onclick = () => { const k = th.dataset.k; dir = k === sortK ? -dir : (k === "Rider" || k === "State" ? 1 : -1); sortK = k; draw(); });
+      $("#abody").innerHTML = sorted.map((a, i) => `<tr><td class="mini">${i + 1}</td>${cols.map((c) => `<td class="${c[3] || ""}">${c[2](a)}</td>`).join("")}</tr>`).join("")
+        || `<tr><td colspan="${cols.length + 1}">No apprentices match.</td></tr>`;
+      // the best in each spot the horse settled (at least 15 rides there), and the best A/E
+      const best = (lab, val, txt, minN) => { const xs = list.map((a) => ({ a, v: val(a), n: minN(a) })).filter((x) => x.v !== null && x.n >= 15).sort((p, q) => q.v - p.v).slice(0, 5);
+        return `<div class="abox"><h3>${lab}</h3>${xs.length ? `<ol>${xs.map((x) => `<li>${name(x.a)} <span class="mini">${txt(x.a)}</span></li>`).join("")}</ol>` : `<p class="mini">Not enough rides yet.</p>`}</div>`; };
+      $("#abest").innerHTML = `<div class="panelhead">Best apprentices${st ? " in " + esc(st) : ""} · win % from at least 15 rides there</div><div class="abest">${
+        SET.map((b) => best(b === "Leader" ? "On leaders" : b === "Backmarker" ? "On backmarkers" : b === "Midfield" ? "In midfield" : b, (a) => pct(a.settled[b].wins, a.settled[b].rides), (a) => `${a.settled[b].wins}/${a.settled[b].rides} · ${pct(a.settled[b].wins, a.settled[b].rides)}%`, (a) => a.settled[b].rides)).join("")
+        }${best("Beating the market (A/E)", (a) => a.ae, (a) => `${a.ae.toFixed(2)} · ${a.wins} wins`, (a) => a.rides)}</div>`;
+    }
+    draw();
+  };
+
   pages["person"] = async function () {
     // boxes: Jockey, Trainer, Track (any combination). Old links: ?type=jockey&name=...
     let jq = qs("jockey"), tq = qs("trainer");
