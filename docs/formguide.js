@@ -306,7 +306,8 @@
     // within a region: join stables one after the other; keep apart stables racing at the same time
     const span = (k) => { const ds = keys.filter((x) => find(x) === k).flatMap((x) => units[x].map((r) => r.date)).sort(); return [ds[0], ds[ds.length - 1]]; };
     const runsIn = (k) => keys.filter((x) => find(x) === k).flatMap((x) => units[x]);
-    const foalOf = (rs) => { const y = rs.map(foalYear).filter((x) => x > 1990).sort(); return y.length ? y[Math.floor(y.length / 2)] : null; };
+    // ages that don't hang together (every run of a Hong Kong horse saying "8", its age today) can't be trusted: no age check
+    const foalOf = (rs) => { const y = rs.map(foalYear).filter((x) => x > 1990).sort(); return !y.length || y[y.length - 1] - y[0] > 2 ? null : y[Math.floor(y.length / 2)]; };
     const nested = (a, b) => {   // all of b's runs fall in one break in a's career, of at most 3 years
       const A = runsIn(a).map((r) => r.date).sort(), B = runsIn(b).map((r) => r.date).sort();
       if (!A.length || !B.length) return false;
@@ -355,7 +356,7 @@
     // horses that move country (an Irish import to Ciaron Maher, an Australian horse sold to Hong Kong):
     // one career ends before the other starts, within two years, and the ages agree -> the same horse
     const span2 = (g) => [g.runs[g.runs.length - 1].date, g.runs[0].date];
-    const foaled = (g) => { const y = g.runs.map(foalYear).filter((x) => x > 1990); return y.length ? y.sort()[Math.floor(y.length / 2)] : null; };
+    const foaled = (g) => { const y = g.runs.map(foalYear).filter((x) => x > 1990).sort(); return !y.length || y[y.length - 1] - y[0] > 2 ? null : y[Math.floor(y.length / 2)]; };
     // where the horse was bred, from the name: "Beautiful You (NZ)" -> NZ (most common across the group's runs)
     const BRED = { GB: "GBR", UK: "GBR", IRE: "IRE", IRL: "IRE", NZ: "NZ", NZL: "NZ", USA: "USA", US: "USA", FR: "FR", FRA: "FR", JPN: "JPN", GER: "GER", AUS: "AUS", ARG: "ARG", BRZ: "BRZ", SAF: "SAF", CHI: "CHI", ITY: "ITY", HK: "HK" };
     const bredIn = (g) => { const n = {}; g.runs.forEach((r) => { const m = String(r.horse || "").match(/\(([A-Za-z]{2,4})\)\s*$/); if (m) { const c = BRED[m[1].toUpperCase()] || m[1].toUpperCase(); n[c] = (n[c] || 0) + 1; } });
