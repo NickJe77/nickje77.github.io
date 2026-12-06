@@ -382,8 +382,16 @@
       const ba = bredIn(A), bb = bredIn(B);
       if (ba && bb && ba !== bb) return false;
       const [b0, b1] = span2(B), before = A.runs.filter((r) => r.date < b0).map((r) => r.date).sort().pop(), after = A.runs.filter((r) => r.date > b1).map((r) => r.date).sort()[0];
-      if (!before || !after || days(before, b0) > 120 || days(b1, after) > 180) return false;
       if (A.runs.some((r) => r.date >= b0 && r.date <= b1)) return false;          // it can't be home and away at once
+      // the trainer's name written almost the same way ("kman" / "kmann": same initial, surname one letter apart):
+      // then the trip can be its latest run too (nothing at home since), and a summer break either side is fine
+      const lev = (x, y) => { const d = Array.from({ length: y.length + 1 }, (_, j) => j);
+        for (let i = 1; i <= x.length; i++) { let p = d[0]; d[0] = i; for (let j = 1; j <= y.length; j++) { const t = d[j]; d[j] = Math.min(d[j] + 1, d[j - 1] + 1, p + (x[i - 1] === y[j - 1] ? 0 : 1)); p = t; } }
+        return d[y.length]; };
+      const ka = [...new Set(A.runs.flatMap((r) => trainerKeys(r.trainer)))], kb = [...new Set(B.runs.flatMap((r) => trainerKeys(r.trainer)))];
+      const close = ka.some((x) => kb.some((y) => x[0] === y[0] && Math.min(x.length, y.length) >= 4 && (x.startsWith(y) || y.startsWith(x) || lev(x, y) <= 1)));
+      if (!before || days(before, b0) > (close ? 365 : 240)) return false;
+      if (after ? days(b1, after) > (close ? 365 : 240) : !close) return false;
       const fa = foaled(A), fb = foaled(B);
       return !(fa && fb && Math.abs(fa - fb) > 1);
     };
