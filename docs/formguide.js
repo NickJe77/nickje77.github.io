@@ -2165,6 +2165,28 @@
         `<a class="filter${x === g ? " active" : ""}" href="horse.html?horse=${encodeURIComponent(qs("horse"))}&c=${x.id}">${esc(nm)} (${esc(x.country)}) · ${esc(dash(x.latest.trainer))} · ${x.runs.length} start${x.runs.length === 1 ? "" : "s"}</a>`).join(" ");
       $(".hero").before(box);
     }
+    // Hong Kong owners rename their horses: bring in its career under its other name (HKJC's former-name list)
+    try {
+      const hk = ((await get(`/api/hk-names?horse=${encodeURIComponent(name)}`)) || {}).names || [];
+      const me = horseKey(name.replace(/\s*\([A-Z]{2,4}\)\s*$/, ""));
+      const x = hk.find((h) => horseKey(h.hk_name) === me) || hk.find((h) => horseKey(h.former_name) === me);
+      if (x) {
+        const isHK = horseKey(x.hk_name) === me, other = isHK ? x.former_name : x.hk_name;
+        const inHK = (r) => /^HKG?$/.test(String(r.state || "").toUpperCase()) || /^(SHTN|HVLY|ST|HV|SHA TIN|HAPPY VALLEY)$/i.test(String(r.track || ""));
+        const theirs = ((await get(`/api/runs?horse=${encodeURIComponent(other)}&limit=5000`)) || {}).runs || [];
+        const firstHK = runs.filter(inHK).map((r) => r.date).sort()[0], lastHere = runs.filter((r) => !inHK(r)).map((r) => r.date).sort().pop();
+        let extra = isHK ? theirs.filter((r) => !inHK(r) && (!firstHK || r.date < firstHK)) : theirs.filter((r) => inHK(r) && (!lastHere || r.date > lastHere));
+        if (isHK && extra.length) { const g = horseGroups(extra).filter((y) => !firstHK || y.latest.date < firstHK).sort((a, b) => b.runs.length - a.runs.length)[0]; extra = g ? g.runs : []; }
+        runs = [...runs, ...extra.map((r) => ({ ...r, aka: other }))].sort((a, b) => b.date.localeCompare(a.date) || String(a.track).localeCompare(String(b.track)));
+        const box = document.createElement("div");
+        box.className = "twins aka";
+        const ped = [x.sire && x.dam ? `${esc(x.sire)} – ${esc(x.dam)}` : "", x.import_type, x.foaled && "foaled " + x.foaled].filter(Boolean).join(" · ");
+        box.innerHTML = isHK
+          ? `🇭🇰 <b>${esc(x.hk_name)}</b> raced as <a href="${horseURL(x.former_name)}"><b>${esc(x.former_name)}</b></a>${x.country ? " (" + esc(x.country) + ")" : ""} before it went to Hong Kong.${extra.length ? ` Its ${extra.length} start${extra.length === 1 ? "" : "s"} under that name are in the form below.` : ""}${ped ? ` <span class="mini">${ped}</span>` : ""}`
+          : `🇭🇰 Now racing in Hong Kong as <a href="${horseURL(x.hk_name)}"><b>${esc(x.hk_name)}</b></a>.${extra.length ? ` Its ${extra.length} Hong Kong start${extra.length === 1 ? "" : "s"} are in the form below.` : ""}${ped ? ` <span class="mini">${ped}</span>` : ""}`;
+        $(".hero").before(box);
+      }
+    } catch (e) { /* no list yet: nothing to add */ }
     $('[data-tabcontent="entries"]').innerHTML = `<h3>Upcoming Entries</h3>` + (entries.length ? `<div class="tablewrap"><table><thead><tr><th>Date</th><th>Time</th><th>Track</th><th class="name">Race</th><th>Dist</th><th>No.</th><th>Barrier</th><th>Weight</th><th>Jockey</th></tr></thead><tbody>${entries.map((e) =>
       `<tr style="${isScr(e) ? "opacity:.45;text-decoration:line-through" : ""}"><td>${fmtDate(e.date)}</td><td>${!e.start_time || /^12:00\s*am$/i.test(fmtTime(e.start_time)) ? "—" : esc(fmtTime(e.start_time))}</td><td>${esc(track(e.track, e).name)}</td><td class="name"><a href="${raceURL(e)}">${esc(raceName(e.race_name)) || "Race " + e.race}</a>${isScr(e) ? "" : stagePill(fieldStage([e]), e.date)}</td><td>${dash(e.distance)}</td><td>${dash(e.number)}</td><td>${dash(e.barrier)}</td><td>${wt(e)}</td><td>${dash(e.jockey)}</td></tr>`).join("")}</tbody></table></div>`
       : `<p class="note">No upcoming starts in the next few days.</p>`);
@@ -2267,7 +2289,7 @@
       $("#formrows").innerHTML = list.map((r) => {
         const i = runs.indexOf(r), p = runs[i + 1];
         return `<tr class="${pos(r) === 1 ? "win" : ""}"><td>${fmtDate(r.date)}</td><td><a href="${meetingURL(r.track, r.date)}">${esc(track(r.track).name)}</a></td>
-          <td class="name"><a href="${raceURL(r)}">${esc(raceName(r.race_name)) || "Race " + r.race}</a></td><td>${dash(r.distance)}</td><td>${esc(goingLabel(r)) || "—"}</td><td>${esc(classLabel(r)) || "—"}</td>
+          <td class="name"><a href="${raceURL(r)}">${esc(raceName(r.race_name)) || "Race " + r.race}</a>${r.aka ? ` <span class="akatag" title="Raced under its other name">as ${esc(r.aka)}</span>` : ""}</td><td>${dash(r.distance)}</td><td>${esc(goingLabel(r)) || "—"}</td><td>${esc(classLabel(r)) || "—"}</td>
           <td><b>${posLabel(r)}</b>${r.starters ? `<span class="mini">/${esc(r.starters)}</span>` : ""}</td><td>${pirTxt(r) || "—"}</td><td>${marginTxt(r)}</td>${rtgTd(r)}${raceWOCell(r)}<td>${barTxt(r)}</td><td>${dash(r.weight)}</td>
           <td>${personLink("jockey", r.jockey)}</td><td>${dash(r.starting_odds)}</td><td>${timeCell(r)}</td>${avgs ? vsAverage(r, avgs) : `<td class="mini">…</td>`}
           <td>${p ? fmtDelta(num(r.weight), num(p.weight), "") : "—"}</td><td>${p ? fmtDelta(dist(r), dist(p), "") : "—"}</td>
