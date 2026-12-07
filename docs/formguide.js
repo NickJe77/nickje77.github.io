@@ -1797,14 +1797,158 @@
   };
 
   // ---------------------------------------------- Hong Kong hub
+  // ---------------------------------------------- Hong Kong: tabs
   pages["hongkong"] = async function () {
-    const box = $("#hkbody"); loading(box);
-    let d; try { d = await get("/api/hk-hub"); } catch (e) { return fail(box, e); }
-    // start times arrive as UTC: show Hong Kong time, with Melbourne time alongside
-    const hkTime = (v) => { const t = new Date(v); if (!v || isNaN(t)) return v ? " · " + esc(v) : "";
-      const f = (tz) => t.toLocaleTimeString("en-AU", { timeZone: tz, hour: "numeric", minute: "2-digit" }).replace(/\s/g, "").toLowerCase();
-      return ` · ${f("Asia/Hong_Kong")} HK <span class="mini">(${f("Australia/Melbourne")} Melbourne)</span>`; };
-    const hkName = (t) => /^(HV|HVLY|happy)/i.test(t || "") ? "Happy Valley" : /^(ST|SHTN|sha)/i.test(t || "") ? "Sha Tin" : track(t).name;
+    const TABS = [["overview", "Overview"], ["form", "Form guide"], ["people", "Jockeys & trainers"], ["bias", "Track bias"], ["secs", "Sectionals"]];
+    let tab = TABS.some((t) => t[0] === qs("tab")) ? qs("tab") : "overview";
+    $("#hktabs").innerHTML = TABS.map(([k, l]) => `<button data-t="${k}" class="${k === tab ? "active" : ""}">${l}</button>`).join("");
+    const show = () => { $$("#hktabs button").forEach((b) => b.classList.toggle("active", b.dataset.t === tab));
+      try { history.replaceState(null, "", tab === "overview" ? location.pathname : `?tab=${tab}`); } catch (e) { /* file:// */ }
+      const box = $("#hkbody"); loading(box);
+      (tab === "overview" ? hkOverview(box) : tab === "form" ? hkFormTab(box) : tab === "people" ? hkPeopleTab(box) : tab === "bias" ? hkBiasTab(box) : hkSecsTab(box)).catch((e) => fail(box, e)); };
+    $$("#hktabs button").forEach((b) => b.onclick = () => { tab = b.dataset.t; show(); });
+    show();
+  };
+  const hkName = (t) => /^(HV|HVLY|happy)/i.test(t || "") ? "Happy Valley" : /^(ST|SHTN|sha)/i.test(t || "") ? "Sha Tin" : track(t).name;
+  const hkTrip = (x) => `${x.course === "HV" ? "HV" : "ST"}${x.surf === "AWT" ? " AWT" : ""} ${x.dist || ""}m`;
+  const hkPct = (v) => v === null || v === undefined ? "—" : `${v}%`;
+  const hkAE = (v) => v === null || v === undefined ? "—" : `<span class="${v >= 1.1 ? "pos" : v <= 0.85 ? "neg" : ""}">${v.toFixed(2)}</span>`;
+  const hkROI = (v) => v === null || v === undefined ? "—" : `<span class="${v >= 0 ? "pos" : "neg"}">${v > 0 ? "+" : ""}${v}%</span>`;
+  const hkOrd = (p, f) => !p ? "—" : `${p === 1 ? `<b class="pos">1st</b>` : p + ["th", "st", "nd", "rd"][(p % 100 > 10 && p % 100 < 14) || p % 10 > 3 ? 0 : p % 10]}${f ? `<span class="mini">/${f}</span>` : ""}`;
+  const hkPar = (v) => v === null || v === undefined ? "" : `<span class="mini ${v >= 0.2 ? "pos" : v <= -0.2 ? "neg" : ""}">${v > 0 ? "−" : "+"}${Math.abs(v).toFixed(2)}</span>`;
+  const hkSP = (v) => v ? "$" + Number(v).toFixed(v >= 10 ? 0 : 1) : "—";
+  const hkHorse = (x) => `<a href="${horseURL(x.horse, { track: x.track || "SHTN" })}"><b>${esc(x.horse)}</b></a>`;
+  const hkRace = (x, txt) => x.track && x.date ? `<a href="${raceURL(x)}">${txt}</a>` : txt;
+  const hkPeriods = (cur, on) => `<div class="tabs hkper">${[["season", "This season"], ["365", "12 months"], ["730", "2 years"]].map(([k, l]) => `<button data-p="${k}" class="${k === cur ? "active" : ""}">${l}</button>`).join("")}</div>`;
+  const hkPerWire = (on) => $$(".hkper button").forEach((b) => b.onclick = () => on(b.dataset.p));
+
+  // the form guide: the next Hong Kong meeting, race by race
+  async function hkFormTab(box) {
+    const d = await get("/api/hk?view=form");
+    if (!d.date || !d.races.length) { box.innerHTML = `<section class="panel pad">No Hong Kong fields are in yet. They usually land two days before the meeting.</section>`; return; }
+    let ri = Math.max(0, d.races.findIndex((r) => String(r.race) === qs("race")));
+    const pj = (s) => s ? `<span class="mini">${s.wins}/${s.runs} · ${s.win_pct}%${s.ae !== null ? " · A/E " + s.ae.toFixed(2) : ""}</span>` : `<span class="mini">no rides this season</span>`;
+    const draw = () => {
+      const r = d.races[ri];
+      const sm = Object.entries(r.speed_map).map(([k, l]) => `<div class="hksm"><h4>${k}</h4>${l.length ? l.map((x) => `<span class="hkchip"><b>${esc(x.number)}</b> ${esc(x.horse)} <span class="mini">(${x.barrier ?? "-"})</span></span>`).join("") : `<span class="mini">—</span>`}</div>`).join("");
+      $("#hkfrace").innerHTML = `<div class="hkrhead"><div><b>Race ${r.race} · ${esc(r.name || "")}</b><div class="mini">${esc(r.trip_label)}${r.cls ? " · " + esc(r.cls) : ""}${r.prize ? " · HK$" + Number(r.prize).toLocaleString() : ""}${hkTime(r.start)}${r.rail ? " · rail " + esc(r.rail) : ""}</div></div></div>
+        <div class="hksmap"><div class="panelhead sub2">Speed map <span class="mini">· where each runner has settled in its last 3 starts (barrier in brackets)</span></div><div class="hksmgrid">${sm}</div></div>
+        ${r.runners.map((x) => `<div class="hkrunner${x.scratched ? " scr" : ""}">
+          <div class="hkrtop"><div class="hknum">${esc(x.number || "")}</div>
+            <div class="hkwho">${hkHorse({ ...x, track: r.track })}${x.former ? ` <span class="hkwas">was <a href="${horseURL(x.former.name)}">${esc(x.former.name)}</a>${x.former.tag ? ` (${esc(x.former.tag)})` : ""}</span>` : ""}
+              <div class="hkflags">${x.flags.map((f) => `<span class="hkflag${/Down|winner|Eye/.test(f) ? " good" : /Up in/.test(f) ? " warn" : ""}">${esc(f)}</span>`).join("")}</div></div>
+            <div class="hkfacts">
+              <div><span class="lab">Barrier</span> <b>${x.barrier ?? "—"}</b>${x.bar_bias ? ` <span class="mini">A/E ${hkAE(x.bar_bias.ae)} here</span>` : ""}</div>
+              <div><span class="lab">Weight</span> <b>${x.weight ?? "—"}</b></div>
+              <div><span class="lab">Since last</span> <b>${x.days === null ? "—" : x.days + "d"}</b></div>
+              <div><span class="lab">This C&amp;D</span> <b>${x.cd.runs ? `${x.cd.runs}: ${x.cd.wins}-${x.cd.places - x.cd.wins}` : "—"}</b></div>
+              <div><span class="lab">Best last 400 (last 4)</span> <b>${x.best_vs_par === null ? "—" : `${x.best_vs_par > 0 ? "−" : "+"}${Math.abs(x.best_vs_par).toFixed(2)}s`}</b> <span class="mini">vs par</span></div>
+            </div>
+            <div class="hkpeople"><div>${esc(x.jockey || "—")} ${pj(x.jockey_season)}</div><div class="mini">${esc(x.trainer || "")} ${pj(x.trainer_season)}</div></div></div>
+          ${x.form.length ? `<div class="tablewrap"><table class="hkform"><thead><tr><th class="name">Date</th><th class="name">Trip</th><th>Cls</th><th>Fin</th><th>Bar</th><th>Wt</th><th>Mgn</th><th>Settled</th><th>Last 400</th><th>SP</th><th class="name">Jockey</th></tr></thead><tbody>
+            ${x.form.map((h) => `<tr><td class="name">${hkRace(h, fmtDate(h.date))}</td><td class="name">${hkTrip(h)}</td><td>${esc(h.cls || "")}</td><td>${hkOrd(h.pos, h.field)}</td><td>${h.bar ?? "—"}</td><td>${h.wt ?? "—"}</td>
+              <td>${h.pos === 1 ? "—" : h.margin ?? "—"}</td><td>${h.settled ?? "—"}</td><td>${h.l400 ? h.l400.toFixed(2) + " " + hkPar(h.vs_par) : "—"}</td><td>${hkSP(h.sp)}</td><td class="name mini">${esc(h.jockey || "")}</td></tr>`).join("")}</tbody></table></div>` : `<p class="mini pad">No Hong Kong starts yet.</p>`}
+        </div>`).join("")}`;
+    };
+    box.innerHTML = `<section class="panel"><div class="panelhead">${esc(hkName(d.races[0].track))} · ${fmtDate(d.date, true)}</div>
+      <div class="tabs" id="hkfraces">${d.races.map((r, i) => `<button data-i="${i}" class="${i === ri ? "active" : ""}">R${r.race}</button>`).join("")}</div><div id="hkfrace"></div></section>
+      <p class="note">Last 400 vs par: how much quicker (−) or slower (+) than the usual last 400m on that course, surface and trip, in seconds. A/E: wins ÷ the wins the market expected (above 1 = beats its prices). Speed map from each runner's last 3 starts.</p>`;
+    $$("#hkfraces button").forEach((b) => b.onclick = () => { ri = +b.dataset.i; $$("#hkfraces button").forEach((x) => x.classList.toggle("active", x === b)); draw(); });
+    draw();
+  }
+
+  // jockeys & trainers
+  async function hkPeopleTab(box, per = "season", who = "jockeys") {
+    const d = await get(`/api/hk?view=people&period=${per}`);
+    let sortK = "Wins", dir = -1;
+    const cols = [["Name", (p) => p.name, (p) => `<a href="${personURL(who === "jockeys" ? "jockey" : "trainer", p.name)}"><b>${esc(p.name)}</b></a>`, "name"],
+      ["Runs", (p) => p.runs, (p) => p.runs], ["Wins", (p) => p.wins, (p) => `${p.wins}-${p.seconds}-${p.thirds}`], ["Win %", (p) => p.win_pct, (p) => hkPct(p.win_pct)],
+      ["Place %", (p) => p.place_pct, (p) => hkPct(p.place_pct)], ["ROI", (p) => p.roi ?? -999, (p) => hkROI(p.roi)], ["A/E", (p) => p.ae ?? 0, (p) => hkAE(p.ae)],
+      ["Sha Tin", (p) => p.st.win_pct, (p) => p.st.runs ? `${p.st.wins}/${p.st.runs} <span class="mini">${p.st.win_pct}%</span>` : "—"],
+      ["Happy Valley", (p) => p.hv.win_pct, (p) => p.hv.runs ? `${p.hv.wins}/${p.hv.runs} <span class="mini">${p.hv.win_pct}%</span>` : "—"],
+      ["Last 30 days", (p) => p.last30.ae ?? -1, (p) => p.last30.runs ? `${p.last30.wins}/${p.last30.runs} <span class="mini">A/E ${hkAE(p.last30.ae)}</span>` : "—"],
+      ["On favourites", (p) => p.fav.win_pct, (p) => p.fav.runs ? `${p.fav.wins}/${p.fav.runs} <span class="mini">${p.fav.win_pct}%</span>` : "—"],
+      ["$10+ shots", (p) => p.longshots.ae ?? -1, (p) => p.longshots.runs ? `${p.longshots.wins}/${p.longshots.runs} <span class="mini">A/E ${hkAE(p.longshots.ae)}</span>` : "—"]];
+    const list = (l, t) => `<div class="abox"><h3>${t}</h3>${l.length ? `<ol>${l.map((p) => `<li><b>${esc(p.name)}</b> <span class="mini">${p.last30.wins}/${p.last30.runs} · A/E ${p.last30.ae.toFixed(2)}</span></li>`).join("")}</ol>` : `<p class="mini">Not enough rides.</p>`}</div>`;
+    box.innerHTML = `${hkPeriods(per)}
+      <section class="panel"><div class="panelhead">In form and out of form · last 30 days</div><div class="abest">
+        ${list(d.hot_jockeys, "Hot jockeys")}${list(d.cold_jockeys, "Cold jockeys")}${list(d.hot_trainers, "Hot stables")}${list(d.cold_trainers, "Cold stables")}</div></section>
+      <section class="panel"><div class="tabs" id="hkwho"><button data-w="jockeys" class="${who === "jockeys" ? "active" : ""}">Jockeys</button><button data-w="trainers" class="${who === "trainers" ? "active" : ""}">Trainers</button></div>
+        <div class="tablewrap"><table class="rtable"><thead id="hkph"></thead><tbody id="hkpb"></tbody></table></div></section>
+      <section class="panel"><div class="panelhead">Jockey &amp; trainer combinations beating the market <span class="mini">· at least 12 runs together</span></div><div class="tablewrap"><table class="rtable">
+        <thead><tr><th class="name">Jockey</th><th class="name">Trainer</th><th>Runs</th><th>Wins</th><th>Win %</th><th>ROI</th><th>A/E</th></tr></thead><tbody>
+        ${d.combos.map((c) => `<tr><td class="name">${esc(c.jockey)}</td><td class="name">${esc(c.trainer)}</td><td>${c.runs}</td><td>${c.wins}</td><td>${hkPct(c.win_pct)}</td><td>${hkROI(c.roi)}</td><td>${hkAE(c.ae)}</td></tr>`).join("")}</tbody></table></div></section>
+      <p class="note">${per === "season" ? `This season = since ${fmtDate(d.from, true)}. ` : ""}A/E = wins ÷ the wins the market expected from starting prices; ROI = profit per $1 on every runner at SP. At least 10 runs.</p>`;
+    const drawT = () => { const L = d[who], col = cols.find((c) => c[0] === sortK) || cols[2];
+      const sorted = [...L].sort((p, q) => { const a = col[1](p), b = col[1](q); return (typeof a === "string" ? a.localeCompare(b) : a - b) * dir; });
+      $("#hkph").innerHTML = `<tr>${cols.map((c) => `<th class="${c[3] || ""} sortable${c[0] === col[0] ? " sorted" : ""}" data-k="${esc(c[0])}">${esc(c[0])}${c[0] === col[0] ? (dir < 0 ? " ▾" : " ▴") : ""}</th>`).join("")}</tr>`;
+      $$("#hkph th").forEach((th) => th.onclick = () => { const k = th.dataset.k; dir = k === sortK ? -dir : k === "Name" ? 1 : -1; sortK = k; drawT(); });
+      $("#hkpb").innerHTML = sorted.map((p) => `<tr>${cols.map((c) => `<td class="${c[3] || ""}">${c[2](p)}</td>`).join("")}</tr>`).join("") || `<tr><td colspan="${cols.length}">Nothing yet.</td></tr>`; };
+    $$("#hkwho button").forEach((b) => b.onclick = () => { who = b.dataset.w; $$("#hkwho button").forEach((x) => x.classList.toggle("active", x === b)); drawT(); });
+    hkPerWire((p) => { loading(box); hkPeopleTab(box, p, who).catch((e) => fail(box, e)); });
+    drawT();
+  }
+
+  // track & barrier bias
+  async function hkBiasTab(box, per = "730", pick = "") {
+    const d = await get(`/api/hk?view=bias&period=${per}`);
+    const t0 = d.trips.find((t) => t.key === pick) || d.trips.find((t) => t.course === "HV" && t.dist === 1200) || d.trips[0];
+    const latest = d.latest.map((m) => `<div class="hklatest"><h3>${esc(hkName(m.course))} · ${fmtDate(m.date, true)}${m.going ? ` · ${esc(m.going)}` : ""}${m.rail ? ` · rail ${esc(m.rail)}` : ""}</h3>
+        <p><b>${m.on_pace} of ${m.races}</b> winners settled in the first three${m.on_pace_usual !== null ? ` <span class="mini">(usually ${m.on_pace_usual})</span>` : ""} ·
+          <b>${m.inside} of ${m.races}</b> drew 1–4${m.inside_usual !== null ? ` <span class="mini">(usually ${m.inside_usual})</span>` : ""}
+          ${m.on_pace_usual !== null && m.on_pace >= m.on_pace_usual + 2 ? ` · <span class="hkflag warn">on-pace day</span>` : m.on_pace_usual !== null && m.on_pace <= m.on_pace_usual - 2 ? ` · <span class="hkflag good">closers' day</span>` : ""}</p>
+        <div class="tablewrap"><table class="rtable"><thead><tr><th>Race</th><th class="name">Winner</th><th class="name">Trip</th><th>Barrier</th><th>Settled</th><th>Last 400</th><th>SP</th></tr></thead><tbody>
+        ${m.winners.map((w) => `<tr><td>${hkRace(w, "R" + w.race)}</td><td class="name">${hkHorse(w)}</td><td class="name">${hkTrip({ ...w, course: m.course })}</td><td>${w.bar ?? "—"}</td><td>${w.settled ? `${w.settled}<span class="mini">/${w.field}</span>` : "—"}</td><td>${w.l400 ? w.l400.toFixed(2) : "—"}</td><td>${hkSP(w.sp)}</td></tr>`).join("")}</tbody></table></div></div>`).join("");
+    const bars = (l, lab) => { const mx = Math.max(1, ...l.map((x) => x.win_pct));
+      return `<table class="rtable hkbars"><thead><tr><th class="name">${lab}</th><th class="name">Win %</th><th>Runs</th><th>Wins</th><th>Place %</th><th>A/E</th></tr></thead><tbody>${l.map((x) => `<tr><td class="name"><b>${esc(x.key)}</b></td>
+        <td class="name"><div class="hkbar"><span style="width:${Math.round(100 * x.win_pct / mx)}%"></span><em>${x.win_pct}%</em></div></td><td>${x.runs}</td><td>${x.wins}</td><td>${hkPct(x.place_pct)}</td><td>${hkAE(x.ae)}</td></tr>`).join("")}</tbody></table>`; };
+    const inside = (t) => { const a = t.barriers.filter((b) => parseInt(b.key) <= 3); const w = a.reduce((s, b) => s + b.wins, 0), n = a.reduce((s, b) => s + b.runs, 0); return n ? Math.round(1000 * w / n) / 10 : null; };
+    const outside = (t) => { const a = t.barriers.filter((b) => parseInt(b.key) >= 9); const w = a.reduce((s, b) => s + b.wins, 0), n = a.reduce((s, b) => s + b.runs, 0); return n ? Math.round(1000 * w / n) / 10 : null; };
+    const groups = [["HV", "Turf", "Happy Valley"], ["ST", "Turf", "Sha Tin turf"], ["ST", "AWT", "Sha Tin all-weather"]];
+    box.innerHTML = `${hkPeriods(per)}
+      <section class="panel"><div class="panelhead">The latest meetings</div><div class="hklatestwrap">${latest || `<p class="pad mini">No meetings yet.</p>`}</div></section>
+      <section class="panel"><div class="panelhead">Every course &amp; distance <span class="mini">· click one for the detail</span></div><div class="tablewrap"><table class="rtable"><thead><tr><th class="name">Trip</th><th>Races</th>
+        <th>Win % drawn 1–4</th><th>Win % drawn 9+</th><th>Leader wins</th><th>Leader A/E</th><th>Winners settled (avg)</th></tr></thead><tbody>
+        ${groups.map(([c, s, lab]) => { const l = d.trips.filter((t) => t.course === c && t.surf === s); return l.length ? `<tr class="hkgrp"><td class="name" colspan="7"><b>${lab}</b></td></tr>` + l.map((t) => { const ld = t.settled.find((x) => x.key === "Leader");
+          return `<tr class="hktrip${t.key === t0.key ? " sel" : ""}" data-k="${esc(t.key)}"><td class="name"><a href="javascript:void 0">${t.dist}m</a></td><td>${t.races}</td><td>${hkPct(inside(t))}</td><td>${hkPct(outside(t))}</td>
+            <td>${ld ? hkPct(ld.win_pct) : "—"}</td><td>${ld ? hkAE(ld.ae) : "—"}</td><td>${t.winner_settled_avg ?? "—"}</td></tr>`; }).join("") : ""; }).join("")}</tbody></table></div></section>
+      ${t0 ? `<section class="panel" id="hkdetail"><div class="panelhead">${esc(t0.label)} · ${t0.races} races</div><div class="hkdgrid"><div>${bars(t0.barriers, "Barrier")}</div><div>${bars(t0.settled, "Settled")}</div></div>
+        ${t0.known < 0.9 ? `<p class="note pad">${Math.round(100 * (1 - t0.known))}% of these runs haven't been re-read from HKJC yet, so a few all-weather races may be counted as turf until they are.</p>` : ""}</section>` : ""}
+      <p class="note">Settled = position at the 800m (the 1200m in races of 1400m+). A/E = wins ÷ the wins the market expected: above 1 means that draw or run style wins more than the prices say.</p>`;
+    $$(".hktrip").forEach((tr) => tr.onclick = () => { loading(box); hkBiasTab(box, per, tr.dataset.k).then(() => { const el = $("#hkdetail"); if (el && el.scrollIntoView) el.scrollIntoView({ behavior: "smooth" }); }).catch((e) => fail(box, e)); });
+    hkPerWire((p) => { loading(box); hkBiasTab(box, p, t0 ? t0.key : "").catch((e) => fail(box, e)); });
+  }
+
+  // sectionals: fastest finishers, eye-catchers to follow, and how eye-catchers have gone next time
+  async function hkSecsTab(box) {
+    const d = await get("/api/hk?view=secs"), r = d.record;
+    const row = (x, next) => `<tr><td class="name">${hkRace(x, fmtDate(x.date))}</td><td class="name">${hkHorse(x)}</td><td class="name">${hkTrip(x)} <span class="mini">${esc(x.cls || "")}</span></td>
+      <td>${x.settled ?? "—"}<span class="mini">/${x.field}</span></td><td>${hkOrd(x.pos, x.field)}${x.pos > 1 && x.margin !== null ? ` <span class="mini">${x.margin}L</span>` : ""}</td>
+      <td><b>${x.l400.toFixed(2)}</b></td><td class="pos">${x.vs_par > 0 ? "−" : "+"}${Math.abs(x.vs_par).toFixed(2)}s <span class="mini">(${x.lengths}L)</span></td><td>${hkSP(x.sp)}</td>
+      ${next ? `<td class="name">${x.next ? `${hkRace(x.next, fmtDate(x.next.date))}: ${hkOrd(x.next.pos, x.next.field)} <span class="mini">${hkSP(x.next.sp)}</span>` : `<span class="mini">yet to run again</span>`}</td>` : ""}</tr>`;
+    const head = (next) => `<tr><th class="name">Date</th><th class="name">Horse</th><th class="name">Trip</th><th>Settled</th><th>Finished</th><th>Last 400</th><th>vs par</th><th>SP</th>${next ? `<th class="name">Next start</th>` : ""}</tr>`;
+    box.innerHTML = (d.measured < 50 ? `<section class="panel pad">Only ${d.measured} runs in the last 90 days have a last-400m time so far. Run <code>--hk-secs-redo</code> on the Mac to read the rest from HKJC.</section>` : "") + `
+      <section class="panel rhero">
+        <div class="rbig"><div class="rnum">${r.runs ? r.win_pct + "%" : "—"}</div><div class="rlab">won next start</div></div>
+        <div class="rbig"><div class="rnum">${r.runs ? r.place_pct + "%" : "—"}</div><div class="rlab">placed next start</div></div>
+        <div class="rbig"><div class="rnum">${r.runs}</div><div class="rlab">eye-catchers ran again</div></div>
+        <div class="rbig"><div class="rnum">${r.ae !== null ? r.ae.toFixed(2) : "—"}</div><div class="rlab">A/E next start</div></div>
+        <p class="rsum">Our eye-catchers: settled in the back half, made up 2+ places, finished within 5 lengths and ran the last 400m at least 0.3s quicker than par, but didn't win. This is how every one from the past year went next time.</p></section>
+      <section class="panel"><div class="panelhead">Eye-catchers to follow · last 90 days</div><div class="tablewrap"><table class="rtable"><thead>${head(true)}</thead><tbody>
+        ${d.eyes.map((x) => row(x, true)).join("") || `<tr><td colspan="9">None yet.</td></tr>`}</tbody></table></div></section>
+      <section class="panel"><div class="panelhead">Fastest last 400m vs par · last 3 weeks</div><div class="tablewrap"><table class="rtable"><thead>${head(false)}</thead><tbody>
+        ${d.fastest.map((x) => row(x, false)).join("") || `<tr><td colspan="8">None yet.</td></tr>`}</tbody></table></div></section>
+      <p class="note">Par = the usual (median) last 400m on that course, surface and trip, for that class where there's enough of it. A length is about 0.15s at Hong Kong finishing speeds.</p>`;
+  }
+
+  // start times arrive as UTC: show Hong Kong time, with Melbourne time alongside
+  const hkTime = (v) => { const t = new Date(v); if (!v || isNaN(t)) return v ? " · " + esc(v) : "";
+    const f = (tz) => t.toLocaleTimeString("en-AU", { timeZone: tz, hour: "numeric", minute: "2-digit" }).replace(/\s/g, "").toLowerCase();
+    return ` · ${f("Asia/Hong_Kong")} HK <span class="mini">(${f("Australia/Melbourne")} Melbourne)</span>`; };
+
+  // the overview: next meeting with former names, last meeting's winners, every ex-Australian / NZ horse
+  async function hkOverview(box) {
+    const d = await get("/api/hk-hub");
     const flag = (c) => /NZ/i.test(c || "") ? "NZ" : /AUS?/i.test(c || "") ? "AUS" : esc(c || "");
     const recTxt = (r) => r ? `${r.starts}: ${r.wins}-${r.placed - r.wins}` : "";
     const was = (f, full) => !f ? "" : `<div class="hkwas">was <a href="${horseURL(f.name)}"><b>${esc(f.name)}</b></a>${f.country ? ` <span class="mini">(${flag(f.country)})</span>` : ""}${
@@ -1848,7 +1992,7 @@
           || `<tr><td colspan="6">No match.</td></tr>`; };
       $("#hkfind").oninput = drawEx; drawEx();
     }
-  };
+  }
 
   // ---------------------------------------------- Ratings scoreboard: every race's top-rated runner, win or lose
   pages["ratings"] = async function () {
