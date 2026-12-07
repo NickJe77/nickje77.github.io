@@ -1840,7 +1840,7 @@
           <td class="name"><a href="${horseURL(x.horse, { track: "ST" })}"><b>${esc(x.horse)}</b></a><div class="mini">last ${fmtDate(x.last)}</div></td>
           <td class="name"><a href="${horseURL(x.former.name)}">${esc(x.former.name)}</a> <span class="mini">(${flag(x.former.country)})</span>${x.former.best_win ? ` <span class="mini">${esc(x.former.best_win)} winner</span>` : ""}<div class="mini">${esc(x.former.trainer || "")}</div></td>
           <td>${x.hk.s_starts ? `${x.hk.s_wins} win${x.hk.s_wins === 1 ? "" : "s"} <span class="mini">from ${x.hk.s_starts}</span>` : "—"}</td>
-          <td>${x.hk.starts}: ${x.hk.wins}-${x.hk.placed - x.hk.wins}</td><td>${x.former.starts}: ${x.former.wins}-${x.former.placed - x.former.wins}</td><td class="name">${esc(x.trainer || "")}</td></tr>`).join("")
+          <td>${x.hk.starts}: ${x.hk.wins}-${x.hk.placed - x.hk.wins}</td><td>${x.former.starts ? `${x.former.starts}: ${x.former.wins}-${x.former.placed - x.former.wins}` : "—"}</td><td class="name">${esc(x.trainer || "")}</td></tr>`).join("")
           || `<tr><td colspan="6">No match.</td></tr>`; };
       $("#hkfind").oninput = drawEx; drawEx();
     }
