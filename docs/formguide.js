@@ -825,6 +825,33 @@
       ${same.length ? `<p class="mini">Other ${num(me.distance)}m races today: ${same.map((o) => `<a href="${raceURL({ track: r0.track, date: r0.date, race: o.x.race })}">R${o.x.race}</a> ${cls(o.x)} <b>${runTime(o.w.time)}</b>${t ? ` <span class="mini">(${diff(o.t)})</span>` : ""}`).join(" · ")}</p>` : ""}
       <p class="mini">Track through the day${changed ? " <b>(changed)</b>" : ""}: ${M.races.map((x) => `<span class="${Number(x.race) === Number(r0.race) ? "rtnow" : ""}">R${x.race} ${esc(goingShort(x.going, x.rating)) || "—"}</span>`).join(" · ")}</p></div>`;
   }
+  // jockey & trainer stats for one race: the trainer's and jockey's last 50 / last 150 / last 12 months / at this track,
+  // the jockey-trainer combination, and the jockey on this horse. One request per meeting.
+  const jtCache = {};
+  async function jtTable(host, trk, date, race) {
+    if (!host) return;
+    loading(host);
+    const k = String(trk).toUpperCase() + "|" + date;
+    let d; try { d = await (jtCache[k] ||= get(`/api/jt-stats?track=${encodeURIComponent(trk)}&date=${date}`)); } catch (e) { delete jtCache[k]; return fail(host, e); }
+    const rs = d.runners.filter((r) => Number(r.race) === Number(race)).sort((a, b) => (parseInt(a.number) || 99) - (parseInt(b.number) || 99));
+    if (!rs.length) { host.innerHTML = `<p class="pad mini">No runners for this race yet.</p>`; return; }
+    const cell = (s, what) => {
+      if (!s) return `<td class="jt none">—</td>`;
+      const wp = Math.round(100 * s.w / s.r), pp = Math.round(100 * s.p / s.r), small = s.r < 5;
+      const cls = small ? "few" : wp >= 20 ? "hot" : wp >= 14 ? "warm" : wp < 6 ? "cold" : "";
+      return `<td class="jt ${cls}" title="${esc(what)}: ${s.w} win${s.w === 1 ? "" : "s"} and ${s.p} placing${s.p === 1 ? "" : "s"} from ${s.r} (${wp}% win, ${pp}% place)"><b>${s.w}/${s.r}</b><small>${wp}%</small></td>`;
+    };
+    host.innerHTML = `<div class="tablewrap"><table class="jttable"><thead><tr><th>No.</th><th class="name">Horse</th><th class="name">Trainer</th>
+        <th title="Trainer's last 50 runners">T 50</th><th title="Trainer's last 150 runners">T 150</th><th title="Trainer's last 12 months">T 12m</th><th title="Trainer at this track, last 12 months">T @ Trk</th>
+        <th title="This jockey and trainer together, last 12 months, any track">J/T 12m</th><th title="This jockey and trainer together at this track, last 12 months">J/T @ Trk</th>
+        <th class="name">Jockey</th><th title="This jockey on this horse, whole career">J/H</th><th title="Jockey's last 50 rides">J 50</th><th title="Jockey's last 150 rides">J 150</th><th title="Jockey's last 12 months">J 12m</th><th title="Jockey at this track, last 12 months">J @ Trk</th></tr></thead><tbody>
+      ${rs.map((r) => `<tr><td>${esc(r.number || "")}</td><td class="name"><a href="${horseURL(r.horse)}"><b>${esc(r.horse)}</b></a></td>
+        <td class="name">${r.trainer ? personLink("trainer", r.trainer) : "—"}</td>${cell(r.t50, "Trainer's last 50")}${cell(r.t150, "Trainer's last 150")}${cell(r.t12, "Trainer, last 12 months")}${cell(r.tTrk, "Trainer at this track, 12 months")}
+        ${cell(r.jt12, "Jockey & trainer together, 12 months")}${cell(r.jtTrk, "Jockey & trainer together at this track, 12 months")}
+        <td class="name">${r.jockey ? personLink("jockey", r.jockey) : "—"}</td>${cell(r.jh, "Jockey on this horse")}${cell(r.j50, "Jockey's last 50")}${cell(r.j150, "Jockey's last 150")}${cell(r.j12, "Jockey, last 12 months")}${cell(r.jTrk, "Jockey at this track, 12 months")}</tr>`).join("")}
+      </tbody></table></div>
+      <p class="note pad">Wins / runners, with the win % under it. Last 50 = current form, last 150 = the longer run, 12 months = the benchmark. Green = 14%+ wins, darker green = 20%+. Hover any figure for placings.</p>`;
+  }
   async function raceExtras(host, runs, allRuns, up) {
     const r0 = runs[0], d = r0.date, code = String(r0.track).toUpperCase(), tr = track(r0.track, r0), dist = num(r0.distance);
     host.innerHTML = `<div class="extras"><div data-settle><p class="mini">Loading where winners settle…</p></div>${up ? "" : `<div data-rtime></div><div data-placed></div><div data-wout></div>`}</div>`;
@@ -1317,6 +1344,34 @@
     if (!keys.length) return Promise.resolve();
     keys.forEach((k) => fastAsked[d + "|" + k] = 1);
     return get(`/api/fast-flags?date=${d}&keys=${encodeURIComponent(JSON.stringify(keys))}`).then((f) => { Object.entries(f || {}).forEach(([k, v]) => FAST[d + "|" + k] = v); }).catch(() => {});
+  }
+  // the meeting's fast-time runners, by the Racebook / Silks buttons: horses whose last start was a win in the fastest time
+  // of the day over its distance, or whose last trial / jump-out was the fastest heat of the morning over the trip
+  async function fastTimesButton(card, t, d, goRace) {
+    const runs = card.runs.filter((r) => !isScr(r));
+    await loadFast(d, runs);
+    const hits = runs.map((r) => ({ r, f: FAST[d + "|" + r.horse_key] })).filter((x) => x.f)
+      .sort((a, b) => a.r.race - b.r.race || (parseInt(a.r.number || a.r.horse_number) || 99) - (parseInt(b.r.number || b.r.horse_number) || 99));
+    $("#fastbtn")?.remove(); $("#fastpanel")?.remove();
+    const anchor = $("#skbtn"); if (!anchor) return;
+    anchor.insertAdjacentHTML("afterend", ` <button id="fastbtn" class="btn fastbtn${hits.length ? "" : " none"}" type="button" title="Runners here whose last start or last trial was the fastest time over the trip">⏱ Fast Times (${hits.length})</button>`);
+    const fin = (r) => { const p = parseInt(r.position, 10); return p > 0 ? `<b class="${p === 1 ? "pos" : ""}">${p === 1 ? "Won" : p + ["th", "st", "nd", "rd"][(p % 100 > 10 && p % 100 < 14) || p % 10 > 3 ? 0 : p % 10]}</b>${r.starting_odds ? ` <span class="mini">${esc(String(r.starting_odds).startsWith("$") ? r.starting_odds : "$" + r.starting_odds)}</span>` : ""}` : ""; };
+    $("#fastbtn").onclick = () => {
+      const open = $("#fastpanel"); if (open) { open.remove(); return; }
+      const won = hits.filter((x) => parseInt(x.r.position, 10) === 1).length, ran = hits.filter((x) => parseInt(x.r.position, 10) > 0).length;
+      const html = `<section class="panel" id="fastpanel"><div class="panelhead">⏱ Fast times at ${esc(track(t, card.runs[0]).name)}${ran ? ` <span class="mini">· ${won} of ${ran} won today</span>` : ""}<button class="btn small fastx" type="button">Close</button></div>
+        ${hits.length ? `<div class="tablewrap"><table class="rtable"><thead><tr><th>Race</th><th>No.</th><th class="name">Horse</th><th class="name">Fast time</th><th class="name">Where</th>${ran ? "<th>Today</th>" : ""}</tr></thead><tbody>
+        ${hits.map(({ r, f }) => `<tr><td><a href="javascript:void 0" data-race="${r.race}">R${r.race}</a></td><td>${esc(r.number || r.horse_number || "")}</td>
+          <td class="name"><a href="${horseURL(r.horse, r)}"><b>${esc(r.horse)}</b></a></td>
+          <td class="name">${f.kind === "trial" ? `<span class="fasttag t">Trial</span> fastest ${f.distance}m heat of the morning` : `<span class="fasttag">Race</span> won in the fastest ${f.distance}m time of the day`}
+            <span class="mini">· ${esc(f.time)} · ${f.of} ${f.kind === "trial" ? "heat" : "race"}${f.of === 1 ? "" : "s"} over the trip</span></td>
+          <td class="name">${esc(track(f.track, f).name)} <span class="mini">${fmtDate(f.date)}</span></td>${ran ? `<td>${fin(r)}</td>` : ""}</tr>`).join("")}</tbody></table></div>`
+        : `<p class="pad">No runners here had their last start or trial in the fastest time over the trip.</p>`}
+        <p class="note pad">Race: last start was a win in the fastest time of the day over that distance. Trial (horses without a race in the last 2 years): last trial or jump-out was the fastest heat of the morning over the trip. Only meetings with 2 or more over the trip count.</p></section>`;
+      const host = $("#meta"); host.insertAdjacentHTML("afterend", html);
+      $(".fastx").onclick = () => $("#fastpanel")?.remove();
+      $$("#fastpanel [data-race]").forEach((a) => a.onclick = () => goRace(+a.dataset.race));
+    };
   }
   // positions in running: where it was at the 800m and the 400m ("12-12" got back and stayed there, "1-1" led all the way)
   const pirTxt = (h) => { const a = parseInt(h.pos_800, 10), b = parseInt(h.pos_400, 10); return a > 0 || b > 0 ? `${a > 0 ? a : "–"}-${b > 0 ? b : "–"}` : ""; };
@@ -2221,6 +2276,7 @@
 
     const races = groupBy(card.runs, (r) => r.race);
     const nums = Object.keys(races).map(Number).sort((a, b) => a - b);
+    fastTimesButton(card, t, d, (n) => { if (typeof setRace === "function") { setRace(n); history.replaceState(null, "", `?track=${encodeURIComponent(t)}&date=${d}&race=${n}`); } });
     $("#m-races").textContent = nums.length; $("#m-runners").textContent = card.runs.filter((r) => !isScr(r)).length;
     // only a real change once racing is under way: run races carry the official rating; races still to come are
     // added only when their fields all agree (fields loaded at different times can disagree before anything has run)
@@ -2255,6 +2311,7 @@
       $("#racetitle").textContent = raceName(r0.race_name) || "Race " + n;
       let ex = $("#raceextras"); if (!ex) { ex = document.createElement("div"); ex.id = "raceextras"; $("#racedetails").after(ex); }
       raceExtras(ex, runs, card.runs, up);
+      jtTable($('[data-tabcontent="jt"]'), r0.track, r0.date, n);
       $("#racedetails").textContent = [r0.distance && r0.distance + "m", r0.class || classLabel(r0),
         runs.filter((r) => !isScr(r)).length + " runners", goingLabel(r0), r0.rail && "Rail: " + r0.rail].filter((x) => x && !x.startsWith("—")).join("  |  ");
       if (up) {
@@ -2362,6 +2419,7 @@
       stats(); loadRatings(runs.map((r) => r.horse_key)).then(stats);
       if ($('[data-tabcontent="sectionals"]')) $('[data-tabcontent="sectionals"]').innerHTML = `<div class="pad note">Positions in running appear here after the race.</div>`;
       raceHistory($('[data-tabcontent="history"]'), r0);
+      jtTable($('[data-tabcontent="jt"]'), r0.track, d, n);
       tabs("#racetabs");
       return;
     }
@@ -2389,6 +2447,7 @@
       `<tr><td>${posLabel(r)}</td><td class="name">${horseCell(r)}</td><td>${dash(r.pos_1200)}</td><td>${dash(r.pos_800)}</td><td>${dash(r.pos_400)}</td><td>${dash(pos(r))}</td><td>${timeCell(r)}</td><td>${marginTxt(r, runs)}</td></tr>`).join("")}</tbody></table></div>
       <p class="pad note">Positions in running at each point of the race. Split times aren't in the data.</p>`;
     raceHistory($('[data-tabcontent="history"]'), r0);
+    jtTable($('[data-tabcontent="jt"]'), r0.track, d, n);
     stewardsPanel($('[data-tabcontent="stewards"]'), t, d, n, runs, false, card.history);
     tabs("#racetabs");
   };
