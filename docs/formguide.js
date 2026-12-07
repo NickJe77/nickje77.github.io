@@ -1359,7 +1359,7 @@
       ${last.length ? `<div class="tablewrap"><table class="hdform"><thead><tr><th>Date</th><th class="name">Track</th><th>Dist</th><th>Going</th><th>Class</th><th>Finish</th><th>Margin</th><th title="Sporting Almanac rating for the run">Rtg</th><th>Bar</th><th>Wt</th><th class="name">Jockey</th><th>Settled</th><th title="Positions in running: at the 800m, then the 400m">PIR</th><th>SP</th><th>Time</th></tr></thead><tbody>
         ${last.map((h) => `<tr class="${pos(h) === 1 ? "win" : ""}"><td><a href="${raceURL(h)}">${esc(fmtDate(h.date))}</a></td><td class="name">${esc(track(h.track, h).name)}${h.aka ? ` <span class="akatag" title="Raced under its other name">as ${esc(h.aka)}</span>` : ""}</td><td>${dash(h.distance)}</td>
           <td>${esc(goingLabel(h)) || "—"}</td><td>${esc(classLabel(h) || "")}</td><td><b>${posLabel(h)}</b>${h.starters ? `<span class="mini">/${esc(h.starters)}</span>` : ""}</td>
-          <td>${marginTxt(h)}</td>${rtgTd(h)}<td>${dash(h.barrier)}</td><td>${dash(h.weight)}</td><td class="name">${esc(pname(h.jockey) || "—")}</td><td>${settledWord(h) || "—"}</td><td>${pirTxt(h) || "—"}</td><td>${dash(h.starting_odds)}</td><td class="mtpick" data-i="${last.indexOf(h)}" title="Show the winning times at this meeting">${timeCell(h)}</td></tr>`).join("")}
+          <td>${marginTxt(h)}</td>${rtgTd(h)}<td>${dash(h.barrier)}</td><td>${dash(h.weight)}</td><td class="name">${esc(pname(h.jockey) || "—")}</td><td>${settledWord(h) || "—"}</td><td>${pirTxt(h) || "—"}</td><td>${dash(h.starting_odds)}</td><td class="mtpick" data-i="${last.indexOf(h)}">${timeCell(h)}</td></tr>`).join("")}
       </tbody></table></div><div class="mtimes" data-mt="${esc(JSON.stringify(last.map((h) => [h.track, h.date, num(h.distance), h.race, posLabel(h) || ""])))}" data-sel="0"><p class="mini">Loading winning times…</p></div>` : `<p class="note">First starter — no race record yet.</p>`}
       <p class="mini" style="margin:6px 0 0"><a href="${horseURL(r.horse, r)}">Full profile for ${esc(r.horse)} →</a></p></div>`;
   }
@@ -1378,22 +1378,49 @@
   // the winning times at the meeting of one of the runs in the dropdown, over that run's distance: class, track
   // rating and time, gap to the fastest, its own race marked. Click any time in the form to switch to that run.
   const MT = {};
-  async function meetTimes(box) {
-    if (!box) return;
-    let runs = []; try { runs = JSON.parse(box.dataset.mt || "[]"); } catch (e) {}
-    const i = Number(box.dataset.sel) || 0, h = runs[i]; if (!h) { box.innerHTML = ""; return; }
+  // the table for one run: [track, date, distance, race, ran]
+  async function mtHTML(h, more) {
     const [tk, d, dist, race, ran] = h, k = String(tk).toUpperCase() + "|" + d;
-    if (!(k in MT)) { box.innerHTML = `<p class="mini">Loading winning times…</p>`;
-      try { const r = await get(`/api/meet-times?m=${encodeURIComponent(JSON.stringify([[tk, d]]))}`); MT[k] = r[k] || []; } catch (e) { MT[k] = []; } }
+    if (!(k in MT)) { try { const r = await get(`/api/meet-times?m=${encodeURIComponent(JSON.stringify([[tk, d]]))}`); MT[k] = r[k] || []; } catch (e) { MT[k] = []; } }
     const all = MT[k].filter((x) => num(x.distance) === dist).map((x) => ({ ...x, s: timeSecs(x.finish_time) }));
     const best = Math.min(...all.map((x) => x.s).filter((v) => v));
-    box.innerHTML = all.length ? `<div class="mthead"><b>Winning times at ${esc(track(tk).name)} over ${dist}m</b> <span class="mini">· ${esc(fmtDate(d))}${runs.length > 1 ? " · click a time above for another run" : ""}</span></div>
+    return all.length ? `<div class="mthead"><b>Winning times at ${esc(track(tk).name)} over ${dist}m</b> <span class="mini">· ${esc(fmtDate(d))}${more ? " · hover or click a time above for another run" : ""}</span></div>
       <table class="mttable"><thead><tr><th>Race</th><th class="name">Class</th><th>Track</th><th>Time</th><th></th><th class="name">Winner</th></tr></thead><tbody>${all.map((x) => `<tr class="${Number(x.race) === Number(race) ? "me" : ""}">
         <td><a href="${raceURL(x)}">R${x.race}</a></td><td class="name">${esc(classLabel(x) || "—")}</td><td>${esc(goingLabel(x)) || "—"}</td><td><b>${runTime(x.finish_time)}</b></td>
         <td>${x.s && isFinite(best) ? (x.s - best < 0.005 ? `<span class="pos">fastest</span>` : `<span class="mini">+${(x.s - best).toFixed(2)}</span>`) : ""}</td>
         <td class="name">${esc(x.horse || "")}${Number(x.race) === Number(race) ? ` <span class="mini">← its race${ran ? ", ran " + esc(ran) : ""}</span>` : ""}</td></tr>`).join("")}</tbody></table>`
       : `<p class="mini">No winning times recorded at ${esc(track(tk).name)} over ${dist}m that day.</p>`;
   }
+  const mtRuns = (box) => { try { return JSON.parse(box.dataset.mt || "[]"); } catch (e) { return []; } };
+  async function meetTimes(box) {
+    if (!box) return;
+    const runs = mtRuns(box), h = runs[Number(box.dataset.sel) || 0]; if (!h) { box.innerHTML = ""; return; }
+    box.innerHTML = `<p class="mini">Loading winning times…</p>`;
+    box.innerHTML = await mtHTML(h, runs.length > 1);
+  }
+  // hover a time in the dropdown's form: that meeting's winning times pop up beside it
+  (function mtHover() {
+    let pop = null, cur = null;
+    const hide = () => { if (pop) pop.style.display = "none"; cur = null; };
+    document.addEventListener("mouseover", async (e) => {
+      const td = e.target.closest && e.target.closest("td.mtpick");
+      if (!td) { if (cur && !(e.target.closest && e.target.closest(".mtpop"))) hide(); return; }
+      if (td === cur) return;
+      const box = td.closest(".hdrop") && td.closest(".hdrop").querySelector(".mtimes"); if (!box) return;
+      const h = mtRuns(box)[Number(td.dataset.i)]; if (!h) return;
+      cur = td;
+      if (!pop) { pop = document.createElement("div"); pop.className = "lswpop mtpop"; document.body.appendChild(pop); pop.addEventListener("mouseleave", hide); }
+      pop.innerHTML = `<p class="mini">Loading winning times…</p>`; pop.style.display = "block";
+      const place = () => { const r = td.getBoundingClientRect(), w = pop.offsetWidth, hh = pop.offsetHeight;
+        let left = r.right + window.scrollX - w, top = r.bottom + window.scrollY + 6; if (left < 8) left = 8;
+        if (r.bottom + hh + 12 > window.innerHeight && r.top > hh + 12) top = r.top + window.scrollY - hh - 6;
+        pop.style.left = left + "px"; pop.style.top = top + "px"; };
+      place();
+      const html = await mtHTML(h, false);
+      if (cur === td) { pop.innerHTML = html; place(); }
+    });
+    window.addEventListener("scroll", hide, { passive: true });
+  })();
   document.addEventListener("click", (e) => {
     const td = e.target.closest && e.target.closest("td.mtpick"); if (!td) return;
     const box = td.closest(".hdrop") && td.closest(".hdrop").querySelector(".mtimes"); if (!box) return;
