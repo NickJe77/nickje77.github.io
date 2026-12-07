@@ -1238,13 +1238,13 @@
     if (!l) return `<td class="mini">1st start</td>`;
     setTimeout(fillLSW, 0);
     return `<td class="lsw" data-k="${esc(String(l.track).toUpperCase() + "|" + l.date + "|" + l.race)}" data-before="${esc(r.date || "")}" data-pos="${esc(posLabel(l) || l.position || "")}"
-      data-where="${esc(fmtDate(l.date) + " " + track(l.track, l).name)}"><span class="mini">…</span></td>`;
+      data-where="${esc(fmtDate(l.date) + " " + track(l.track, l).name)}" data-trk="${esc(track(l.track, l).name)}"><span class="mini">…</span></td>`;
   }
   // the same for any race in a horse's form: the other runners from that race that have won since
   function raceWOCell(r) {
     setTimeout(fillLSW, 0);
     return `<td class="lsw" data-k="${esc(String(r.track).toUpperCase() + "|" + r.date + "|" + r.race)}" data-before="9999-12-31" data-self="${esc(nameKey(r.horse || ""))}"
-      data-label="Winners out of this race" data-pos="${esc(posLabel(r) || r.position || "")}" data-where="${esc(fmtDate(r.date) + " " + track(r.track, r).name)}"><span class="mini">…</span></td>`;
+      data-label="Winners out of this race" data-pos="${esc(posLabel(r) || r.position || "")}" data-where="${esc(fmtDate(r.date) + " " + track(r.track, r).name)}" data-trk="${esc(track(r.track, r).name)}"><span class="mini">…</span></td>`;
   }
   let lswBusy = false;
   const LSW_CACHE = {};
@@ -1269,13 +1269,49 @@
           if (!x) { c.innerHTML = "—"; return; }
           const w = (x.winners || []).filter((h) => !c.dataset.self || nameKey(h.horse || "") !== c.dataset.self);
           c.innerHTML = `<b class="${w.length ? "lswyes" : ""}">${w.length}</b><span class="mini"> from ${x.starters}</span>`;
-          c.title = `${c.dataset.label || "Winners out of its last start"}, ${c.dataset.where} (ran ${c.dataset.pos}). ` + (w.length ? "Won since: " + w.sort((a, b) => a.first_win.localeCompare(b.first_win))
-            .map((h) => `${h.horse} (${h.position ? posLabel(h) : "?"} that day) — won ${fmtDate(h.first_win)}${h.track ? " at " + track(h.track).name : ""}${h.wins > 1 ? `, ${h.wins} wins` : ""}`).join("; ")
-            : "No winners out of that race yet.");
+          c.classList.add("lswhover"); c.removeAttribute("title");
+
         });
       }
     }
   }
+  // the Winners Out hover card: who has won out of the race (with class, trip and time), and every winning time at that
+  // meeting over the same distance, so the race's own time can be judged
+  const tSec = (v) => { const t = String(v || "").trim(); let m = t.match(/^(\d+)[:\-.](\d{1,2})[.:](\d{1,2})$/); if (m) return +m[1] * 60 + +m[2] + +("0." + m[3]);
+    m = t.match(/^(\d+)[:\-](\d{1,2}(?:\.\d+)?)$/); if (m) return +m[1] * 60 + +m[2]; const x = parseFloat(t); return isFinite(x) && x > 20 ? x : null; };
+  function lswCard(c) {
+    const x = LSW_CACHE[c.dataset.before + "|" + c.dataset.k]; if (!x) return "";
+    const rc = Number(c.dataset.k.split("|")[2]);
+    const w = (x.winners || []).filter((h) => !c.dataset.self || nameKey(h.horse || "") !== c.dataset.self).sort((a, b) => a.first_win.localeCompare(b.first_win));
+    const me = x.race || {}, mt = (x.meeting || []).map((m) => ({ ...m, s: tSec(m.time) }));
+    const best = Math.min(...mt.map((m) => m.s).filter((v) => v));
+    return `<div class="lswhead"><b>${esc(c.dataset.label || "Last start")}</b> · ${esc(c.dataset.where)} R${rc}${me.distance ? ` · ${me.distance}m` : ""}${me.cls ? ` ${esc(me.cls)}` : ""}${c.dataset.pos ? ` · ran ${esc(c.dataset.pos)}` : ""}</div>
+      <div class="lswsec">${w.length ? `<b>${w.length} winner${w.length === 1 ? "" : "s"} out</b> of ${x.starters}` : `<b>No winners out yet</b> from ${x.starters}`}</div>
+      ${w.length ? `<table>${w.map((h) => `<tr><td class="n"><b>${esc(h.horse)}</b> <span>(${h.position ? esc(posLabel(h)) : "?"})</span></td><td>${fmtDate(h.first_win)} ${esc(h.track ? track(h.track).name : "")}</td>
+        <td>${esc(h.cls || "")}</td><td>${h.distance ? parseInt(h.distance, 10) + "m" : ""}</td><td>${esc(h.time || "")}</td></tr>${h.wins > 1 ? `<tr><td class="n sub" colspan="5">${h.wins} wins since</td></tr>` : ""}`).join("")}</table>` : ""}
+      ${mt.length ? `<div class="lswsec"><b>Winning times at ${esc(c.dataset.trk || "that meeting")} over ${me.distance}m</b></div><table>${mt.map((m) => `<tr class="${Number(m.race) === rc ? "me" : ""}">
+        <td class="n">R${m.race}</td><td>${esc(m.cls || "")}</td><td><b>${esc(m.time || "—")}</b></td><td>${m.s && isFinite(best) ? (m.s - best < 0.005 ? `<span class="pos">fastest</span>` : `+${(m.s - best).toFixed(2)}`) : ""}</td>
+        <td>${Number(m.race) === rc ? "← this race" : ""}</td></tr>`).join("")}</table>` : ""}`;
+  }
+  (function lswHover() {
+    let pop = null, cur = null;
+    const hide = () => { if (pop) pop.style.display = "none"; cur = null; };
+    const show = (c) => {
+      const html = lswCard(c); if (!html) return;
+      if (!pop) { pop = document.createElement("div"); pop.className = "lswpop"; document.body.appendChild(pop); pop.addEventListener("mouseleave", hide); }
+      pop.innerHTML = html; pop.style.display = "block"; cur = c;
+      const r = c.getBoundingClientRect(), w = pop.offsetWidth, h = pop.offsetHeight;
+      let left = r.left + window.scrollX - w + r.width, top = r.bottom + window.scrollY + 6;
+      if (left < 8) left = 8;
+      if (r.bottom + h + 12 > window.innerHeight && r.top > h + 12) top = r.top + window.scrollY - h - 6;
+      pop.style.left = left + "px"; pop.style.top = top + "px";
+    };
+    document.addEventListener("mouseover", (e) => { const c = e.target.closest && e.target.closest("td.lswhover"); if (c && c !== cur) show(c);
+      else if (!c && cur && !(e.target.closest && e.target.closest(".lswpop"))) hide(); });
+    document.addEventListener("click", (e) => { const c = e.target.closest && e.target.closest("td.lswhover"); if (c) { cur === c ? hide() : show(c); } else if (!(e.target.closest && e.target.closest(".lswpop"))) hide(); });
+    window.addEventListener("scroll", hide, { passive: true });
+  })();
+
   // dual acceptances: the same horse (same stable) accepted in another race that day
   const DUALP = {}, DUALR = {};
   const loadDual = (d) => (DUALP[d] ||= get(`/api/dual?date=${d}`).catch(() => ({})).then((x) => (DUALR[d] = x || {})));
