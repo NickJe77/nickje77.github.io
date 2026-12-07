@@ -1187,7 +1187,7 @@
   const mapKey = (r) => `${r.track}|${r.date}|${r.race}`;
 
   // upcoming field table (shared by meeting and race pages)
-  const FIELD_HEAD = `<tr><th>No.</th><th class="name">Horse</th><th title="Last 5 starts, most recent on the right (x = a spell, 0 = 10th or worse)">Last 5</th><th>Barrier</th><th>Weight</th><th title="Sporting Almanac rating: the average of its best two from its last four runs (past 12 months). 1 point = 0.5kg, so it reads like a benchmark: 64 is about a BM64 horse. Top / #2 / #3 rank the field after adjusting for the weight each carries today. Hover for more">Rating</th><th>Jockey</th><th>Trainer</th><th title="Winners out of each runner's last start: how many horses from that race have won since">Winners Out</th><th>Career</th><th>At Dist</th><th title="Record on each track rating it has raced on. Today's rating is first, in bold (F Firm, G Good, S Soft, H Heavy, Syn Synthetic)">Going</th><th>Days</th><th title="Your own rated price for each runner. Saved in this browser. The % under it is the chance that price means (100 ÷ price); the total is at the bottom">My Price</th><th>Blackbook</th></tr>`;
+  const FIELD_HEAD = `<tr><th>No.</th><th class="name">Horse</th><th title="Last 5 starts, most recent on the right (x = a spell, 0 = 10th or worse)">Last 5</th><th>Barrier</th><th>Weight</th><th title="Sporting Almanac rating: the average of its best two from its last four runs (past 12 months). 1 point = 0.5kg, so it reads like a benchmark: 64 is about a BM64 horse. Top / #2 / #3 rank the field after adjusting for the weight each carries today. Hover for more">Rating</th><th>Jockey</th><th>Trainer</th><th title="Winners out of each runner's last start: how many horses from that race have won since. Click to sort, most first; hover a figure for who won and the times">Winners Out</th><th>Career</th><th>At Dist</th><th title="Record on each track rating it has raced on. Today's rating is first, in bold (F Firm, G Good, S Soft, H Heavy, Syn Synthetic)">Going</th><th>Days</th><th title="Your own rated price for each runner. Saved in this browser. The % under it is the chance that price means (100 ÷ price); the total is at the bottom">My Price</th><th>Blackbook</th></tr>`;
   // ---- "My Price": your own rated market. 100 ÷ price = the chance it means; all runners added up = your market %
   // (a bookmaker's market adds up to more than 100% - that's their margin; a fair market of your own is 100%)
   const MYP = "tsa-myprices";
@@ -1279,19 +1279,16 @@
   // meeting over the same distance, so the race's own time can be judged
   const tSec = (v) => { const t = String(v || "").trim(); let m = t.match(/^(\d+)[:\-.](\d{1,2})[.:](\d{1,2})$/); if (m) return +m[1] * 60 + +m[2] + +("0." + m[3]);
     m = t.match(/^(\d+)[:\-](\d{1,2}(?:\.\d+)?)$/); if (m) return +m[1] * 60 + +m[2]; const x = parseFloat(t); return isFinite(x) && x > 20 ? x : null; };
+  // class labels written out: Cl1 -> Class 1, Mdn -> Maiden, Rst -> Restricted (BM64, G1, LR stay as they are)
+  const longClass = (c) => String(c || "").replace(/^Cl(\d)$/, "Class $1").replace(/^Mdn$/, "Maiden").replace(/^Rst$/, "Restricted").replace(/^Hcp$/, "Handicap");
   function lswCard(c) {
     const x = LSW_CACHE[c.dataset.before + "|" + c.dataset.k]; if (!x) return "";
     const rc = Number(c.dataset.k.split("|")[2]);
     const w = (x.winners || []).filter((h) => !c.dataset.self || nameKey(h.horse || "") !== c.dataset.self).sort((a, b) => a.first_win.localeCompare(b.first_win));
-    const me = x.race || {}, mt = (x.meeting || []).map((m) => ({ ...m, s: tSec(m.time) }));
-    const best = Math.min(...mt.map((m) => m.s).filter((v) => v));
-    return `<div class="lswhead"><b>${esc(c.dataset.label || "Last start")}</b> · ${esc(c.dataset.where)} R${rc}${me.distance ? ` · ${me.distance}m` : ""}${me.cls ? ` ${esc(me.cls)}` : ""}${c.dataset.pos ? ` · ran ${esc(c.dataset.pos)}` : ""}</div>
-      <div class="lswsec">${w.length ? `<b>${w.length} winner${w.length === 1 ? "" : "s"} out</b> of ${x.starters}` : `<b>No winners out yet</b> from ${x.starters}`}</div>
-      ${w.length ? `<table>${w.map((h) => `<tr><td class="n"><b>${esc(h.horse)}</b> <span>(${h.position ? esc(posLabel(h)) : "?"})</span></td><td>${fmtDate(h.first_win)} ${esc(h.track ? track(h.track).name : "")}</td>
-        <td>${esc(h.cls || "")}</td><td>${h.distance ? parseInt(h.distance, 10) + "m" : ""}</td><td>${esc(h.time || "")}</td></tr>${h.wins > 1 ? `<tr><td class="n sub" colspan="5">${h.wins} wins since</td></tr>` : ""}`).join("")}</table>` : ""}
-      ${mt.length ? `<div class="lswsec"><b>Winning times at ${esc(c.dataset.trk || "that meeting")} over ${me.distance}m</b></div><table>${mt.map((m) => `<tr class="${Number(m.race) === rc ? "me" : ""}">
-        <td class="n">R${m.race}</td><td>${esc(m.cls || "")}</td><td><b>${esc(m.time || "—")}</b></td><td>${m.s && isFinite(best) ? (m.s - best < 0.005 ? `<span class="pos">fastest</span>` : `+${(m.s - best).toFixed(2)}`) : ""}</td>
-        <td>${Number(m.race) === rc ? "← this race" : ""}</td></tr>`).join("")}</table>` : ""}`;
+    return `<div class="lswsec first">${w.length ? `<b>${w.length} winner${w.length === 1 ? "" : "s"} out</b> of ${x.starters}` : `<b>No winners out yet</b> from ${x.starters}`}</div>
+      ${w.length ? `<table>${w.map((h) => `<tr><td class="n"><b>${esc(h.horse)}</b> <span>(${h.position ? esc(posLabel(h)) : "?"})</span></td><td>${esc([longClass(h.cls), h.track ? track(h.track).name : ""].filter(Boolean).join(" - "))}</td>
+        <td>${h.distance ? parseInt(h.distance, 10) + "m" : ""}</td><td>${esc(h.time || "")}</td></tr>${h.wins > 1 ? `<tr><td class="n sub" colspan="4">${h.wins} wins since</td></tr>` : ""}`).join("")}</table>` : ""}
+`;
   }
   (function lswHover() {
     let pop = null, cur = null;
@@ -1362,8 +1359,8 @@
       ${last.length ? `<div class="tablewrap"><table class="hdform"><thead><tr><th>Date</th><th class="name">Track</th><th>Dist</th><th>Going</th><th>Class</th><th>Finish</th><th>Margin</th><th title="Sporting Almanac rating for the run">Rtg</th><th>Bar</th><th>Wt</th><th class="name">Jockey</th><th>Settled</th><th title="Positions in running: at the 800m, then the 400m">PIR</th><th>SP</th><th>Time</th></tr></thead><tbody>
         ${last.map((h) => `<tr class="${pos(h) === 1 ? "win" : ""}"><td><a href="${raceURL(h)}">${esc(fmtDate(h.date))}</a></td><td class="name">${esc(track(h.track, h).name)}${h.aka ? ` <span class="akatag" title="Raced under its other name">as ${esc(h.aka)}</span>` : ""}</td><td>${dash(h.distance)}</td>
           <td>${esc(goingLabel(h)) || "—"}</td><td>${esc(classLabel(h) || "")}</td><td><b>${posLabel(h)}</b>${h.starters ? `<span class="mini">/${esc(h.starters)}</span>` : ""}</td>
-          <td>${marginTxt(h)}</td>${rtgTd(h)}<td>${dash(h.barrier)}</td><td>${dash(h.weight)}</td><td class="name">${esc(pname(h.jockey) || "—")}</td><td>${settledWord(h) || "—"}</td><td>${pirTxt(h) || "—"}</td><td>${dash(h.starting_odds)}</td><td>${timeCell(h)}</td></tr>`).join("")}
-      </tbody></table></div>` : `<p class="note">First starter — no race record yet.</p>`}
+          <td>${marginTxt(h)}</td>${rtgTd(h)}<td>${dash(h.barrier)}</td><td>${dash(h.weight)}</td><td class="name">${esc(pname(h.jockey) || "—")}</td><td>${settledWord(h) || "—"}</td><td>${pirTxt(h) || "—"}</td><td>${dash(h.starting_odds)}</td><td class="mtpick" data-i="${last.indexOf(h)}" title="Show the winning times at this meeting">${timeCell(h)}</td></tr>`).join("")}
+      </tbody></table></div><div class="mtimes" data-mt="${esc(JSON.stringify(last.map((h) => [h.track, h.date, num(h.distance), h.race, posLabel(h) || ""])))}" data-sel="0"><p class="mini">Loading winning times…</p></div>` : `<p class="note">First starter — no race record yet.</p>`}
       <p class="mini" style="margin:6px 0 0"><a href="${horseURL(r.horse, r)}">Full profile for ${esc(r.horse)} →</a></p></div>`;
   }
   document.addEventListener("click", (e) => {
@@ -1376,6 +1373,33 @@
     const row = document.createElement("tr"); row.className = "hdroprow";
     row.innerHTML = `<td colspan="${tr.children.length}">${horseDrop(x.r, x.prior)}</td>`;
     tr.after(row); tr.classList.add("dropped");
+    meetTimes(row.querySelector(".mtimes"));
+  });
+  // the winning times at the meeting of one of the runs in the dropdown, over that run's distance: class, track
+  // rating and time, gap to the fastest, its own race marked. Click any time in the form to switch to that run.
+  const MT = {};
+  async function meetTimes(box) {
+    if (!box) return;
+    let runs = []; try { runs = JSON.parse(box.dataset.mt || "[]"); } catch (e) {}
+    const i = Number(box.dataset.sel) || 0, h = runs[i]; if (!h) { box.innerHTML = ""; return; }
+    const [tk, d, dist, race, ran] = h, k = String(tk).toUpperCase() + "|" + d;
+    if (!(k in MT)) { box.innerHTML = `<p class="mini">Loading winning times…</p>`;
+      try { const r = await get(`/api/meet-times?m=${encodeURIComponent(JSON.stringify([[tk, d]]))}`); MT[k] = r[k] || []; } catch (e) { MT[k] = []; } }
+    const all = MT[k].filter((x) => num(x.distance) === dist).map((x) => ({ ...x, s: timeSecs(x.finish_time) }));
+    const best = Math.min(...all.map((x) => x.s).filter((v) => v));
+    box.innerHTML = all.length ? `<div class="mthead"><b>Winning times at ${esc(track(tk).name)} over ${dist}m</b> <span class="mini">· ${esc(fmtDate(d))}${runs.length > 1 ? " · click a time above for another run" : ""}</span></div>
+      <table class="mttable"><thead><tr><th>Race</th><th class="name">Class</th><th>Track</th><th>Time</th><th></th><th class="name">Winner</th></tr></thead><tbody>${all.map((x) => `<tr class="${Number(x.race) === Number(race) ? "me" : ""}">
+        <td><a href="${raceURL(x)}">R${x.race}</a></td><td class="name">${esc(classLabel(x) || "—")}</td><td>${esc(goingLabel(x)) || "—"}</td><td><b>${runTime(x.finish_time)}</b></td>
+        <td>${x.s && isFinite(best) ? (x.s - best < 0.005 ? `<span class="pos">fastest</span>` : `<span class="mini">+${(x.s - best).toFixed(2)}</span>`) : ""}</td>
+        <td class="name">${esc(x.horse || "")}${Number(x.race) === Number(race) ? ` <span class="mini">← its race${ran ? ", ran " + esc(ran) : ""}</span>` : ""}</td></tr>`).join("")}</tbody></table>`
+      : `<p class="mini">No winning times recorded at ${esc(track(tk).name)} over ${dist}m that day.</p>`;
+  }
+  document.addEventListener("click", (e) => {
+    const td = e.target.closest && e.target.closest("td.mtpick"); if (!td) return;
+    const box = td.closest(".hdrop") && td.closest(".hdrop").querySelector(".mtimes"); if (!box) return;
+    box.dataset.sel = td.dataset.i;
+    td.closest("tbody").querySelectorAll("tr").forEach((r) => r.classList.toggle("mtsel", r === td.closest("tr")));
+    meetTimes(box);
   });
 
   // ⏱ ran the fastest time of the day over its trip last start (or, for a first starter, in its last trial / jump-out)
@@ -3032,12 +3056,13 @@
   // usual order. Rows that belong to a row (the form dropdown, a stewards' line) move with it; the nominations note
   // stays on top and the My Price total at the bottom. The sort sticks when the table redraws (ratings arriving etc.)
   const RSORT = new WeakMap();
-  const isRtgTh = (th) => th && th.tagName === "TH" && /^(rating|rtg)$/i.test((th.firstChild && th.firstChild.nodeType === 3 ? th.firstChild.textContent : th.textContent).replace(/[▾▴\s]/g, ""))
-    && !th.closest(".apptable");
+  // (Winners Out sorts the same way: most winners out of the last start first)
+  const thKey = (th) => (th.firstChild && th.firstChild.nodeType === 3 ? th.firstChild.textContent : th.textContent).replace(/[▾▴\s]/g, "").toLowerCase();
+  const isRtgTh = (th) => th && th.tagName === "TH" && /^(rating|rtg|winnersout)$/.test(thKey(th)) && !th.closest(".apptable");
   let rsBusy = false;
   function rtgSort(table) {
     const st = RSORT.get(table), tb = table && table.tBodies[0]; if (!st || !tb) return;
-    const th = table.tHead && [...table.tHead.querySelectorAll("th")].find(isRtgTh); if (!th) return;
+    const th = table.tHead && [...table.tHead.querySelectorAll("th")].find((h) => isRtgTh(h) && thKey(h) === st.key); if (!th) return;
     st.col = th.cellIndex;                            // the Rating column, wherever it is in this table now
     rsBusy = true;
     const rows = [...tb.rows], top = [], bottom = [], groups = [];
@@ -3048,7 +3073,9 @@
       else if ((r.classList.contains("hdroprow") || r.classList.contains("stewrow")) && groups.length) groups[groups.length - 1].push(r);
       else groups.push([r]);
     });
-    const val = (g) => { const c = g[0].cells[st.col]; const m = c && c.textContent.match(/-?\d+(\.\d+)?/); return m ? Number(m[0]) : null; };
+    const val = (g) => { const c = g[0].cells[st.col]; if (!c) return null;
+      if (st.key === "winnersout") { const b = c.querySelector("b"); return b && /^\d+$/.test(b.textContent.trim()) ? Number(b.textContent) : null; }   // "1st start", "—", still loading: last
+      const m = c.textContent.match(/-?\d+(\.\d+)?/); return m ? Number(m[0]) : null; };
     groups.sort((a, b) => {
       if (!st.dir) return Number(a[0].dataset.ord) - Number(b[0].dataset.ord);
       const x = val(a), y = val(b);
@@ -3062,9 +3089,9 @@
   }
   document.addEventListener("click", (e) => {
     const th = e.target.closest && e.target.closest("th"); if (!isRtgTh(th)) return;
-    const table = th.closest("table"), cur = RSORT.get(table);
+    const table = th.closest("table"), prev = RSORT.get(table), cur = prev && prev.key === thKey(th) ? prev : null;
     const dir = !cur ? 1 : cur.dir === 1 ? -1 : cur.dir === -1 ? 0 : 1;
-    RSORT.set(table, { col: th.cellIndex, dir });
+    RSORT.set(table, { col: th.cellIndex, dir, key: thKey(th) });
     rtgSort(table);
   });
   // the table was redrawn (new rows): forget the old order and sort the new rows the same way
@@ -3074,6 +3101,9 @@
     // only a real redraw (new runner rows), not a form dropdown or stewards' line opening under a row
     const main = (r) => !/\b(hdroprow|stewrow|nomrow|myprow)\b/.test(r.className);
     tables.forEach((t) => { const tb = t.tBodies[0]; if (tb && [...tb.rows].some((r) => main(r) && r.dataset.ord === undefined)) { [...tb.rows].forEach((r) => delete r.dataset.ord); rtgSort(t); } });
+    // Winners Out figures arrive a moment after the table: sort again as they fill in
+    const filled = new Set(ms.map((m) => m.target.closest && m.target.closest("td.lsw") && m.target.closest("table")).filter((t) => t && RSORT.has(t) && RSORT.get(t).key === "winnersout"));
+    filled.forEach((t) => rtgSort(t));
   }).observe(document.documentElement, { childList: true, subtree: true });
 
   // wide tables: a second scroll bar along the top, so you don't have to go to the bottom to slide across
