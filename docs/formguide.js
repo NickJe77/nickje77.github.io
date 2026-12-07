@@ -1796,6 +1796,94 @@
     draw();
   };
 
+  // ---------------------------------------------- Hong Kong hub
+  pages["hongkong"] = async function () {
+    const box = $("#hkbody"); loading(box);
+    let d; try { d = await get("/api/hk-hub"); } catch (e) { return fail(box, e); }
+    const hkName = (t) => /^(HV|HVLY|happy)/i.test(t || "") ? "Happy Valley" : /^(ST|SHTN|sha)/i.test(t || "") ? "Sha Tin" : track(t).name;
+    const flag = (c) => /NZ/i.test(c || "") ? "NZ" : /AUS?/i.test(c || "") ? "AUS" : esc(c || "");
+    const recTxt = (r) => r ? `${r.starts}: ${r.wins}-${r.placed - r.wins}` : "";
+    const was = (f, full) => !f ? "" : `<div class="hkwas">was <a href="${horseURL(f.name)}"><b>${esc(f.name)}</b></a>${f.country ? ` <span class="mini">(${flag(f.country)})</span>` : ""}${
+      f.record ? ` · <span class="mini">${recTxt(f.record)}${f.record.best_win ? " · " + esc(f.record.best_win) + " winner" : ""}${full && f.record.trainer ? " · " + esc(f.record.trainer) : ""}</span>` : ""}</div>`;
+    const lastRun = (l) => !l ? "" : `<span class="mini">last there: ${fmtDate(l.date)} ${esc(track(l.track).name)}, ${l.position}${l.race_grade ? " " + esc(l.race_grade) : l.class ? " " + esc(l.class) : ""}</span>`;
+    let html = "";
+    if (d.next) {
+      const ex = d.next.races.reduce((n, r) => n + r.runners.filter((x) => x.former).length, 0);
+      html += `<section class="panel"><div class="panelhead">Next meeting · ${esc(hkName(d.next.races[0].track))} · ${fmtDate(d.next.date, true)} <span class="mini">· ${ex} runner${ex === 1 ? "" : "s"} raced under another name first</span></div>
+        <div class="tabs pad" id="hkraces">${d.next.races.map((r, i) => `<button data-i="${i}" class="${i ? "" : "active"}">R${r.race}</button>`).join("")}</div><div id="hkrace"></div></section>`;
+    } else html += `<section class="panel pad">No Hong Kong fields are in yet. They usually land two days before the meeting.</section>`;
+    if (d.last) html += `<section class="panel"><div class="panelhead">Last meeting · ${esc(hkName(d.last.track))} · ${fmtDate(d.last.date, true)}</div>
+        <div class="tablewrap"><table><thead><tr><th>Race</th><th class="name">Winner</th><th>SP</th><th class="name">Jockey / trainer</th><th>Last 400</th></tr></thead><tbody>
+        ${d.last.winners.map((w) => `<tr><td><a href="${raceURL(w)}">R${w.race}</a><div class="mini">${w.distance ? w.distance + "m" : ""}</div></td>
+          <td class="name"><a href="${horseURL(w.horse, w)}"><b>${esc(w.horse)}</b></a>${was(w.former)}</td><td>${w.sp ? "$" + esc(w.sp) : "—"}</td>
+          <td class="name">${personLink("jockey", w.jockey)}<div class="mini">${esc(w.trainer || "")}</div></td><td>${w.l400 ? Number(w.l400).toFixed(2) + "s" : "—"}</td></tr>`).join("")}</tbody></table></div>
+        ${d.last.fastest.length ? `<div class="panelhead sub2">Fastest last 400m of the meeting</div><ol class="hkfast">${d.last.fastest.map((x) =>
+          `<li><b>${Number(x.l400).toFixed(2)}s</b> <a href="${horseURL(x.horse, x)}">${esc(x.horse)}</a> <span class="mini">R${x.race}, ${x.distance}m, finished ${x.position}</span>${was(x.former)}</li>`).join("")}</ol>` : ""}</section>`;
+    if (d.exports.length) html += `<section class="panel"><div class="panelhead">Australian &amp; NZ horses racing in Hong Kong · ${d.exports.length} in the last 6 months</div>
+        <div class="controls pad"><input class="field" id="hkfind" placeholder="Find a horse, either name"></div>
+        <div class="tablewrap"><table class="rtable"><thead><tr><th class="name">Hong Kong name</th><th class="name">Raced here as</th><th>This season</th><th>In HK</th><th>Here</th><th class="name">Trainer here</th></tr></thead><tbody id="hkex"></tbody></table></div>
+        <p class="note pad">This season = since ${fmtDate(d.season_from, true)}. Records are starts: wins-placings. Former names from the HKJC.</p></section>`;
+    box.innerHTML = html;
+    if (d.next) {
+      const draw = (i) => { const r = d.next.races[i];
+        $("#hkrace").innerHTML = `<div class="pad"><b>${esc(r.name || "")}</b> <span class="mini">${r.distance ? r.distance + "m" : ""}${r.class ? " · " + esc(r.class) : ""}${r.start ? " · " + esc(r.start) : ""}</span></div>
+          <div class="tablewrap"><table><thead><tr><th>No</th><th class="name">Horse</th><th>Bar</th><th>Wt</th><th class="name">Jockey / trainer</th></tr></thead><tbody>
+          ${r.runners.map((x) => `<tr class="${/^(1|true|y)/i.test(String(x.scratched || "")) ? "scr" : ""}"><td>${esc(x.number || "")}</td>
+            <td class="name"><a href="${horseURL(x.horse, r)}"><b>${esc(x.horse)}</b></a>${was(x.former, true)}${x.former && x.former.record ? `<div>${lastRun(x.former.record.last)}</div>` : ""}</td>
+            <td>${esc(x.barrier || "")}</td><td>${esc(x.weight || "")}</td><td class="name">${esc(x.jockey || "")}<div class="mini">${esc(x.trainer || "")}</div></td></tr>`).join("")}</tbody></table></div>`; };
+      $$("#hkraces button").forEach((b) => b.onclick = () => { $$("#hkraces button").forEach((x) => x.classList.toggle("active", x === b)); draw(+b.dataset.i); });
+      draw(0);
+    }
+    if (d.exports.length) {
+      const drawEx = () => { const q = ($("#hkfind").value || "").trim().toLowerCase();
+        $("#hkex").innerHTML = d.exports.filter((x) => !q || x.horse.toLowerCase().includes(q) || x.former.name.toLowerCase().includes(q)).map((x) => `<tr>
+          <td class="name"><a href="${horseURL(x.horse, { track: "ST" })}"><b>${esc(x.horse)}</b></a><div class="mini">last ${fmtDate(x.last)}</div></td>
+          <td class="name"><a href="${horseURL(x.former.name)}">${esc(x.former.name)}</a> <span class="mini">(${flag(x.former.country)})</span>${x.former.best_win ? ` <span class="mini">${esc(x.former.best_win)} winner</span>` : ""}<div class="mini">${esc(x.former.trainer || "")}</div></td>
+          <td>${x.hk.s_starts ? `${x.hk.s_wins} win${x.hk.s_wins === 1 ? "" : "s"} <span class="mini">from ${x.hk.s_starts}</span>` : "—"}</td>
+          <td>${x.hk.starts}: ${x.hk.wins}-${x.hk.placed - x.hk.wins}</td><td>${x.former.starts}: ${x.former.wins}-${x.former.placed - x.former.wins}</td><td class="name">${esc(x.trainer || "")}</td></tr>`).join("")
+          || `<tr><td colspan="6">No match.</td></tr>`; };
+      $("#hkfind").oninput = drawEx; drawEx();
+    }
+  };
+
+  // ---------------------------------------------- Ratings scoreboard: every race's top-rated runner, win or lose
+  pages["ratings"] = async function () {
+    const box = $("#rbody");
+    let days = Number(qs("days")) || 182;
+    $$("#rdays button").forEach((b) => { b.classList.toggle("active", Number(b.dataset.d) === days);
+      b.onclick = () => { days = Number(b.dataset.d); $$("#rdays button").forEach((x) => x.classList.toggle("active", x === b)); load(); }; });
+    const roiTxt = (v) => v === null || v === undefined ? "—" : `<span class="${v >= 0 ? "pos" : "neg"}">${v > 0 ? "+" : ""}${v.toFixed(1)}%</span>`;
+    const row = (x, lab) => `<tr><td class="name"><b>${esc(lab ?? x.key)}</b></td><td>${x.races.toLocaleString()}</td><td>${x.wins.toLocaleString()}</td>
+      <td><b>${x.win_pct}%</b></td><td>${x.place_pct}%</td><td>${roiTxt(x.roi)}</td></tr>`;
+    const table = (title, list, note) => !list.length ? "" : `<section class="panel"><div class="panelhead">${title}</div><div class="tablewrap"><table class="rtable">
+      <thead><tr><th class="name"></th><th>Races</th><th>Won</th><th>Win %</th><th>Placed %</th><th>Return at SP</th></tr></thead><tbody>${list.map((x) => row(x)).join("")}</tbody></table></div>${note ? `<p class="note pad">${note}</p>` : ""}</section>`;
+    const fin = (p, f) => !p ? "—" : p === 1 ? `<span class="rwin">1st</span>` : `${p}${["th", "st", "nd", "rd"][(p % 100 > 10 && p % 100 < 14) || p % 10 > 3 ? 0 : p % 10]}<span class="mini">/${f}</span>`;
+    async function load() {
+      loading(box);
+      let d; try { d = await get(`/api/ratings-record?days=${days}`); } catch (e) { return fail(box, e); }
+      const o = d.overall;
+      if (!o.races) { box.innerHTML = `<section class="panel pad">The record is still being built. Check back shortly.</section>`; return; }
+      box.innerHTML = `<section class="panel rhero">
+          <div class="rbig"><div class="rnum">${o.win_pct}%</div><div class="rlab">won</div></div>
+          <div class="rbig"><div class="rnum">${o.place_pct}%</div><div class="rlab">placed</div></div>
+          <div class="rbig"><div class="rnum">${o.races.toLocaleString()}</div><div class="rlab">races</div></div>
+          <div class="rbig"><div class="rnum">${roiTxt(o.roi)}</div><div class="rlab">return backing it $1 at SP</div></div>
+          <p class="rsum">Our top-rated runner in every Australian race since ${fmtDate(d.from, true)}, picked from ratings made <b>before</b> the race and recorded however it went. Nothing is left out.</p>
+        </section>
+        ${table("By class", d.by_class)}
+        ${table("How far clear it was on top", d.by_gap, "Points are half-kilos: a horse 6 points clear is rated 3kg better than the next best at the weights.")}
+        ${table("Favourite or not", d.by_fav, "When our top-rated runner is <b>not</b> the favourite, the price is usually better, which is where the value is.")}
+        ${table("By state", d.by_state)}
+        ${table("Month by month", d.by_month.map((x) => ({ ...x, key: new Date(x.key + "-01T00:00:00").toLocaleDateString("en-AU", { month: "long", year: "numeric" }) })))}
+        <section class="panel"><div class="panelhead">The latest ${d.recent.length} top-rated runners</div><div class="tablewrap"><table class="rtable"><thead><tr>
+          <th class="name">Date</th><th class="name">Race</th><th class="name">Top-rated</th><th>Rating</th><th>Clear by</th><th>Finished</th><th>SP</th></tr></thead><tbody>
+          ${d.recent.map((x) => `<tr><td class="name">${fmtDate(x.date)}</td><td class="name"><a href="${raceURL(x)}">${esc(track(x.track).name)} R${x.race}</a> <span class="mini">${x.distance ? x.distance + "m · " : ""}${esc(x.band)}</span></td>
+            <td class="name"><a href="${horseURL(x.horse)}">${esc(x.horse)}</a>${x.fav ? ` <span class="mini">fav</span>` : ""}</td><td>${Math.round(x.adj)}</td><td>${x.gap ?? "—"}</td>
+            <td>${fin(x.position, x.field)}</td><td>${x.sp ? "$" + x.sp.toFixed(2) : "—"}</td></tr>`).join("")}</tbody></table></div></section>`;
+    }
+    load();
+  };
+
   pages["person"] = async function () {
     // boxes: Jockey, Trainer, Track (any combination). Old links: ?type=jockey&name=...
     let jq = qs("jockey"), tq = qs("trainer");
