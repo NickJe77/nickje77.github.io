@@ -455,6 +455,15 @@
     // a horse here whose last start was also here; one that raced here once and went on overseas (Pen To Paper: NZ in
     // 2022, Ireland since) counts as an overseas horse and has to pass the import checks below
     const local = gs.filter((x) => regionOf(x.latest) === rg).sort((a, b) => Math.abs(days(a.latest.date, when)) - Math.abs(days(b.latest.date, when)))[0];
+    // ...but a runner in Australia whose only "local" runs are all in New Zealand, under another trainer, has to look like
+    // the same horse: time to cross the Tasman and change stables (2+ weeks), and the same age. Otherwise it's a namesake
+    // (Katsu at Rotorua on 2 Dec is not the Katsu first-up in Melbourne on 9 Dec).
+    const ausRef = track(ref.track, ref).aus;
+    if (local && ausRef && !local.runs.some((x) => track(x.track, x).aus)) {
+      const gapNZ = days(local.latest.date, when), a1 = foalYear(ref);
+      const ys = local.runs.map(foalYear).filter((x) => x > 1990).sort(), b1 = ys.length ? ys[Math.floor(ys.length / 2)] : null;
+      if (gapNZ < 14 || (a1 && b1 && Math.abs(a1 - b1) > 1)) return [];
+    }
     if (local) return local.runs;
     if (gs.length > 1) return [];
     // only runs in another country under another trainer (a namesake at Woodbine, or a genuine import): it can only be
