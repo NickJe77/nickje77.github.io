@@ -2226,7 +2226,7 @@
   // and the best jockey-trainer combinations (any track, or at each track) over 12 months
   async function jtBoards(box) {
     const S = { who: qs("who") === "trainer" ? "trainer" : "jockey", state: qs("state") || "ALL", region: qs("region") || "all", win: qs("win") || "l50",
-      cstate: qs("cstate") || "ALL", cat: qs("cat") === "1", cmin: 15 };
+      cstate: qs("cstate") || "ALL", cat: qs("cat") === "1", cmin: 15, fstate: qs("fstate") || "ALL", fmin: 10 };
     const states = ["ALL", "VIC", "NSW", "QLD", "SA", "WA", "TAS", "NT", "ACT"];
     const pct = (w, r) => r ? Math.round(1000 * w / r) / 10 : 0;
     const roiTxt = (v) => v === null || v === undefined ? "—" : `<span class="${v >= 0 ? "pos" : "neg"}">${v > 0 ? "+" : v < 0 ? "−" : ""}${Math.abs(v).toFixed(1)}%</span>`;
@@ -2241,8 +2241,13 @@
       <section class="panel"><div class="panelhead rowbetween"><span>Best jockey &amp; trainer combinations · last 12 months</span><span class="mini" id="jtcnote"></span></div>
         <div class="pad jtctl">${tabs("jtcat", [["0", "Any track"], ["1", "At each track"]], S.cat ? "1" : "0")}${tabs("jtcst", states.map((x) => [x, x === "ALL" ? "All states" : x]), S.cstate)}
           <label class="mini">at least <select id="jtcmin">${[5, 10, 15, 25, 50].map((n) => `<option${n === S.cmin ? " selected" : ""}>${n}</option>`).join("")}</select> runners together</label></div>
-        <div class="tablewrap"><table class="rtable"><thead id="jtch"></thead><tbody id="jtcb"></tbody></table></div></section>`;
-    const url = () => { try { history.replaceState(null, "", `person.html?who=${S.who}&win=${S.win}&region=${S.region}&state=${S.state}&cstate=${S.cstate}&cat=${S.cat ? 1 : 0}`); } catch (e) {} };
+        <div class="tablewrap"><table class="rtable"><thead id="jtch"></thead><tbody id="jtcb"></tbody></table></div></section>
+      <section class="panel"><div class="panelhead rowbetween"><span>Leading trainers with horses first up · last 12 months</span><span class="mini" id="jtfnote"></span></div>
+        <div class="pad jtctl">${tabs("jtfst", states.map((x) => [x, x === "ALL" ? "All states" : x]), S.fstate)}
+          <label class="mini">at least <select id="jtfmin">${[5, 10, 20, 30].map((n) => `<option${n === S.fmin ? " selected" : ""}>${n}</option>`).join("")}</select> first-up runners</label></div>
+        <div class="tablewrap"><table class="rtable"><thead id="jtfh"></thead><tbody id="jtfb"></tbody></table></div>
+        <p class="note pad">First up = the horse's first run back after 12 weeks or more off (debuts aren't counted). "Overall" is the trainer's record with all runners, so you can see who does better off a spell.</p></section>`;
+    const url = () => { try { history.replaceState(null, "", `person.html?who=${S.who}&win=${S.win}&region=${S.region}&state=${S.state}&cstate=${S.cstate}&cat=${S.cat ? 1 : 0}&fstate=${S.fstate}`); } catch (e) {} };
     // the leaderboard
     let L = null, lsort = null;
     const lcols = () => [["Name", (x) => x.name, (x) => `<a href="${personURL(S.who, x.name)}"><b>${esc(pname(x.name))}</b></a>`, "name"],
@@ -2302,14 +2307,46 @@
       }
       if (!Cb) { $("#jtcb").innerHTML = `<tr><td colspan="10">Still adding up. Try again in a minute.</td></tr>`; return; }
       drawC(); };
+    // trainers with first-up runners
+    let F = null, fsort = null;
+    const fcols = () => [["Trainer", (x) => x.trainer, (x) => `<a href="${personURL("trainer", x.trainer)}"><b>${esc(pname(x.trainer))}</b></a>`, "name"],
+      ["First-up runners", (x) => x.r, (x) => x.r], ["Wins", (x) => x.w, (x) => `<b>${x.w}</b>`], ["Win %", (x) => pct(x.w, x.r), (x) => `<b>${pct(x.w, x.r)}%</b>`],
+      ["Place %", (x) => pct(x.p, x.r), (x) => pct(x.p, x.r) + "%"], ["ROI", (x) => x.roi ?? -999, (x) => roiTxt(x.roi)], ["A/E", (x) => x.ae ?? -1, (x) => aeTxt(x.ae)],
+      ["Overall win %", (x) => pct(x.all_w, x.all_r), (x) => `${pct(x.all_w, x.all_r)}% <span class="mini">${x.all_w}/${x.all_r}</span>`],
+      ["First up vs overall", (x) => pct(x.w, x.r) - pct(x.all_w, x.all_r), (x) => { const d = Math.round((pct(x.w, x.r) - pct(x.all_w, x.all_r)) * 10) / 10;
+        return `<span class="${d > 0 ? "pos" : d < 0 ? "neg" : ""}">${d > 0 ? "+" : ""}${d}%</span>`; }]];
+    const drawF = () => {
+      const C = fcols(), st = fsort || { k: "Win %", d: -1 }, col = C.find((c) => c[0] === st.k) || C[3];
+      const ok = F.rows.filter((x) => x.r >= S.fmin);
+      const list = ok.sort((a, b) => { const p = col[1](a), q = col[1](b); return (typeof p === "string" ? String(p).localeCompare(String(q)) : p - q) * st.d || b.w - a.w; });
+      $("#jtfh").innerHTML = `<tr><th>#</th>${C.map((c) => `<th class="${c[3] || ""} sortable" data-k="${esc(c[0])}">${esc(c[0])}${c[0] === col[0] ? (st.d < 0 ? " ▾" : " ▴") : ""}</th>`).join("")}</tr>`;
+      $("#jtfb").innerHTML = list.slice(0, 50).map((x, i) => `<tr><td class="mini">${i + 1}</td>${C.map((c) => `<td class="${c[3] || ""}">${c[2](x)}</td>`).join("")}</tr>`).join("")
+        || `<tr><td colspan="${C.length + 1}">No trainers with ${S.fmin}+ first-up runners${S.fstate === "ALL" ? "" : " in " + S.fstate}.</td></tr>`;
+      $("#jtfnote").textContent = `Top 50 of ${ok.length}${S.fstate === "ALL" ? "" : " · " + S.fstate}`;
+      $$("#jtfh th.sortable").forEach((th) => th.onclick = () => { const k = th.dataset.k; fsort = { k, d: fsort && fsort.k === k ? -fsort.d : k === "Trainer" ? 1 : -1 }; drawF(); });
+    };
+    const loadF = async () => { $("#jtfb").innerHTML = `<tr><td colspan="10" class="mini">Loading…</td></tr>`;
+      F = null; let fails = 0;
+      for (let k = 0; k < 30 && !F; k++) {
+        let r; try { r = await get(`/api/jt-firstup?v=1&state=${S.fstate}`); }
+        catch (e) { if (++fails >= 3) { $("#jtfb").innerHTML = `<tr><td colspan="10">Couldn't load that just now. Try again in a minute.<div class="mini">Server said: ${esc(e.message || String(e))}</div></td></tr>`; return; }
+          await new Promise((ok) => setTimeout(ok, 5000 * fails)); continue; }
+        if (r && r.building) { $("#jtfb").innerHTML = `<tr><td colspan="10" class="mini">Adding up the year's first-up runners, month by month… ${r.done} of ${r.of} months done.</td></tr>`;
+          await new Promise((ok) => setTimeout(ok, 1500)); continue; }
+        F = r;
+      }
+      if (!F) { $("#jtfb").innerHTML = `<tr><td colspan="10">Still adding up. Try again in a minute.</td></tr>`; return; }
+      drawF(); };
     const wire = (id, fn) => $$(`#${id} .filter`).forEach((b) => b.onclick = () => { $$(`#${id} .filter`).forEach((x) => x.classList.toggle("active", x === b)); fn(b.dataset.v); url(); });
     wire("jtwho", (v) => { S.who = v; lsort = null; loadL(); }); wire("jtwin", (v) => { S.win = v; lsort = null; drawL(); });
     wire("jtreg", (v) => { S.region = v; loadL(); }); wire("jtst", (v) => { S.state = v; loadL(); });
     wire("jtcat", (v) => { S.cat = v === "1"; S.cmin = S.cat ? 5 : 15; $("#jtcmin").value = String(S.cmin); csort = null; loadC(); }); wire("jtcst", (v) => { S.cstate = v; loadC(); });
     $("#jtcmin").onchange = () => { S.cmin = Number($("#jtcmin").value); drawC(); };
+    wire("jtfst", (v) => { S.fstate = v; loadF(); });
+    $("#jtfmin").onchange = () => { S.fmin = Number($("#jtfmin").value); if (F) drawF(); };
     if (S.cat) { S.cmin = 5; $("#jtcmin").value = "5"; }
     // one at a time: the database works through big requests in turn, so asking for both at once can time one out
-    loadL().finally(() => loadC());
+    loadL().finally(() => loadC()).finally(() => loadF());
   }
   pages["person"] = async function () {
     // boxes: Jockey, Trainer, Track (any combination). Old links: ?type=jockey&name=...
