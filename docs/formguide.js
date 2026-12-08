@@ -855,8 +855,29 @@
         ${cell(r.jt12, "Jockey & trainer together, 12 months")}${cell(r.jtTrk, "Jockey & trainer together at this track, 12 months")}
         <td class="name">${r.jockey ? personLink("jockey", r.jockey) : "—"}</td>${cell(r.jh, "Jockey on this horse")}${cell(r.j50, "Jockey's last 50")}${cell(r.j150, "Jockey's last 150")}${cell(r.j12, "Jockey, last 12 months")}${cell(r.jTrk, "Jockey at this track, 12 months")}</tr>`).join("")}
       </tbody></table></div>
-      <p class="note pad">Wins / runners, with the win % under it. Last 50 = current form, last 150 = the longer run, 12 months = the benchmark. Green = 14%+ wins, darker green = 20%+. Hover any figure for placings.</p>`;
+      <p class="note pad">Click any heading to sort: highest first, again for lowest, a third time for the usual order. Wins / runners, with the win % under it. Last 50 = current form, last 150 = the longer run, 12 months = the benchmark. Green = 14%+ wins, darker green = 20%+. Hover any figure for placings.</p>`;
   }
+  // J & T Stats: click a heading to sort by it (win %, then wins; names A-Z)
+  document.addEventListener("click", (e) => {
+    const th = e.target.closest && e.target.closest(".jttable thead th"); if (!th) return;
+    const table = th.closest("table"), tb = table.tBodies[0], i = th.cellIndex;
+    const rows = [...tb.rows]; rows.forEach((r, k) => { if (r.dataset.ord === undefined) r.dataset.ord = String(k); });
+    const cur = table.dataset.sortCol === String(i) ? Number(table.dataset.sortDir) : 0, dir = cur === 0 ? -1 : cur === -1 ? 1 : 0;
+    table.dataset.sortCol = String(i); table.dataset.sortDir = String(dir);
+    const val = (r) => { const c = r.cells[i]; if (!c) return null;
+      if (c.classList.contains("jt")) { const b = c.querySelector("b"), m = b && b.textContent.match(/(\d+)\/(\d+)/); if (!m) return null;
+        const w = +m[1], n = +m[2]; return n ? w / n + w / 1e4 : null; }               // win %, ties broken by wins
+      const t = c.textContent.trim(); return /^\d+$/.test(t) ? Number(t) : t.toLowerCase(); };
+    rows.sort((a, b) => {
+      if (!dir) return a.dataset.ord - b.dataset.ord;
+      const x = val(a), y = val(b);
+      if (x === null || y === null) return (x === null) - (y === null) || a.dataset.ord - b.dataset.ord;
+      if (typeof x === "string") return (dir < 0 ? 1 : -1) * x.localeCompare(y);       // names: A-Z first
+      return (dir < 0 ? y - x : x - y) || a.dataset.ord - b.dataset.ord;               // ▾ highest first, ▴ lowest first
+    }).forEach((r) => tb.appendChild(r));
+    table.querySelectorAll("thead .rsind").forEach((x) => x.remove());
+    if (dir) th.insertAdjacentHTML("beforeend", `<span class="rsind">${dir < 0 ? " ▾" : " ▴"}</span>`);
+  });
   async function raceExtras(host, runs, allRuns, up) {
     const r0 = runs[0], d = r0.date, code = String(r0.track).toUpperCase(), tr = track(r0.track, r0), dist = num(r0.distance);
     host.innerHTML = `<div class="extras"><div data-settle><p class="mini">Loading where winners settle…</p></div>${up ? "" : `<div data-rtime></div><div data-placed></div><div data-wout></div>`}</div>`;
@@ -2186,6 +2207,80 @@
     load();
   };
 
+  // ---- the Jockeys & Trainers landing page: who's hot (last 50 / last 150 / 12 months), by state and metro / non-metro,
+  // and the best jockey-trainer combinations (any track, or at each track) over 12 months
+  async function jtBoards(box) {
+    const S = { who: qs("who") === "trainer" ? "trainer" : "jockey", state: qs("state") || "ALL", region: qs("region") || "all", win: qs("win") || "l50",
+      cstate: qs("cstate") || "ALL", cat: qs("cat") === "1", cmin: 15 };
+    const states = ["ALL", "VIC", "NSW", "QLD", "SA", "WA", "TAS", "NT", "ACT"];
+    const pct = (w, r) => r ? Math.round(1000 * w / r) / 10 : 0;
+    const roiTxt = (v) => v === null || v === undefined ? "—" : `<span class="${v >= 0 ? "pos" : "neg"}">${v > 0 ? "+" : v < 0 ? "−" : ""}${Math.abs(v).toFixed(1)}%</span>`;
+    const aeTxt = (v) => v === null || v === undefined ? "—" : `<span class="${v >= 1.05 ? "pos" : v <= 0.9 ? "neg" : ""}">${v.toFixed(2)}</span>`;
+    const wr = (o, full) => o && o.r ? `<b>${o.w}/${o.r}</b> <span class="mini">${pct(o.w, o.r)}%</span>` : "—";
+    const tabs = (id, list, cur) => `<div class="filters" id="${id}">${list.map(([k, l]) => `<button class="filter${k === cur ? " active" : ""}" data-v="${esc(k)}">${l}</button>`).join("")}</div>`;
+    box.innerHTML = `<section class="panel"><div class="panelhead rowbetween"><span id="jthead">Who's hot</span><span class="mini" id="jtnote"></span></div>
+        <div class="pad jtctl">${tabs("jtwho", [["jockey", "Jockeys"], ["trainer", "Trainers"]], S.who)}${tabs("jtwin", [["l50", "Last 50"], ["l150", "Last 150"], ["y", "12 months"]], S.win)}
+          ${tabs("jtreg", [["all", "All tracks"], ["metro", "Metro"], ["other", "Non-metro"]], S.region)}${tabs("jtst", states.map((x) => [x, x === "ALL" ? "All states" : x]), S.state)}</div>
+        <div class="tablewrap"><table class="rtable"><thead id="jtlh"></thead><tbody id="jtlb"></tbody></table></div>
+        <p class="note pad">Last 50 = current form, last 150 = the longer run, 12 months = the benchmark. Sorted by win % over the window you pick (at least <span id="jtmin">50</span> in it). Click any heading to sort. A/E = wins ÷ the wins the market expected (above 1 beats the prices); ROI = profit per $1 on every one at SP.</p></section>
+      <section class="panel"><div class="panelhead rowbetween"><span>Best jockey &amp; trainer combinations · last 12 months</span><span class="mini" id="jtcnote"></span></div>
+        <div class="pad jtctl">${tabs("jtcat", [["0", "Any track"], ["1", "At each track"]], S.cat ? "1" : "0")}${tabs("jtcst", states.map((x) => [x, x === "ALL" ? "All states" : x]), S.cstate)}
+          <label class="mini">at least <select id="jtcmin">${[5, 10, 15, 25, 50].map((n) => `<option${n === S.cmin ? " selected" : ""}>${n}</option>`).join("")}</select> runners together</label></div>
+        <div class="tablewrap"><table class="rtable"><thead id="jtch"></thead><tbody id="jtcb"></tbody></table></div></section>`;
+    const url = () => { try { history.replaceState(null, "", `person.html?who=${S.who}&win=${S.win}&region=${S.region}&state=${S.state}&cstate=${S.cstate}&cat=${S.cat ? 1 : 0}`); } catch (e) {} };
+    // the leaderboard
+    let L = null, lsort = null;
+    const lcols = () => [["Name", (x) => x.name, (x) => `<a href="${personURL(S.who, x.name)}"><b>${esc(pname(x.name))}</b></a>`, "name"],
+      ["Last 50", (x) => pct(x.l50.w, x.l50.r), (x) => wr(x.l50)], ["L50 A/E", (x) => x.l50.ae ?? -1, (x) => aeTxt(x.l50.ae)],
+      ["Last 150", (x) => pct(x.l150.w, x.l150.r), (x) => wr(x.l150)],
+      [S.who === "jockey" ? "12m rides" : "12m runners", (x) => x.y.r, (x) => x.y.r], ["12m wins", (x) => x.y.w, (x) => `<b>${x.y.w}</b>`], ["12m win %", (x) => pct(x.y.w, x.y.r), (x) => pct(x.y.w, x.y.r) + "%"],
+      ["12m place %", (x) => pct(x.y.p, x.y.r), (x) => pct(x.y.p, x.y.r) + "%"], ["12m ROI", (x) => x.y.roi ?? -999, (x) => roiTxt(x.y.roi)], ["12m A/E", (x) => x.y.ae ?? -1, (x) => aeTxt(x.y.ae)],
+      ["Last", (x) => x.last, (x) => `<span class="mini">${fmtDate(x.last)}</span>`]];
+    const minFor = { l50: 50, l150: 150, y: 50 };
+    const drawL = () => {
+      const C = lcols(), key = S.win === "l50" ? "Last 50" : S.win === "l150" ? "Last 150" : "12m win %";
+      const st = lsort || { k: key, d: -1 }, col = C.find((c) => c[0] === st.k) || C[1];
+      const need = minFor[S.win], ok = L.rows.filter((x) => (S.win === "y" ? x.y.r : x[S.win].r) >= need);
+      const list = ok.sort((a, b) => { const p = col[1](a), q = col[1](b); return (typeof p === "string" ? String(p).localeCompare(String(q)) : p - q) * st.d || b.y.w - a.y.w; });
+      $("#jtlh").innerHTML = `<tr><th>#</th>${C.map((c) => `<th class="${c[3] || ""} sortable" data-k="${esc(c[0])}">${esc(c[0])}${c[0] === col[0] ? (st.d < 0 ? " ▾" : " ▴") : ""}</th>`).join("")}</tr>`;
+      $("#jtlb").innerHTML = list.slice(0, 150).map((x, i) => `<tr><td class="mini">${i + 1}</td>${C.map((c) => `<td class="${c[3] || ""}">${c[2](x)}</td>`).join("")}</tr>`).join("")
+        || `<tr><td colspan="${C.length + 1}">Nobody with ${need}+ ${S.who === "jockey" ? "rides" : "runners"} here.</td></tr>`;
+      $("#jthead").textContent = `Who's hot · ${S.who === "jockey" ? "jockeys" : "trainers"}${S.state === "ALL" ? "" : " · " + S.state}${S.region === "metro" ? " · metro" : S.region === "other" ? " · non-metro" : ""}`;
+      $("#jtnote").textContent = `${ok.length} with ${need}+ ${S.who === "jockey" ? "rides" : "runners"}${S.win === "y" ? " in 12 months" : ""}`;
+      $("#jtmin").textContent = need;
+      $$("#jtlh th.sortable").forEach((th) => th.onclick = () => { const k = th.dataset.k; lsort = { k, d: lsort && lsort.k === k ? -lsort.d : k === "Name" ? 1 : -1 }; drawL(); });
+    };
+    const loadL = async () => { $("#jtlb").innerHTML = `<tr><td colspan="12" class="mini">Loading…</td></tr>`;
+      try { L = await get(`/api/jt-leaders?who=${S.who}&state=${S.state}&region=${S.region}`); } catch (e) { $("#jtlb").innerHTML = `<tr><td colspan="12">Couldn't load that just now.</td></tr>`; return; }
+      drawL(); };
+    // the combinations
+    let Cb = null, csort = null;
+    const ccols = () => [["Jockey", (x) => x.jockey, (x) => `<a href="${personURL("jockey", x.jockey)}">${esc(pname(x.jockey))}</a>`, "name"],
+      ["Trainer", (x) => x.trainer, (x) => `<a href="person.html?jockey=${encodeURIComponent(x.jockey)}&trainer=${encodeURIComponent(x.trainer)}${x.track ? "&track=" + encodeURIComponent(x.track) : ""}">${esc(pname(x.trainer))}</a>`, "name"],
+      ...(S.cat ? [["Track", (x) => track(x.track).name, (x) => esc(track(x.track).name), "name"]] : []),
+      ["Runners", (x) => x.r, (x) => x.r], ["Wins", (x) => x.w, (x) => `<b>${x.w}</b>`], ["Win %", (x) => pct(x.w, x.r), (x) => `<b>${pct(x.w, x.r)}%</b>`],
+      ["Place %", (x) => pct(x.p, x.r), (x) => pct(x.p, x.r) + "%"], ["ROI", (x) => x.roi ?? -999, (x) => roiTxt(x.roi)], ["A/E", (x) => x.ae ?? -1, (x) => aeTxt(x.ae)]];
+    const drawC = () => {
+      const C = ccols(), st = csort || { k: "Win %", d: -1 }, col = C.find((c) => c[0] === st.k) || C.find((c) => c[0] === "Win %");
+      const ok = Cb.rows.filter((x) => x.r >= S.cmin);
+      const list = ok.sort((a, b) => { const p = col[1](a), q = col[1](b); return (typeof p === "string" ? String(p).localeCompare(String(q)) : p - q) * st.d || b.w - a.w; });
+      $("#jtch").innerHTML = `<tr><th>#</th>${C.map((c) => `<th class="${c[3] || ""} sortable" data-k="${esc(c[0])}">${esc(c[0])}${c[0] === col[0] ? (st.d < 0 ? " ▾" : " ▴") : ""}</th>`).join("")}</tr>`;
+      $("#jtcb").innerHTML = list.slice(0, 100).map((x, i) => `<tr><td class="mini">${i + 1}</td>${C.map((c) => `<td class="${c[3] || ""}">${c[2](x)}</td>`).join("")}</tr>`).join("")
+        || `<tr><td colspan="${C.length + 1}">No combinations with ${S.cmin}+ runners together${S.cstate === "ALL" ? "" : " in " + S.cstate}.</td></tr>`;
+      $("#jtcnote").textContent = `${ok.length} combination${ok.length === 1 ? "" : "s"}${S.cat ? " (each at one track)" : ""}${S.cstate === "ALL" ? "" : " · " + S.cstate}`;
+      $$("#jtch th.sortable").forEach((th) => th.onclick = () => { const k = th.dataset.k; csort = { k, d: csort && csort.k === k ? -csort.d : /Jockey|Trainer|Track/.test(k) ? 1 : -1 }; drawC(); });
+    };
+    const loadC = async () => { $("#jtcb").innerHTML = `<tr><td colspan="10" class="mini">Loading…</td></tr>`;
+      try { Cb = await get(`/api/jt-combos?state=${S.cstate}${S.cat ? "&at=1" : ""}`); } catch (e) { $("#jtcb").innerHTML = `<tr><td colspan="10">Couldn't load that just now.</td></tr>`; return; }
+      drawC(); };
+    const wire = (id, fn) => $$(`#${id} .filter`).forEach((b) => b.onclick = () => { $$(`#${id} .filter`).forEach((x) => x.classList.toggle("active", x === b)); fn(b.dataset.v); url(); });
+    wire("jtwho", (v) => { S.who = v; lsort = null; loadL(); }); wire("jtwin", (v) => { S.win = v; lsort = null; drawL(); });
+    wire("jtreg", (v) => { S.region = v; loadL(); }); wire("jtst", (v) => { S.state = v; loadL(); });
+    wire("jtcat", (v) => { S.cat = v === "1"; S.cmin = S.cat ? 5 : 15; $("#jtcmin").value = String(S.cmin); csort = null; loadC(); }); wire("jtcst", (v) => { S.cstate = v; loadC(); });
+    $("#jtcmin").onchange = () => { S.cmin = Number($("#jtcmin").value); drawC(); };
+    if (S.cat) { S.cmin = 5; $("#jtcmin").value = "5"; }
+    loadL(); loadC();
+  }
   pages["person"] = async function () {
     // boxes: Jockey, Trainer, Track (any combination). Old links: ?type=jockey&name=...
     let jq = qs("jockey"), tq = qs("trainer");
@@ -2213,7 +2308,7 @@
       if (!j && !t) { $("#pbody").innerHTML = `<div class="pad note">Type a jockey, a trainer or a horse (or a combination), and a track if you like.</div>`; return; }
       if (k && !codes.length) { $("#pbody").innerHTML = `<div class="pad note">Pick a track from the list as you type.</div>`; return; }
       location.href = `person.html?${j ? "jockey=" + encodeURIComponent(j) + "&" : ""}${t ? "trainer=" + encodeURIComponent(t) + "&" : ""}${codes.length ? "track=" + encodeURIComponent(codes.join(",")) + "&" : ""}${h ? "horse=" + encodeURIComponent(h) : ""}`.replace(/&$/, ""); };
-    if (!name) { $("#ptitle").textContent = "Jockeys & Trainers"; return; }
+    if (!name) { $("#ptitle").textContent = "Jockeys & Trainers"; jtBoards($("#pbody")); return; }
     const title = [jq, tq].filter(Boolean).join(" + ") + (hq ? " on " + hq : "") + (trackName ? " at " + trackName : "");
     $("#ptitle").textContent = pname(title); document.title = title + " | The Sporting Almanac";
     $("#pcrumb").textContent = jq && tq ? "Combination" : T + "s";
