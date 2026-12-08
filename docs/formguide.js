@@ -2226,28 +2226,31 @@
   // and the best jockey-trainer combinations (any track, or at each track) over 12 months
   async function jtBoards(box) {
     const S = { who: qs("who") === "trainer" ? "trainer" : "jockey", state: qs("state") || "ALL", region: qs("region") || "all", win: qs("win") || "l50",
-      cstate: qs("cstate") || "ALL", cat: qs("cat") === "1", cmin: 15, fstate: qs("fstate") || "ALL", fmin: 10 };
+      cstate: qs("cstate") || "ALL", cat: qs("cat") === "1", cmin: 15, fstate: qs("fstate") || "ALL", fmin: 10,
+      board: ["hot", "combos", "firstup"].includes(qs("board")) ? qs("board") : "hot" };
     const states = ["ALL", "VIC", "NSW", "QLD", "SA", "WA", "TAS", "NT", "ACT"];
     const pct = (w, r) => r ? Math.round(1000 * w / r) / 10 : 0;
     const roiTxt = (v) => v === null || v === undefined ? "—" : `<span class="${v >= 0 ? "pos" : "neg"}">${v > 0 ? "+" : v < 0 ? "−" : ""}${Math.abs(v).toFixed(1)}%</span>`;
     const aeTxt = (v) => v === null || v === undefined ? "—" : `<span class="${v >= 1.05 ? "pos" : v <= 0.9 ? "neg" : ""}">${v.toFixed(2)}</span>`;
     const wr = (o, full) => o && o.r ? `<b>${o.w}/${o.r}</b> <span class="mini">${pct(o.w, o.r)}%</span>` : "—";
     const tabs = (id, list, cur) => `<div class="filters" id="${id}">${list.map(([k, l]) => `<button class="filter${k === cur ? " active" : ""}" data-v="${esc(k)}">${l}</button>`).join("")}</div>`;
-    box.innerHTML = `<section class="panel"><div class="panelhead rowbetween"><span id="jthead">Who's hot</span><span class="mini" id="jtnote"></span></div>
+    box.innerHTML = `<div class="tabs jtboards" id="jtboards">${[["hot", "🔥 Who's hot"], ["combos", "🤝 Best combinations"], ["firstup", "🌱 First-up trainers"]]
+        .map(([k, l]) => `<button data-b="${k}" class="${k === S.board ? "active" : ""}">${l}</button>`).join("")}</div>
+      <section class="panel" data-board="hot"><div class="panelhead rowbetween"><span id="jthead">Who's hot</span><span class="mini" id="jtnote"></span></div>
         <div class="pad jtctl">${tabs("jtwho", [["jockey", "Jockeys"], ["trainer", "Trainers"]], S.who)}${tabs("jtwin", [["l50", "Last 50"], ["l150", "Last 150"], ["y", "12 months"]], S.win)}
           ${tabs("jtreg", [["all", "All tracks"], ["metro", "Metro"], ["other", "Non-metro"]], S.region)}${tabs("jtst", states.map((x) => [x, x === "ALL" ? "All states" : x]), S.state)}</div>
         <div class="tablewrap"><table class="rtable"><thead id="jtlh"></thead><tbody id="jtlb"></tbody></table></div>
         <p class="note pad">Last 50 = current form, last 150 = the longer run, 12 months = the benchmark. Sorted by win % over the window you pick (only those with 50+ in the last 12 months<span id="jtmin" hidden></span>). Click any heading to sort. A/E = wins ÷ the wins the market expected (above 1 beats the prices); ROI = profit per $1 on every one at SP.</p></section>
-      <section class="panel"><div class="panelhead rowbetween"><span>Best jockey &amp; trainer combinations · last 12 months</span><span class="mini" id="jtcnote"></span></div>
+      <section class="panel" data-board="combos"><div class="panelhead rowbetween"><span>Best jockey &amp; trainer combinations · last 12 months</span><span class="mini" id="jtcnote"></span></div>
         <div class="pad jtctl">${tabs("jtcat", [["0", "Any track"], ["1", "At each track"]], S.cat ? "1" : "0")}${tabs("jtcst", states.map((x) => [x, x === "ALL" ? "All states" : x]), S.cstate)}
           <label class="mini">at least <select id="jtcmin">${[5, 10, 15, 25, 50].map((n) => `<option${n === S.cmin ? " selected" : ""}>${n}</option>`).join("")}</select> runners together</label></div>
         <div class="tablewrap"><table class="rtable"><thead id="jtch"></thead><tbody id="jtcb"></tbody></table></div></section>
-      <section class="panel"><div class="panelhead rowbetween"><span>Leading trainers with horses first up · last 12 months</span><span class="mini" id="jtfnote"></span></div>
+      <section class="panel" data-board="firstup"><div class="panelhead rowbetween"><span>Leading trainers with horses first up · last 12 months</span><span class="mini" id="jtfnote"></span></div>
         <div class="pad jtctl">${tabs("jtfst", states.map((x) => [x, x === "ALL" ? "All states" : x]), S.fstate)}
           <label class="mini">at least <select id="jtfmin">${[5, 10, 20, 30].map((n) => `<option${n === S.fmin ? " selected" : ""}>${n}</option>`).join("")}</select> first-up runners</label></div>
         <div class="tablewrap"><table class="rtable"><thead id="jtfh"></thead><tbody id="jtfb"></tbody></table></div>
         <p class="note pad">First up = the horse's first run back after 12 weeks or more off (debuts aren't counted). "Overall" is the trainer's record with all runners, so you can see who does better off a spell.</p></section>`;
-    const url = () => { try { history.replaceState(null, "", `person.html?who=${S.who}&win=${S.win}&region=${S.region}&state=${S.state}&cstate=${S.cstate}&cat=${S.cat ? 1 : 0}&fstate=${S.fstate}`); } catch (e) {} };
+    const url = () => { try { history.replaceState(null, "", `person.html?who=${S.who}&win=${S.win}&region=${S.region}&state=${S.state}&cstate=${S.cstate}&cat=${S.cat ? 1 : 0}&fstate=${S.fstate}&board=${S.board}`); } catch (e) {} };
     // the leaderboard
     let L = null, lsort = null;
     const lcols = () => [["Name", (x) => x.name, (x) => `<a href="${personURL(S.who, x.name)}"><b>${esc(pname(x.name))}</b></a>`, "name"],
@@ -2346,7 +2349,14 @@
     $("#jtfmin").onchange = () => { S.fmin = Number($("#jtfmin").value); if (F) drawF(); };
     if (S.cat) { S.cmin = 5; $("#jtcmin").value = "5"; }
     // one at a time: the database works through big requests in turn, so asking for both at once can time one out
-    loadL().finally(() => loadC()).finally(() => loadF());
+    // one board at a time; each loads the first time it's opened
+    const loaded = {};
+    const showBoard = (b) => { S.board = b; url();
+      $$("#jtboards button").forEach((x) => x.classList.toggle("active", x.dataset.b === b));
+      $$("[data-board]").forEach((x) => x.hidden = x.dataset.board !== b);
+      if (!loaded[b]) { loaded[b] = true; (b === "hot" ? loadL : b === "combos" ? loadC : loadF)(); } };
+    $$("#jtboards button").forEach((x) => x.onclick = () => showBoard(x.dataset.b));
+    showBoard(S.board);
   }
   pages["person"] = async function () {
     // boxes: Jockey, Trainer, Track (any combination). Old links: ?type=jockey&name=...
