@@ -2275,10 +2275,17 @@
       $$("#jtch th.sortable").forEach((th) => th.onclick = () => { const k = th.dataset.k; csort = { k, d: csort && csort.k === k ? -csort.d : /Jockey|Trainer|Track/.test(k) ? 1 : -1 }; drawC(); });
     };
     const loadC = async () => { $("#jtcb").innerHTML = `<tr><td colspan="10" class="mini">Loading…</td></tr>`;
-      Cb = null;
-      for (let i = 1; i <= 3 && !Cb; i++) { try { Cb = await get(`/api/jt-combos?v=3&state=${S.cstate}${S.cat ? "&at=1" : ""}`); }
-        catch (e) { if (i === 3) { $("#jtcb").innerHTML = `<tr><td colspan="10">Couldn't load that just now. Try again in a minute.<div class="mini">Server said: ${esc(e.message || String(e))}</div></td></tr>`; return; }
-          $("#jtcb").innerHTML = `<tr><td colspan="10" class="mini">Adding up the year's results… (${i + 1} of 3)</td></tr>`; await new Promise((ok) => setTimeout(ok, 2000 * i)); } }
+      // the year's combinations are added up a couple of months at a time the first time: keep asking until they're all in
+      Cb = null; let fails = 0;
+      for (let k = 0; k < 30 && !Cb; k++) {
+        let r; try { r = await get(`/api/jt-combos?v=4&state=${S.cstate}${S.cat ? "&at=1" : ""}`); }
+        catch (e) { if (++fails >= 3) { $("#jtcb").innerHTML = `<tr><td colspan="10">Couldn't load that just now. Try again in a minute.<div class="mini">Server said: ${esc(e.message || String(e))}</div></td></tr>`; return; }
+          await new Promise((ok) => setTimeout(ok, 5000 * fails)); continue; }
+        if (r && r.building) { $("#jtcb").innerHTML = `<tr><td colspan="10" class="mini">Adding up the year's combinations, month by month… ${r.done} of ${r.of} months done.</td></tr>`;
+          await new Promise((ok) => setTimeout(ok, 1500)); continue; }
+        Cb = r;
+      }
+      if (!Cb) { $("#jtcb").innerHTML = `<tr><td colspan="10">Still adding up. Try again in a minute.</td></tr>`; return; }
       drawC(); };
     const wire = (id, fn) => $$(`#${id} .filter`).forEach((b) => b.onclick = () => { $$(`#${id} .filter`).forEach((x) => x.classList.toggle("active", x === b)); fn(b.dataset.v); url(); });
     wire("jtwho", (v) => { S.who = v; lsort = null; loadL(); }); wire("jtwin", (v) => { S.win = v; lsort = null; drawL(); });
@@ -2286,7 +2293,8 @@
     wire("jtcat", (v) => { S.cat = v === "1"; S.cmin = S.cat ? 5 : 15; $("#jtcmin").value = String(S.cmin); csort = null; loadC(); }); wire("jtcst", (v) => { S.cstate = v; loadC(); });
     $("#jtcmin").onchange = () => { S.cmin = Number($("#jtcmin").value); drawC(); };
     if (S.cat) { S.cmin = 5; $("#jtcmin").value = "5"; }
-    loadL(); loadC();
+    // one at a time: the database works through big requests in turn, so asking for both at once can time one out
+    loadL().finally(() => loadC());
   }
   pages["person"] = async function () {
     // boxes: Jockey, Trainer, Track (any combination). Old links: ?type=jockey&name=...
