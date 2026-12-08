@@ -53,7 +53,10 @@
   const unent = unent0;                       // the stored text stays as it is (lookups use it); fixGarbled is applied when race names are shown
   // one spelling per jockey: "Fred W Kersley" / "Fred W. Kersley" -> "Fred Kersley" (middle initials dropped), "FRED KERSLEY" -> "Fred Kersley"
   // trainers too, one partner at a time: "Jay P. Bernardini" -> "Jay Bernardini", "Annabel & Rob Archibald" stays as it is
+  // "Michael Kent (Jnr)", "Michael Kent Jr" -> "Michael Kent Jnr" (and Snr), so the same person isn't listed twice
+  const juniorFix = (v) => String(v || "").replace(/\(\s*(jnr|jr|junior)\.?\s*\)|\b(jr|junior)\b\.?/gi, " Jnr").replace(/\(\s*(snr|sr|senior)\.?\s*\)|\b(sr|senior)\b\.?/gi, " Snr").replace(/\s+/g, " ").trim();
   function personName(v) {
+    v = juniorFix(v);
     const one = (x) => {
       let w = x.replace(/\s+/g, " ").trim().split(" ");
       if (w.length >= 3) w = [w[0], ...w.slice(1, -1).filter((y) => !/^[A-Za-z]\.?$/.test(y)), w[w.length - 1]];
@@ -505,7 +508,7 @@
   const personURL = (type, n) => `person.html?${type === "trainer" ? "trainer" : "jockey"}=${encodeURIComponent(n)}`;
   // people's names without middle initials: "Fred W Kersley" -> "Fred Kersley" (each partner in "A & B" on its own).
   // Only what's shown changes; links and lookups still use the full name.
-  const pname = (n) => String(n || "").split(/(\s*&\s*|\s*,\s*)/).map((part, i) => {
+  const pname = (n) => juniorFix(String(n || "")).split(/(\s*&\s*|\s*,\s*)/).map((part, i) => {
     if (i % 2) return part;
     const w = part.trim().split(/\s+/);
     return w.length < 3 ? part : [w[0], ...w.slice(1, -1).filter((x) => !/^[A-Za-z]\.?$/.test(x)), w[w.length - 1]].join(" ");
@@ -2417,7 +2420,7 @@
     // predictive boxes
     const suggest = (input, list, kind) => { let tm = null, last = "";
       input.addEventListener("input", () => { clearTimeout(tm); const q = input.value.trim(); if (q.length < 2 || q === last) return;
-        tm = setTimeout(async () => { last = q; const L = await get(`/api/people?type=${kind}&q=${encodeURIComponent(q)}`).catch(() => []);
+        tm = setTimeout(async () => { last = q; const L = await get(`/api/people?v=2&type=${kind}&q=${encodeURIComponent(q)}`).catch(() => []);
           list.innerHTML = L.map((x) => `<option value="${esc(x.name)}">${kind === "horse" ? `${x.n} start${x.n === 1 ? "" : "s"} · last ${fmtDate(x.last)}` : `${x.n} ${kind === "jockey" ? "rides" : "runners"} in the last 12 months`}</option>`).join(""); }, 180); }); };
     suggest($("#pjockey"), $("#pjlist"), "jockey"); suggest($("#ptrainer"), $("#ptlist"), "trainer"); if ($("#phorse")) suggest($("#phorse"), $("#phlist"), "horse");
     const tnames = [...new Set(Object.values(TRACKS).map((v) => v[0]).filter(Boolean))].sort((a, b) => a.localeCompare(b));
