@@ -1411,7 +1411,7 @@
         ${last.map((h) => `<tr class="${pos(h) === 1 ? "win" : ""}"><td><a href="${raceURL(h)}">${esc(fmtDate(h.date))}</a></td><td class="name">${esc(track(h.track, h).name)}${h.aka ? ` <span class="akatag" title="Raced under its other name">as ${esc(h.aka)}</span>` : ""}</td><td>${dash(h.distance)}</td>
           <td>${esc(goingLabel(h)) || "—"}</td><td>${esc(classLabel(h) || "")}</td><td><b>${posLabel(h)}</b>${h.starters ? `<span class="mini">/${esc(h.starters)}</span>` : ""}</td>
           <td>${marginTxt(h)}</td>${rtgTd(h)}<td>${dash(h.barrier)}</td><td>${dash(h.weight)}</td><td class="name">${esc(pname(h.jockey) || "—")}</td><td>${settledWord(h) || "—"}</td><td>${pirTxt(h) || "—"}</td><td>${dash(h.starting_odds)}</td><td class="mtpick" data-i="${last.indexOf(h)}">${timeCell(h)}</td></tr>`).join("")}
-      </tbody></table></div><div class="mtimes" data-mt="${esc(JSON.stringify(last.map((h) => [h.track, h.date, num(h.distance), h.race, posLabel(h) || ""])))}" data-sel="0"><p class="mini">Loading winning times…</p></div>` : `<p class="note">First starter — no race record yet.</p>`}
+      </tbody></table></div><div class="mtimes" data-mt="${esc(JSON.stringify(last.map((h) => [h.track, h.date, num(h.distance), h.race, posLabel(h) || ""])))}" data-sel="0"><p class="mini">Loading winning times…</p></div>` : `<p class="note">First starter — no race record yet.</p>`}${vetNotes(r)}
       <p class="mini" style="margin:6px 0 0"><a href="${horseURL(r.horse, r)}">Full profile for ${esc(r.horse)} →</a></p></div>`;
   }
   document.addEventListener("click", (e) => {
@@ -1482,6 +1482,37 @@
 
   // ⏱ ran the fastest time of the day over its trip last start (or, for a first starter, in its last trial / jump-out)
   const FAST = {}, fastAsked = {}, FAST_MIN = 3;          // lengths quicker than the average winning time there
+  // health flags from the stewards' reports (bled / heart / lame / breathing / must trial / heat stress / lost a plate)
+  const VET = {}, vetAsked = {};
+  const VET_KIND = { bled: ["🩸", "Bled"], heart: ["❤️", "Heart"], lame: ["🦵", "Lame"], breathing: ["🫁", "Breathing"], trial: ["📋", "Must trial / vet cert"], heat: ["🌡", "Heat stress"], plate: ["🧲", "Lost a plate"] };
+  function loadVet(d, runs) {
+    const keys = [...new Set(runs.map((r) => r.horse_key).filter((k) => k && !vetAsked[d + "|" + k]))];
+    if (!keys.length) return Promise.resolve();
+    keys.forEach((k) => vetAsked[d + "|" + k] = 1);
+    return Promise.all(Array.from({ length: Math.ceil(keys.length / 100) }, (_, i) =>
+      get(`/api/vet-flags?before=${d}&keys=${encodeURIComponent(keys.slice(i * 100, i * 100 + 100).join(","))}`).then((f) => {
+        keys.slice(i * 100, i * 100 + 100).forEach((k) => VET[d + "|" + k] = (f && f[k]) || []); }).catch(() => {})));
+  }
+  // what to flag: every bleed (with how many), and anything else from the last 12 months (lost a plate: last start only)
+  function vetFlags(r) {
+    const l = VET[r.date + "|" + r.horse_key] || []; if (!l.length) return [];
+    const yr = new Date(Date.parse(r.date) - 365 * 864e5).toISOString().slice(0, 10), lastDate = l.reduce((a, x) => x.date > a ? x.date : a, "");
+    const out = [];
+    for (const k of Object.keys(VET_KIND)) {
+      const xs = l.filter((x) => x.kind === k); if (!xs.length) continue;
+      if (k !== "bled" && xs[0].date < yr) continue;
+      if (k === "plate" && xs[0].date !== lastDate) continue;
+      out.push({ k, n: xs.length, last: xs[0] });
+    }
+    return out;
+  }
+  // the dropdown's list: one line per stewards' comment, with everything it flags
+  const vetNotes = (r) => {
+    const by = new Map(); for (const x of VET[r.date + "|" + r.horse_key] || []) { const k = `${x.date}|${x.track}|${x.race}`; if (!by.has(k)) by.set(k, { ...x, kinds: [] }); by.get(k).kinds.push(x.kind); }
+    return by.size ? `<div class="vetnotes"><b>Health notes from the stewards</b>${[...by.values()].map((x) => `<div>${x.kinds.map((k) => `<span class="vetchip v-${k}">${VET_KIND[k][0]} ${VET_KIND[k][1]}</span>`).join(" ")}
+      <span class="mini">${fmtDate(x.date)} ${esc(track(x.track).name)} R${x.race}</span> · ${esc(x.text)}</div>`).join("")}</div>` : "";
+  };
+  const vetChips = (r) => vetFlags(r).map((f) => `<span class="vetchip v-${f.k}" title="${esc(`${fmtDate(f.last.date)} ${track(f.last.track).name} R${f.last.race}: ${f.last.text}`)}">${VET_KIND[f.k][0]} ${VET_KIND[f.k][1]}${f.k === "bled" && f.n > 1 ? ` ×${f.n}` : ""} <span class="mini">${fmtDate(f.last.date)}</span></span>`).join("");
   function loadFast(d, runs) {
     const keys = [...new Set(runs.filter((r) => !isScr(r)).map((r) => r.horse_key).filter((k) => k && !(d + "|" + k in fastAsked)))];
     if (!keys.length) return Promise.resolve();
@@ -1594,7 +1625,7 @@
       + runs.map((r) => {
       const s = horseStats(history[r.horse_key] || [], r), scr = isScr(r), dual = scr ? [] : dualOthers(r);
       return `<tr class="${dual.length ? "dualrow" : ""}" style="${scr ? "opacity:.45;text-decoration:line-through" : ""}"><td><b>${dash(r.number)}</b>${Number(r.emergency) === 1 ? ' <span class="pill">EM</span>' : ""}</td>
-        <td class="name">${(DROP.set(r.race + "|" + r.horse_key, { r, prior: history[r.horse_key] || [] }), dropCell(r))}${fastIcon(r)}${wasLine(r)}${firstAusNote(firstInAus(r, history[r.horse_key]))}${dual.length ? `<div class="mini dualnote"><b>Dual accepted</b> · also ${dual.map((x) =>
+        <td class="name">${(DROP.set(r.race + "|" + r.horse_key, { r, prior: history[r.horse_key] || [] }), dropCell(r))}${fastIcon(r)}${wasLine(r)}${((c) => c ? `<div class="vetchips">${c}</div>` : "")(vetChips(r))}${firstAusNote(firstInAus(r, history[r.horse_key]))}${dual.length ? `<div class="mini dualnote"><b>Dual accepted</b> · also ${dual.map((x) =>
           `<a href="${raceURL({ track: x.track, date: r.date, race: x.race })}">${esc(track(x.track).name)} R${x.race}</a>${x.start_time ? ` <span>${esc(fmtTime(x.start_time))}</span>` : ""}`).join(", ")}</div>` : ""}${r.gear ? `<div class="mini">Gear: ${esc(r.gear)}</div>` : ""}${stewLine(lastStew(r, history))}</td><td class="l5">${scr ? "" : s.last5 || "—"}</td><td>${barTxt(r)}</td><td>${wt(r)}</td>${rtgFieldCell(r, F, loaded)}
         <td>${personLink("jockey", r.jockey)}</td><td>${personLink("trainer", r.trainer)}${((st) => st && st.n < 3
           ? `<div class="mini newstable" title="Previously trained by ${esc(pname(st.from))}"><b>New stable</b> · ${ordStart(st.n + 1)} start<br>was ${esc(pname(st.from))}</div>` : "")(stableStint(r.trainer, history[r.horse_key]))}</td>${lswCell(history[r.horse_key] || [], r)}<td>${s.career.text}</td><td>${s.dist.text}</td><td title="${esc(classKey(r) ? "Record in " + classKey(r).replace(/^C(\d)$/, "Class $1").replace(/^R/, "Rating ").replace(/^MDN$/, "Maiden").replace(/^RST$/, "Restricted") + " races" : "Today's class isn't a graded level (Open, Handicap...)")}">${s.cls ? s.cls.text : "—"}</td><td class="gocell">${goingAll(history[r.horse_key], r)}</td>
@@ -2627,7 +2658,7 @@
         const draw = () => { if (active !== n) return; $("#runners").innerHTML = fieldRows(runs, card.history); bindStars($("#runners"), draw); };
         draw();
         speedMapEditor($('[data-tabcontent="speed"]'), runs, card.history, true, mapKey(r0));
-        stewardsPanel($('[data-tabcontent="stewards"]'), t, d, n, runs, true, card.history).then(draw); loadDual(d).then(draw); loadFast(d, runs).then(draw); loadRatings(runs.map((r) => r.horse_key)).then(draw);
+        stewardsPanel($('[data-tabcontent="stewards"]'), t, d, n, runs, true, card.history).then(draw); loadDual(d).then(draw); loadFast(d, runs).then(draw); loadVet(d, runs).then(draw); loadRatings(runs.map((r) => r.horse_key)).then(draw);
         return;
       }
       const drawRes = () => { if (active !== n) return; $("#runners").innerHTML = resRows(runs); };
@@ -2723,7 +2754,7 @@
       const draw = () => { $("#field").innerHTML = fieldRows(runs, card.history); bindStars($("#field"), draw); };
       draw();
       speedMapEditor($('[data-tabcontent="speed"]'), runs, card.history, true, mapKey(r0));
-      stewardsPanel($('[data-tabcontent="stewards"]'), t, d, n, runs, true, card.history).then(draw); loadDual(d).then(draw); loadFast(d, runs).then(draw); loadRatings(runs.map((r) => r.horse_key)).then(draw);
+      stewardsPanel($('[data-tabcontent="stewards"]'), t, d, n, runs, true, card.history).then(draw); loadDual(d).then(draw); loadFast(d, runs).then(draw); loadVet(d, runs).then(draw); loadRatings(runs.map((r) => r.horse_key)).then(draw);
       $$('[data-panel="stats"]').forEach((b) => b.textContent = "Field Stats");
       const stats = () => { if ($('[data-tabcontent="stats"]')) $('[data-tabcontent="stats"]').innerHTML = fieldStats(runs, card.history); };
       stats(); loadRatings(runs.map((r) => r.horse_key)).then(stats);
