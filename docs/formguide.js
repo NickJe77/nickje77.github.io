@@ -596,6 +596,20 @@
   // a horse's stats from earlier runs (newest first), relative to a run "at"
   // on a finished race the form and records include that race, so a horse that just ran 2nd doesn't read 1: 1-0-0
   const withThisRun = (r, hist) => (parseInt(r.position, 10) > 0 && !isScr(r) ? [r, ...(hist || []).filter((h) => h !== r)] : (hist || []));
+  // the class a race is run at, for "runs in this class": BM56, Class 3, Rating 0-58, Maiden, Restricted, G1-G3, Listed.
+  // (Open, Handicap, Quality and the like say nothing about the level, so they don't match anything)
+  function classKey(r) {
+    const g = String(r.race_grade || "").toUpperCase(); if (/^(G[123]|LR)$/.test(g)) return g;
+    const t = `${r.class || ""} ${r.race_name || ""}`;
+    let m = t.match(/\b(?:BM|Benchmark)\s*(\d{2,3})\b/i); if (m) return "BM" + m[1];
+    m = t.match(/\bClass\s*(\d)\b|\bCL\s*(\d)\b/i); if (m) return "C" + (m[1] || m[2]);
+    m = t.match(/\b(?:Rating|RTG|Rated)\s*(\d+\s*-\s*\d+)/i); if (m) return "R" + m[1].replace(/\s+/g, "");
+    m = t.match(/\bGroup\s*([123])\b/i); if (m) return "G" + m[1];
+    if (/\blisted\b/i.test(t)) return "LR";
+    if (/\bmaiden\b|\bmdn\b/i.test(t)) return "MDN";
+    if (/\brestricted\b|\brst\b/i.test(t)) return "RST";
+    return "";
+  }
   function horseStats(prior, at) {
     const tags = upTags(prior.concat(at ? [] : []));
     const last = prior[0];
@@ -604,6 +618,7 @@
       career: record(prior),
       last10: figure(prior, 10), last5: figure(prior, 5),
       dist: at ? record(prior.filter((r) => near(dist(r), d))) : null,
+      cls: at && classKey(at) ? record(prior.filter((r) => classKey(r) === classKey(at))) : null,
       going: at ? record(prior.filter((r) => going(r) === going(at))) : null,
       track: at ? record(prior.filter((r) => sameTrack(r.track, at.track))) : null,
       trackDist: at ? record(prior.filter((r) => sameTrack(r.track, at.track) && near(dist(r), d))) : null,
@@ -1223,7 +1238,7 @@
   const mapKey = (r) => `${r.track}|${r.date}|${r.race}`;
 
   // upcoming field table (shared by meeting and race pages)
-  const FIELD_HEAD = `<tr><th>No.</th><th class="name">Horse</th><th title="Last 5 starts, most recent on the right (x = a spell, 0 = 10th or worse)">Last 5</th><th>Barrier</th><th>Weight</th><th title="Sporting Almanac rating: the average of its best two from its last four runs (past 12 months). 1 point = 0.5kg, so it reads like a benchmark: 64 is about a BM64 horse. Top / #2 / #3 rank the field after adjusting for the weight each carries today. Hover for more">Rating</th><th>Jockey</th><th>Trainer</th><th title="Winners out of each runner's last start: how many horses from that race have won since. Click to sort, most first; hover a figure for who won and the times">Winners Out</th><th>Career</th><th>At Dist</th><th title="Record on each track rating it has raced on. Today's rating is first, in bold (F Firm, G Good, S Soft, H Heavy, Syn Synthetic)">Going</th><th>Days</th><th title="Your own rated price for each runner. Saved in this browser. The % under it is the chance that price means (100 ÷ price); the total is at the bottom">My Price</th><th>Blackbook</th></tr>`;
+  const FIELD_HEAD = `<tr><th>No.</th><th class="name">Horse</th><th title="Last 5 starts, most recent on the right (x = a spell, 0 = 10th or worse)">Last 5</th><th>Barrier</th><th>Weight</th><th title="Sporting Almanac rating: the average of its best two from its last four runs (past 12 months). 1 point = 0.5kg, so it reads like a benchmark: 64 is about a BM64 horse. Top / #2 / #3 rank the field after adjusting for the weight each carries today. Hover for more">Rating</th><th>Jockey</th><th>Trainer</th><th title="Winners out of each runner's last start: how many horses from that race have won since. Click to sort, most first; hover a figure for who won and the times">Winners Out</th><th>Career</th><th>At Dist</th><th title="Its record in races of the same class as today's (e.g. BM56 races for a BM56)">This Class</th><th title="Record on each track rating it has raced on. Today's rating is first, in bold (F Firm, G Good, S Soft, H Heavy, Syn Synthetic)">Going</th><th>Days</th><th title="Your own rated price for each runner. Saved in this browser. The % under it is the chance that price means (100 ÷ price); the total is at the bottom">My Price</th><th>Blackbook</th></tr>`;
   // ---- "My Price": your own rated market. 100 ÷ price = the chance it means; all runners added up = your market %
   // (a bookmaker's market adds up to more than 100% - that's their margin; a fair market of your own is 100%)
   const MYP = "tsa-myprices";
@@ -1575,16 +1590,16 @@
   const daysTd = (n) => n === null || n === undefined ? "<td>1st</td>" : n >= 180 ? `<td class="spell" title="Resuming from a long spell: ${n} days since its last run">${n}</td>` : `<td>${n}</td>`;
   function fieldRows(runs, history) {
     const b = book(), F = fieldRatings(runs, history), loaded = runs.every((r) => rateAsked[r.horse_key] === 1);
-    return (runs.length && !runs.some((r) => Number(r.barrier) > 0) ? `<tr class="nomrow"><td colspan="15"><b>Nominations</b> · this isn't the final field: barriers, weights and the final list come with acceptances, usually 2–4 days before the race.</td></tr>` : "")
+    return (runs.length && !runs.some((r) => Number(r.barrier) > 0) ? `<tr class="nomrow"><td colspan="16"><b>Nominations</b> · this isn't the final field: barriers, weights and the final list come with acceptances, usually 2–4 days before the race.</td></tr>` : "")
       + runs.map((r) => {
       const s = horseStats(history[r.horse_key] || [], r), scr = isScr(r), dual = scr ? [] : dualOthers(r);
       return `<tr class="${dual.length ? "dualrow" : ""}" style="${scr ? "opacity:.45;text-decoration:line-through" : ""}"><td><b>${dash(r.number)}</b>${Number(r.emergency) === 1 ? ' <span class="pill">EM</span>' : ""}</td>
         <td class="name">${(DROP.set(r.race + "|" + r.horse_key, { r, prior: history[r.horse_key] || [] }), dropCell(r))}${fastIcon(r)}${wasLine(r)}${firstAusNote(firstInAus(r, history[r.horse_key]))}${dual.length ? `<div class="mini dualnote"><b>Dual accepted</b> · also ${dual.map((x) =>
           `<a href="${raceURL({ track: x.track, date: r.date, race: x.race })}">${esc(track(x.track).name)} R${x.race}</a>${x.start_time ? ` <span>${esc(fmtTime(x.start_time))}</span>` : ""}`).join(", ")}</div>` : ""}${r.gear ? `<div class="mini">Gear: ${esc(r.gear)}</div>` : ""}${stewLine(lastStew(r, history))}</td><td class="l5">${scr ? "" : s.last5 || "—"}</td><td>${barTxt(r)}</td><td>${wt(r)}</td>${rtgFieldCell(r, F, loaded)}
         <td>${personLink("jockey", r.jockey)}</td><td>${personLink("trainer", r.trainer)}${((st) => st && st.n < 3
-          ? `<div class="mini newstable" title="Previously trained by ${esc(pname(st.from))}"><b>New stable</b> · ${ordStart(st.n + 1)} start<br>was ${esc(pname(st.from))}</div>` : "")(stableStint(r.trainer, history[r.horse_key]))}</td>${lswCell(history[r.horse_key] || [], r)}<td>${s.career.text}</td><td>${s.dist.text}</td><td class="gocell">${goingAll(history[r.horse_key], r)}</td>
+          ? `<div class="mini newstable" title="Previously trained by ${esc(pname(st.from))}"><b>New stable</b> · ${ordStart(st.n + 1)} start<br>was ${esc(pname(st.from))}</div>` : "")(stableStint(r.trainer, history[r.horse_key]))}</td>${lswCell(history[r.horse_key] || [], r)}<td>${s.career.text}</td><td>${s.dist.text}</td><td title="${esc(classKey(r) ? "Record in " + classKey(r).replace(/^C(\d)$/, "Class $1").replace(/^R/, "Rating ").replace(/^MDN$/, "Maiden").replace(/^RST$/, "Restricted") + " races" : "Today's class isn't a graded level (Open, Handicap...)")}">${s.cls ? s.cls.text : "—"}</td><td class="gocell">${goingAll(history[r.horse_key], r)}</td>
         ${daysTd(s.daysSince)}${mypCell(r, scr)}<td><button class="star ${b[r.horse] ? "on" : ""}" data-h="${esc(r.horse)}" title="Blackbook">${b[r.horse] ? "★" : "☆"}</button></td></tr>`;
-    }).join("") + `<tr class="myprow"><td colspan="15" class="myptot"></td></tr>`
+    }).join("") + `<tr class="myprow"><td colspan="16" class="myptot"></td></tr>`
 
       + (setTimeout(() => $$("tr.myprow").forEach((x) => mypTotal(x.closest("tbody"))), 0), "");
   }
