@@ -1496,7 +1496,7 @@
   const FAST = {}, fastAsked = {}, FAST_MIN = 3;          // lengths quicker than the average winning time there
   // health flags from the stewards' reports (bled / heart / lame / breathing / must trial / heat stress / lost a plate)
   const VET = {}, vetAsked = {};
-  const VET_KIND = { bled: ["🩸", "Bled"], heart: ["❤️", "Heart"], lame: ["🦵", "Lame"], breathing: ["🫁", "Breathing"], trial: ["📋", "Must trial / vet cert"], heat: ["🌡", "Heat stress"], plate: ["🧲", "Lost a plate"] };
+  const VET_KIND = { bled: ["🩸", "Bled"], eiph: ["🔬", "EIPH"], heart: ["❤️", "Heart"], lame: ["🦵", "Lame"], breathing: ["🫁", "Breathing"], trial: ["📋", "Must trial / vet cert"], heat: ["🌡", "Heat stress"], plate: ["🧲", "Lost a plate"] };
   function loadVet(d, runs) {
     const keys = [...new Set(runs.map((r) => r.horse_key).filter((k) => k && !vetAsked[d + "|" + k]))];
     if (!keys.length) return Promise.resolve();
@@ -1506,14 +1506,17 @@
         keys.slice(i * 100, i * 100 + 100).forEach((k) => VET[d + "|" + k] = (f && f[k]) || []); }).catch(() => {})));
   }
   // what to flag: every bleed (with how many), and anything else from the last 12 months (lost a plate: last start only)
-  function vetFlags(r) {
+  function vetFlags(r, prior) {
     const l = VET[r.date + "|" + r.horse_key] || []; if (!l.length) return [];
+    // only a problem at its last start (the full history is in the dropdown)
+    const ls = (prior || []).find((h) => h.date < r.date && parseInt(h.position, 10) > 0) || (prior || [])[0];
+    if (!ls) return [];
+    const atLast = (x) => x.date === ls.date;
     const yr = new Date(Date.parse(r.date) - 365 * 864e5).toISOString().slice(0, 10), lastDate = l.reduce((a, x) => x.date > a ? x.date : a, "");
     const out = [];
     for (const k of Object.keys(VET_KIND)) {
       const xs = l.filter((x) => x.kind === k); if (!xs.length) continue;
-      if (k !== "bled" && xs[0].date < yr) continue;
-      if (k === "plate" && xs[0].date !== lastDate) continue;
+      if (!atLast(xs[0])) continue;
       out.push({ k, n: xs.length, last: xs[0] });
     }
     return out;
@@ -1524,7 +1527,7 @@
     return by.size ? `<div class="vetnotes"><b>Health notes from the stewards</b>${[...by.values()].map((x) => `<div>${x.kinds.map((k) => `<span class="vetchip v-${k}">${VET_KIND[k][0]} ${VET_KIND[k][1]}</span>`).join(" ")}
       <span class="mini">${fmtDate(x.date)} ${esc(track(x.track).name)} R${x.race}</span> · ${esc(x.text)}</div>`).join("")}</div>` : "";
   };
-  const vetChips = (r) => vetFlags(r).map((f) => `<span class="vetchip v-${f.k}" title="${esc(`${fmtDate(f.last.date)} ${track(f.last.track).name} R${f.last.race}: ${f.last.text}`)}">${VET_KIND[f.k][0]} ${VET_KIND[f.k][1]}${f.k === "bled" && f.n > 1 ? ` ×${f.n}` : ""} <span class="mini">${fmtDate(f.last.date)}</span></span>`).join("");
+  const vetChips = (r, prior) => vetFlags(r, prior).map((f) => `<span class="vetchip v-${f.k}" title="${esc(`Last start, ${fmtDate(f.last.date)} ${track(f.last.track).name} R${f.last.race}: ${f.last.text}`)}">${VET_KIND[f.k][0]} ${VET_KIND[f.k][1]} last start${f.k === "bled" && f.n > 1 ? ` (bled ${f.n} times)` : ""}</span>`).join("");
   function loadFast(d, runs) {
     const keys = [...new Set(runs.filter((r) => !isScr(r)).map((r) => r.horse_key).filter((k) => k && !(d + "|" + k in fastAsked)))];
     if (!keys.length) return Promise.resolve();
@@ -1637,7 +1640,7 @@
       + runs.map((r) => {
       const s = horseStats(history[r.horse_key] || [], r), scr = isScr(r), dual = scr ? [] : dualOthers(r);
       return `<tr class="${dual.length ? "dualrow" : ""}" style="${scr ? "opacity:.45;text-decoration:line-through" : ""}"><td><b>${dash(r.number)}</b>${Number(r.emergency) === 1 ? ' <span class="pill">EM</span>' : ""}</td>
-        <td class="name">${(DROP.set(r.race + "|" + r.horse_key, { r, prior: history[r.horse_key] || [] }), dropCell(r))}${fastIcon(r)}${wasLine(r)}${((c) => c ? `<div class="vetchips">${c}</div>` : "")(vetChips(r))}${firstAusNote(firstInAus(r, history[r.horse_key]))}${dual.length ? `<div class="mini dualnote"><b>Dual accepted</b> · also ${dual.map((x) =>
+        <td class="name">${(DROP.set(r.race + "|" + r.horse_key, { r, prior: history[r.horse_key] || [] }), dropCell(r))}${fastIcon(r)}${wasLine(r)}${((c) => c ? `<div class="vetchips">${c}</div>` : "")(vetChips(r, history[r.horse_key]))}${firstAusNote(firstInAus(r, history[r.horse_key]))}${dual.length ? `<div class="mini dualnote"><b>Dual accepted</b> · also ${dual.map((x) =>
           `<a href="${raceURL({ track: x.track, date: r.date, race: x.race })}">${esc(track(x.track).name)} R${x.race}</a>${x.start_time ? ` <span>${esc(fmtTime(x.start_time))}</span>` : ""}`).join(", ")}</div>` : ""}${r.gear ? `<div class="mini">Gear: ${esc(r.gear)}</div>` : ""}${stewLine(lastStew(r, history))}</td><td class="l5">${scr ? "" : s.last5 || "—"}</td><td>${barTxt(r)}</td><td>${wt(r)}</td>${rtgFieldCell(r, F, loaded)}
         <td>${personLink("jockey", r.jockey)}</td><td>${personLink("trainer", r.trainer)}${((st) => st && st.n < 3
           ? `<div class="mini newstable" title="Previously trained by ${esc(pname(st.from))}"><b>New stable</b> · ${ordStart(st.n + 1)} start<br>was ${esc(pname(st.from))}</div>` : "")(stableStint(r.trainer, history[r.horse_key]))}</td>${lswCell(history[r.horse_key] || [], r)}<td>${s.career.text}</td><td>${s.dist.text}</td><td title="${esc(classKey(r) ? "Record in " + classKey(r).replace(/^C(\d)$/, "Class $1").replace(/^R/, "Rating ").replace(/^MDN$/, "Maiden").replace(/^RST$/, "Restricted") + " races" : "Today's class isn't a graded level (Open, Handicap...)")}">${s.cls ? s.cls.text : "—"}</td><td class="gocell">${goingAll(history[r.horse_key], r)}</td>
@@ -2488,6 +2491,9 @@
         block("Age", [row("2YOs", R.age["2YO"]), row("3YOs", R.age["3YO"]), row("4YO and up", R.age["4YO+"])]),
         block("Stakes races", [row("All stakes", R.stakes.all), row("Group 1", R.stakes.G1), row("Group 2", R.stakes.G2), row("Group 3", R.stakes.G3), row("Listed", R.stakes.LR)]),
         block("Jumpers", [row("Jumps races", R.jumps, "hurdles & steeples"), R.jumps && R.jumps.rides ? row("Flat races", R.flat) : ""]),
+        block("First start after a health problem", R.afterVet ? [row("After bleeding", R.afterVet.bled, "bled from the nostrils at its previous start"), row("After EIPH", R.afterVet.eiph, "blood found in the airways at its previous start"),
+          row("After lameness", R.afterVet.lame),
+          row("After a heart irregularity", R.afterVet.heart), row("After breathing trouble", R.afterVet.breathing)] : []),
         block("Gear changes", (R.gear || []).map((g) => row(`${esc(g.gear)} ${esc(g.change === "first run since" ? "(first run since)" : g.change)}`, g))),
       ] : [
         block("Track conditions", ["Firm", "Good", "Soft", "Heavy"].map((g) => row(g, R.going[g]))),
