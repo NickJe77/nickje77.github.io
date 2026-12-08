@@ -2251,7 +2251,10 @@
       $$("#jtlh th.sortable").forEach((th) => th.onclick = () => { const k = th.dataset.k; lsort = { k, d: lsort && lsort.k === k ? -lsort.d : k === "Name" ? 1 : -1 }; drawL(); });
     };
     const loadL = async () => { $("#jtlb").innerHTML = `<tr><td colspan="12" class="mini">Loading…</td></tr>`;
-      try { L = await get(`/api/jt-leaders?who=${S.who}&state=${S.state}&region=${S.region}`); } catch (e) { $("#jtlb").innerHTML = `<tr><td colspan="12">Couldn't load that just now.</td></tr>`; return; }
+      L = null;
+      for (let i = 1; i <= 3 && !L; i++) { try { L = await get(`/api/jt-leaders?v=3&who=${S.who}&state=${S.state}&region=${S.region}`); }
+        catch (e) { if (i === 3) { $("#jtlb").innerHTML = `<tr><td colspan="12">Couldn't load that just now. Try again in a minute.</td></tr>`; return; }
+          $("#jtlb").innerHTML = `<tr><td colspan="12" class="mini">Adding up the year's results… (${i + 1} of 3)</td></tr>`; await new Promise((ok) => setTimeout(ok, 2000 * i)); } }
       drawL(); };
     // the combinations
     let Cb = null, csort = null;
@@ -2271,7 +2274,10 @@
       $$("#jtch th.sortable").forEach((th) => th.onclick = () => { const k = th.dataset.k; csort = { k, d: csort && csort.k === k ? -csort.d : /Jockey|Trainer|Track/.test(k) ? 1 : -1 }; drawC(); });
     };
     const loadC = async () => { $("#jtcb").innerHTML = `<tr><td colspan="10" class="mini">Loading…</td></tr>`;
-      try { Cb = await get(`/api/jt-combos?state=${S.cstate}${S.cat ? "&at=1" : ""}`); } catch (e) { $("#jtcb").innerHTML = `<tr><td colspan="10">Couldn't load that just now.</td></tr>`; return; }
+      Cb = null;
+      for (let i = 1; i <= 3 && !Cb; i++) { try { Cb = await get(`/api/jt-combos?v=3&state=${S.cstate}${S.cat ? "&at=1" : ""}`); }
+        catch (e) { if (i === 3) { $("#jtcb").innerHTML = `<tr><td colspan="10">Couldn't load that just now. Try again in a minute.</td></tr>`; return; }
+          $("#jtcb").innerHTML = `<tr><td colspan="10" class="mini">Adding up the year's results… (${i + 1} of 3)</td></tr>`; await new Promise((ok) => setTimeout(ok, 2000 * i)); } }
       drawC(); };
     const wire = (id, fn) => $$(`#${id} .filter`).forEach((b) => b.onclick = () => { $$(`#${id} .filter`).forEach((x) => x.classList.toggle("active", x === b)); fn(b.dataset.v); url(); });
     wire("jtwho", (v) => { S.who = v; lsort = null; loadL(); }); wire("jtwin", (v) => { S.win = v; lsort = null; drawL(); });
