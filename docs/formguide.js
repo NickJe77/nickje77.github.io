@@ -2299,9 +2299,9 @@
         .map(([k, l]) => `<button data-b="${k}" class="${k === S.board ? "active" : ""}">${l}</button>`).join("")}</div>
       <section class="panel" data-board="hot"><div class="panelhead rowbetween"><span id="jthead">Who's hot</span><span class="mini" id="jtnote"></span></div>
         <div class="pad jtctl">${tabs("jtwho", [["jockey", "Jockeys"], ["trainer", "Trainers"]], S.who)}${tabs("jtwin", [["l50", "Last 50"], ["l150", "Last 150"], ["y", "12 months"]], S.win)}
-          ${tabs("jtreg", [["all", "All tracks"], ["metro", "Metro"], ["other", "Non-metro"]], S.region)}${tabs("jtst", states.map((x) => [x, x === "ALL" ? "All states" : x]), S.state)}</div>
+          ${tabs("jtreg", [["all", "All tracks"], ["metro", "Metro"], ["other", "Non-metro"], ["picnic", "Picnic"]], S.region)}${tabs("jtst", states.map((x) => [x, x === "ALL" ? "All states" : x]), S.state)}</div>
         <div class="tablewrap"><table class="rtable"><thead id="jtlh"></thead><tbody id="jtlb"></tbody></table></div>
-        <p class="note pad">Last 50 = current form, last 150 = the longer run, 12 months = the benchmark. Sorted by win % over the window you pick (only those with 50+ in the last 12 months<span id="jtmin" hidden></span>). Click any heading to sort. A/E = wins ÷ the wins the market expected (above 1 beats the prices); ROI = profit per $1 on every one at SP.</p></section>
+        <p class="note pad">Last 50 = current form, last 150 = the longer run, 12 months = the benchmark. Sorted by win % over the window you pick (only those with 50+ in the last 12 months, or 10+ at picnic meetings<span id="jtmin" hidden></span>). Picnic meetings are left out of All tracks and Non-metro, and have their own table. Click any heading to sort. A/E = wins ÷ the wins the market expected (above 1 beats the prices); ROI = profit per $1 on every one at SP.</p></section>
       <section class="panel" data-board="combos"><div class="panelhead rowbetween"><span>Best jockey &amp; trainer combinations · last 12 months</span><span class="mini" id="jtcnote"></span></div>
         <div class="pad jtctl">${tabs("jtcat", [["0", "Any track"], ["1", "At each track"]], S.cat ? "1" : "0")}${tabs("jtcst", states.map((x) => [x, x === "ALL" ? "All states" : x]), S.cstate)}
           <label class="mini">at least <select id="jtcmin">${[5, 10, 15, 25, 50].map((n) => `<option${n === S.cmin ? " selected" : ""}>${n}</option>`).join("")}</select> runners together</label></div>
@@ -2325,12 +2325,14 @@
       const C = lcols(), key = S.win === "l50" ? "Last 50" : S.win === "l150" ? "Last 150" : "12m win %";
       const st = lsort || { k: key, d: -1 }, col = C.find((c) => c[0] === st.k) || C[1];
       // only people with 50+ in the last 12 months (no one who's barely ridden or stopped), and a full window
-      const need = minFor[S.win], ok = L.rows.filter((x) => x.y.r >= 50 && (S.win === "y" ? x.y.r : x[S.win].r) >= need);
+      // picnic riders have far fewer rides: 10+ in 12 months, and whatever they have in the window
+      const pic = S.region === "picnic", need = pic ? 10 : minFor[S.win];
+      const ok = L.rows.filter((x) => pic ? x.y.r >= 10 : x.y.r >= 50 && (S.win === "y" ? x.y.r : x[S.win].r) >= need);
       const list = ok.sort((a, b) => { const p = col[1](a), q = col[1](b); return (typeof p === "string" ? String(p).localeCompare(String(q)) : p - q) * st.d || b.y.w - a.y.w; });
       $("#jtlh").innerHTML = `<tr><th>#</th>${C.map((c) => `<th class="${c[3] || ""} sortable" data-k="${esc(c[0])}">${esc(c[0])}${c[0] === col[0] ? (st.d < 0 ? " ▾" : " ▴") : ""}</th>`).join("")}</tr>`;
       $("#jtlb").innerHTML = list.slice(0, 50).map((x, i) => `<tr><td class="mini">${i + 1}</td>${C.map((c) => `<td class="${c[3] || ""}">${c[2](x)}</td>`).join("")}</tr>`).join("")
         || `<tr><td colspan="${C.length + 1}">Nobody with ${need}+ ${S.who === "jockey" ? "rides" : "runners"} here.</td></tr>`;
-      $("#jthead").textContent = `Who's hot · ${S.who === "jockey" ? "jockeys" : "trainers"}${S.state === "ALL" ? "" : " · " + S.state}${S.region === "metro" ? " · metro" : S.region === "other" ? " · non-metro" : ""}`;
+      $("#jthead").textContent = `Who's hot · ${S.who === "jockey" ? "jockeys" : "trainers"}${S.state === "ALL" ? "" : " · " + S.state}${S.region === "metro" ? " · metro" : S.region === "other" ? " · non-metro" : S.region === "picnic" ? " · picnic meetings" : ""}`;
       $("#jtnote").textContent = `Top 50 of ${ok.length}`;
       $("#jtmin").textContent = need;
       $$("#jtlh th.sortable").forEach((th) => th.onclick = () => { const k = th.dataset.k; lsort = { k, d: lsort && lsort.k === k ? -lsort.d : k === "Name" ? 1 : -1 }; drawL(); });
