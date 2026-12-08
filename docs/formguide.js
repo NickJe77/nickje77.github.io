@@ -2445,6 +2445,7 @@
         block("Age", [row("2YOs", R.age["2YO"]), row("3YOs", R.age["3YO"]), row("4YO and up", R.age["4YO+"])]),
         block("Stakes races", [row("All stakes", R.stakes.all), row("Group 1", R.stakes.G1), row("Group 2", R.stakes.G2), row("Group 3", R.stakes.G3), row("Listed", R.stakes.LR)]),
         block("Jumpers", [row("Jumps races", R.jumps, "hurdles & steeples"), R.jumps && R.jumps.rides ? row("Flat races", R.flat) : ""]),
+        block("Gear changes", (R.gear || []).map((g) => row(`${esc(g.gear)} ${esc(g.change === "first run since" ? "(first run since)" : g.change)}`, g))),
       ] : [
         block("Track conditions", ["Firm", "Good", "Soft", "Heavy"].map((g) => row(g, R.going[g]))),
         block("Synthetic tracks", [row("Synthetic", R.going.Synthetic, "Pakenham, Ballarat, Gold & Sunshine Coast Poly, Devonport")]),
