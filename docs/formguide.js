@@ -2269,9 +2269,9 @@
       const ok = Cb.rows.filter((x) => x.r >= S.cmin);
       const list = ok.sort((a, b) => { const p = col[1](a), q = col[1](b); return (typeof p === "string" ? String(p).localeCompare(String(q)) : p - q) * st.d || b.w - a.w; });
       $("#jtch").innerHTML = `<tr><th>#</th>${C.map((c) => `<th class="${c[3] || ""} sortable" data-k="${esc(c[0])}">${esc(c[0])}${c[0] === col[0] ? (st.d < 0 ? " ▾" : " ▴") : ""}</th>`).join("")}</tr>`;
-      $("#jtcb").innerHTML = list.slice(0, 100).map((x, i) => `<tr><td class="mini">${i + 1}</td>${C.map((c) => `<td class="${c[3] || ""}">${c[2](x)}</td>`).join("")}</tr>`).join("")
+      $("#jtcb").innerHTML = list.slice(0, 50).map((x, i) => `<tr><td class="mini">${i + 1}</td>${C.map((c) => `<td class="${c[3] || ""}">${c[2](x)}</td>`).join("")}</tr>`).join("")
         || `<tr><td colspan="${C.length + 1}">No combinations with ${S.cmin}+ runners together${S.cstate === "ALL" ? "" : " in " + S.cstate}.</td></tr>`;
-      $("#jtcnote").textContent = `${ok.length} combination${ok.length === 1 ? "" : "s"}${S.cat ? " (each at one track)" : ""}${S.cstate === "ALL" ? "" : " · " + S.cstate}`;
+      $("#jtcnote").textContent = `Top 50 of ${ok.length}${S.cat ? " (each at one track)" : ""}${S.cstate === "ALL" ? "" : " · " + S.cstate}`;
       $$("#jtch th.sortable").forEach((th) => th.onclick = () => { const k = th.dataset.k; csort = { k, d: csort && csort.k === k ? -csort.d : /Jockey|Trainer|Track/.test(k) ? 1 : -1 }; drawC(); });
     };
     const loadC = async () => { $("#jtcb").innerHTML = `<tr><td colspan="10" class="mini">Loading…</td></tr>`;
