@@ -1430,23 +1430,38 @@
   });
 
   // ⏱ ran the fastest time of the day over its trip last start (or, for a first starter, in its last trial / jump-out)
-  const FAST = {}, fastAsked = {};
+  const FAST = {}, fastAsked = {}, FAST_MIN = 3;          // lengths quicker than the average winning time there
   function loadFast(d, runs) {
     const keys = [...new Set(runs.filter((r) => !isScr(r)).map((r) => r.horse_key).filter((k) => k && !(d + "|" + k in fastAsked)))];
     if (!keys.length) return Promise.resolve();
     keys.forEach((k) => fastAsked[d + "|" + k] = 1);
-    return get(`/api/fast-flags?date=${d}&keys=${encodeURIComponent(JSON.stringify(keys))}`).then((f) => { Object.entries(f || {}).forEach(([k, v]) => FAST[d + "|" + k] = v); }).catch(() => {});
+    // every runner's last start (or trial), win or lose, rated against the average winning time there: the same
+    // "vs average" figure as the form tables. +3 lengths or better is a fast run, whatever its finishing position.
+    return get(`/api/fast-flags?date=${d}&keys=${encodeURIComponent(JSON.stringify(keys))}`).then(async (f) => {
+      const L = Object.entries(f || {});
+      const avgFor = async (table, recs) => { const trs = [...new Set(recs.map((x) => String(x.track).toUpperCase()))]; if (!trs.length) return {};
+        return Object.assign({}, ...(await Promise.all(Array.from({ length: Math.ceil(trs.length / 60) }, (_, i) =>
+          get(`/api/avgtimes?${table === "trials" ? "table=trials&" : ""}tracks=${encodeURIComponent(trs.slice(i * 60, i * 60 + 60).join(","))}`).catch(() => ({})))))); };
+      const [AR, AT] = await Promise.all([avgFor("runs", L.filter(([, v]) => v.kind === "run").map(([, v]) => v)), avgFor("trials", L.filter(([, v]) => v.kind === "trial").map(([, v]) => v))]);
+      L.forEach(([k, v]) => {
+        const B = bestAvg(v, v.kind === "trial" ? AT : AR, v.kind === "run"), t = timeSecs(v.time);
+        v.L = B.a && B.a.n >= 3 && t !== null ? Math.round((B.a.avg - t) / SECS_PER_LENGTH * 10) / 10 : null;
+        v.avg = B.a ? B.a.avg : null; v.avgN = B.a ? B.a.n : 0;
+        v.flagged = v.L !== null && v.L >= FAST_MIN;
+        FAST[d + "|" + k] = v;
+      });
+    }).catch(() => {});
   }
   // the meeting's fast-time runners, by the Racebook / Silks buttons: horses whose last start was a win in the fastest time
   // of the day over its distance, or whose last trial / jump-out was the fastest heat of the morning over the trip
   async function fastTimesButton(card, t, d, goRace) {
     const runs = card.runs.filter((r) => !isScr(r));
     await loadFast(d, runs);
-    const hits = runs.map((r) => ({ r, f: FAST[d + "|" + r.horse_key] })).filter((x) => x.f)
+    const hits = runs.map((r) => ({ r, f: FAST[d + "|" + r.horse_key] })).filter((x) => x.f && x.f.flagged)
       .sort((a, b) => a.r.race - b.r.race || (parseInt(a.r.number || a.r.horse_number) || 99) - (parseInt(b.r.number || b.r.horse_number) || 99));
     $("#fastbtn")?.remove(); $("#fastpanel")?.remove();
     const anchor = $("#skbtn"); if (!anchor) return;
-    anchor.insertAdjacentHTML("afterend", ` <button id="fastbtn" class="btn fastbtn${hits.length ? "" : " none"}" type="button" title="Runners here whose last start or last trial was the fastest time over the trip">⏱ Fast Times (${hits.length})</button>`);
+    anchor.insertAdjacentHTML("afterend", ` <button id="fastbtn" class="btn fastbtn${hits.length ? "" : " none"}" type="button" title="Runners here whose last start (or trial) was run 3+ lengths quicker than the average, win or lose">⏱ Fast Times (${hits.length})</button>`);
     const fin = (r) => { const p = parseInt(r.position, 10); return p > 0 ? `<b class="${p === 1 ? "pos" : ""}">${p === 1 ? "Won" : p + ["th", "st", "nd", "rd"][(p % 100 > 10 && p % 100 < 14) || p % 10 > 3 ? 0 : p % 10]}</b>${r.starting_odds ? ` <span class="mini">${esc(String(r.starting_odds).startsWith("$") ? r.starting_odds : "$" + r.starting_odds)}</span>` : ""}` : ""; };
     $("#fastbtn").onclick = () => {
       const open = $("#fastpanel"); if (open) { open.remove(); return; }
@@ -1455,11 +1470,12 @@
         ${hits.length ? `<div class="tablewrap"><table class="rtable"><thead><tr><th>Race</th><th>No.</th><th class="name">Horse</th><th class="name">Fast time</th><th class="name">Where</th>${ran ? "<th>Today</th>" : ""}</tr></thead><tbody>
         ${hits.map(({ r, f }) => `<tr><td><a href="javascript:void 0" data-race="${r.race}">R${r.race}</a></td><td>${esc(r.number || r.horse_number || "")}</td>
           <td class="name"><a href="${horseURL(r.horse, r)}"><b>${esc(r.horse)}</b></a></td>
-          <td class="name">${f.kind === "trial" ? `<span class="fasttag t">Trial</span>` : `<span class="fasttag">Race</span>`} <b>Fastest @ ${parseInt(f.distance, 10)}m</b> · ${esc(f.time)}${f.cls || f.going ? ` <span class="mini">(${esc([f.cls, f.going].filter(Boolean).join(", "))})</span>` : ""}
-            ${(f.others || []).length ? `<div class="mini fastothers">${f.others.map((o) => `${f.kind === "trial" ? "Heat " + o.race : "R" + o.race}${o.cls ? " " + esc(o.cls) : ""}${o.going ? ` <span class="fastgo">${esc(o.going)}</span>` : ""} ${esc(o.time)} <span class="neg">+${Number(o.behind).toFixed(2)}</span>`).join(" · ")}</div>` : ""}</td>
+          <td class="name">${f.kind === "trial" ? `<span class="fasttag t">${/jump/i.test(f.race_name || "") ? "Jump-out" : "Trial"}</span>` : `<span class="fasttag">Race</span>`} <b class="pos">+${f.L.toFixed(1)}L</b> <span class="mini">vs average</span>
+            · <b>${fastFin(f)}</b> @ ${parseInt(f.distance, 10)}m · ${esc(f.time)}${f.cls || f.going ? ` <span class="mini">(${esc([f.cls, f.going].filter(Boolean).join(", "))})</span>` : ""}${f.fastest ? ` <span class="fasttag best">fastest race of the day</span>` : ""}
+            ${(f.others || []).length ? `<div class="mini fastothers">${f.others.map((o) => `${f.kind === "trial" ? "Heat " + o.race : "R" + o.race}${o.cls ? " " + esc(o.cls) : ""}${o.going ? ` <span class="fastgo">${esc(o.going)}</span>` : ""} ${esc(o.time)}${o.vs !== null ? ` <span class="${o.vs > 0 ? "neg" : "pos"}">${o.vs > 0 ? "+" : "−"}${Math.abs(o.vs).toFixed(2)}</span>` : ""}`).join(" · ")}</div>` : ""}</td>
           <td class="name">${esc(track(f.track, f).name)} <span class="mini">${fmtDate(f.date)}</span></td>${ran ? `<td>${fin(r)}</td>` : ""}</tr>`).join("")}</tbody></table></div>`
         : `<p class="pad">No runners here had their last start or trial in the fastest time over the trip.</p>`}
-        <p class="note pad">Under each: the other races (or heats) over the same trip that day, their class, track rating, winning time and how much slower. The track can change through the day, so check the ratings match before comparing times. Race: last start was a win in the fastest time of the day over that distance. Trial (horses without a race in the last 2 years): last trial or jump-out was the fastest heat of the morning over the trip. Only meetings with 2 or more over the trip count.</p></section>`;
+        <p class="note pad">Each runner's last start (or, for a horse without a race in 2 years, its last trial or jump-out) where its own time was ${FAST_MIN}+ lengths quicker than the average winning time for that track, distance, going and class, whether it won or not. Under each: the other winners over the trip that day, with class, track rating, time and the gap to its race. The track can change through the day, so check the ratings match before comparing times.</p></section>`;
       const host = $("#meta"); host.insertAdjacentHTML("afterend", html);
       $(".fastx").onclick = () => $("#fastpanel")?.remove();
       $$("#fastpanel [data-race]").forEach((a) => a.onclick = () => goRace(+a.dataset.race));
@@ -1467,9 +1483,12 @@
   }
   // positions in running: where it was at the 800m and the 400m ("12-12" got back and stayed there, "1-1" led all the way)
   const pirTxt = (h) => { const a = parseInt(h.pos_800, 10), b = parseInt(h.pos_400, 10); return a > 0 || b > 0 ? `${a > 0 ? a : "–"}-${b > 0 ? b : "–"}` : ""; };
-  const fastIcon = (r) => { const f = FAST[r.date + "|" + r.horse_key]; if (!f) return "";
-    const where = `${track(f.track, f).name} ${fmtDate(f.date)}`;
-    return ` <span class="fastic" title="${esc(f.kind === "trial" ? `Fastest ${f.distance}m trial/jump-out time of the morning (${f.time}) – ${where}, ${f.of} heats over the trip` : `Fastest ${f.distance}m time of the day last start (${f.time}) – ${where}, ${f.of} races over the trip`)}">⏱️${f.kind === "trial" ? "<small>T</small>" : ""}</span>`; };
+  // "Won", or "2nd to Power Of Time 0.3L"
+  const fastFin = (f) => { const p = parseInt(f.position, 10); if (p === 1) return "Won";
+    return `${p}${["th", "st", "nd", "rd"][(p % 100 > 10 && p % 100 < 14) || p % 10 > 3 ? 0 : p % 10]}${f.winner ? " to " + esc(f.winner) : ""}${f.margin ? " " + esc(f.margin) + "L" : ""}`; };
+  const fastIcon = (r) => { const f = FAST[r.date + "|" + r.horse_key]; if (!f || !f.flagged) return "";
+    const where = `${track(f.track, f).name} ${fmtDate(f.date)}`, what = f.kind === "trial" ? (/jump/i.test(f.race_name || "") ? "jump-out" : "trial") : "start";
+    return ` <span class="fastic" title="${esc(`Fast last ${what}: +${f.L.toFixed(1)}L quicker than the average winning time there – ${fastFin(f).replace(/<[^>]+>/g, "")} at ${where}, ${parseInt(f.distance, 10)}m in ${f.time}${f.going ? " (" + f.going + ")" : ""}`)}">⏱️${f.kind === "trial" ? "<small>T</small>" : ""}</span>`; };
 
   // Sporting Almanac ratings: a number for every Australian flat run (1 point = 0.5kg, about the benchmark scale)
   const RATE = {}, rateAsked = {};
