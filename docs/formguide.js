@@ -2330,11 +2330,11 @@
     };
     const loadF = async () => { $("#jtfb").innerHTML = `<tr><td colspan="10" class="mini">Loading…</td></tr>`;
       F = null; let fails = 0;
-      for (let k = 0; k < 30 && !F; k++) {
-        let r; try { r = await get(`/api/jt-firstup?v=1&state=${S.fstate}`); }
+      for (let k = 0; k < 60 && !F; k++) {
+        let r; try { r = await get(`/api/jt-firstup?v=2&state=${S.fstate}`); }
         catch (e) { if (++fails >= 3) { $("#jtfb").innerHTML = `<tr><td colspan="10">Couldn't load that just now. Try again in a minute.<div class="mini">Server said: ${esc(e.message || String(e))}</div></td></tr>`; return; }
           await new Promise((ok) => setTimeout(ok, 5000 * fails)); continue; }
-        if (r && r.building) { $("#jtfb").innerHTML = `<tr><td colspan="10" class="mini">Adding up the year's first-up runners, month by month… ${r.done} of ${r.of} months done.</td></tr>`;
+        if (r && r.building) { $("#jtfb").innerHTML = `<tr><td colspan="10" class="mini">Adding up the year's first-up runners, a fortnight at a time… ${r.done} of ${r.of} done.</td></tr>`;
           await new Promise((ok) => setTimeout(ok, 1500)); continue; }
         F = r;
       }
