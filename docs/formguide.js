@@ -1278,7 +1278,7 @@
   const mapKey = (r) => `${r.track}|${r.date}|${r.race}`;
 
   // upcoming field table (shared by meeting and race pages)
-  const FIELD_HEAD = `<tr class="fieldhead"><th>No.</th><th class="name">Horse</th><th title="Last 5 starts, most recent on the right (x = a spell, 0 = 10th or worse)">Last 5</th><th>Barrier</th><th>Weight</th><th title="Sporting Almanac rating: the average of its best two from its last four runs (past 12 months). 1 point = 0.5kg, so it reads like a benchmark: 64 is about a BM64 horse. Top / #2 / #3 rank the field after adjusting for the weight each carries today. Hover for more">Rating</th><th>Jockey</th><th>Trainer</th><th title="Winners out of each runner's last start: how many horses from that race have won since. Click to sort, most first; hover a figure for who won and the times">Winners Out</th><th>Career</th><th>At Dist</th><th title="Its record in races of the same class as today's (e.g. BM56 races for a BM56)">This Class</th><th title="Record on each track rating it has raced on. Today's rating is first, in bold (F Firm, G Good, S Soft, H Heavy, Syn Synthetic)">Going</th><th>Days</th><th title="Your own rated price for each runner. Saved in this browser. The % under it is the chance that price means (100 ÷ price); the total is at the bottom">My Price</th><th>Blackbook</th></tr>`;
+  const FIELD_HEAD = `<tr class="fieldhead"><th>No.</th><th class="name">Horse</th><th title="Last 5 starts, most recent on the right (x = a spell, 0 = 10th or worse)">Last 5</th><th>Barrier</th><th>Weight</th><th title="Sporting Almanac rating: the average of its best two from its last four runs (past 12 months). 1 point = 0.5kg, so it reads like a benchmark: 64 is about a BM64 horse. Top / #2 / #3 rank the field after adjusting for the weight each carries today. Hover for more">Rating</th><th>Jockey</th><th>Trainer</th><th title="Form out of each runner's last start: how that race's field has gone since. The figure is how many have won. Click to sort, most first; hover it for every runner's next run, winners first">Form Out</th><th>Career</th><th>At Dist</th><th title="Its record in races of the same class as today's (e.g. BM56 races for a BM56)">This Class</th><th title="Record on each track rating it has raced on. Today's rating is first, in bold (F Firm, G Good, S Soft, H Heavy, Syn Synthetic)">Going</th><th>Days</th><th title="Your own rated price for each runner. Saved in this browser. The % under it is the chance that price means (100 ÷ price); the total is at the bottom">My Price</th><th>Blackbook</th></tr>`;
   // ---- "My Price": your own rated market. 100 ÷ price = the chance it means; all runners added up = your market %
   // (a bookmaker's market adds up to more than 100% - that's their margin; a fair market of your own is 100%)
   const MYP = "tsa-myprices";
@@ -1338,7 +1338,7 @@
   function raceWOCell(r) {
     setTimeout(fillLSW, 0);
     return `<td class="lsw" data-k="${esc(String(r.track).toUpperCase() + "|" + r.date + "|" + r.race)}" data-before="9999-12-31" data-self="${esc(nameKey(r.horse || ""))}"
-      data-label="Winners out of this race" data-pos="${esc(posLabel(r) || r.position || "")}" data-where="${esc(fmtDate(r.date) + " " + track(r.track, r).name)}" data-trk="${esc(track(r.track, r).name)}"><span class="mini">…</span></td>`;
+      data-label="Form out of this race" data-pos="${esc(posLabel(r) || r.position || "")}" data-where="${esc(fmtDate(r.date) + " " + track(r.track, r).name)}" data-trk="${esc(track(r.track, r).name)}"><span class="mini">…</span></td>`;
   }
   let lswBusy = false;
   const LSW_CACHE = {};
@@ -2188,7 +2188,7 @@
           <div class="mini">${[m.races[0].going, dir && dir[0].toUpperCase() + dir.slice(1), `${m.races.length} races`, m.races[0].start && "first " + fmtTime(m.races[0].start)].filter(Boolean).map(esc).join(" · ")}</div>
           <table class="eurtab"><tbody>${m.races.map((r) => `<tr><td><a href="${raceURL({ track: m.track, date: m.date, race: r.race })}"><b>R${r.race}</b></a></td><td>${esc(fmtTime(r.start) || "—")}</td>
             <td class="name">${esc(raceName(r.name) || "")}<div class="mini">${[r.distance && parseInt(r.distance, 10) + "m", r.class, r.runners && r.runners + " runners"].filter(Boolean).map(esc).join(" · ")}</div></td></tr>`).join("")}</tbody></table></div>`; }).join("")}</div></section>`).join("")
-      + `<p class="note pad">Times are Melbourne time. Every race opens in the full form guide: ratings, speed maps (the right way round for each track), J &amp; T stats, Winners Out and form from Sporting Life for horses that raced elsewhere in Europe.</p>`;
+      + `<p class="note pad">Times are Melbourne time. Every race opens in the full form guide: ratings, speed maps (the right way round for each track), J &amp; T stats, Form Out and form from Sporting Life for horses that raced elsewhere in Europe.</p>`;
   }
   async function euPeople(box) {
     const [J, T] = await Promise.all(["jockey", "trainer"].map((w) => get(`/api/jt-leaders?v=4&who=${w}&state=EUR&region=all`)));
@@ -3426,7 +3426,7 @@
       <table class="rbkeyt rbkeycols"><thead><tr><th>Column</th><th>Example</th><th>What it means</th></tr></thead><tbody>
         ${[["Finish", "3/12", "Finishing position / number of starters"], ["Track", "Flemington", "Where it ran"], ["Date", "14 Nov", "Date of the race"],
            ["Distance", "1200m", "Race distance"], ["Going", "Good 4", "Track rating"], ["Class", "BM70", "Class or grade of the race"],
-           ["Winners out", "2wo", "How many other horses from that race have won since (before this meeting)"],
+           ["Form out", "2wo", "How many other horses from that race have won since (before this meeting)"],
            ["Barrier", "b5", "Barrier it jumped from"], ["Weight", "58kg", "Weight it carried"], ["Jockey", "J Kah", "Jockey that day (first initial)"],
            ["Settled", "Midfield", "Where it settled in the running: Leader, On Pace (front quarter), Midfield, Off Pace or Backmarker (last fifth). Taken at the 1200m in races of 1400m or more, otherwise at the 800m. Blank = not recorded"], ["SP", "$4.60", "Starting price"],
            ["1st / 2nd", "1st Fast Lad 57", "The winner and its weight, or if this horse won, the runner-up"],
