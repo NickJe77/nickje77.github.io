@@ -1380,7 +1380,11 @@
           const x = LSW_CACHE[before + "|" + c.dataset.k];
           if (!x) { c.innerHTML = "—"; return; }
           const w = (x.winners || []).filter((h) => !c.dataset.self || nameKey(h.horse || "") !== c.dataset.self);
-          c.innerHTML = `<b class="${w.length ? "lswyes" : ""}">${w.length}</b><span class="mini"> from ${x.starters}</span>`;
+          // the figure: how many of the rest of that field have run since; winners among them alongside
+          const others = (x.field || []).filter((h) => !c.dataset.self || nameKey(h.horse || "") !== c.dataset.self);
+          const ran = others.filter((h) => h.next).length, of = others.length || Math.max(0, (x.starters || 1) - 1);
+          c.innerHTML = `<b>${ran}</b><span class="mini"> of ${of} ran</span>${w.length ? ` <span class="lswyes lswn">${w.length}W</span>` : ""}`;
+          c.dataset.ran = String(ran); c.dataset.won = String(w.length);
           c.classList.add("lswhover"); c.removeAttribute("title");
 
         });
@@ -1890,7 +1894,10 @@
         .then((x) => Object.assign(CR, x || {})).catch(() => {})));
       const careerTxt = (r) => { const c = CR[r.horse_key]; return c && c[0] ? `${c[0]}: ${c[1]}-${c[2]}-${c[3]}` : "unraced"; };
       const seasonOf = (iso) => +iso.slice(5, 7) >= 8 ? +iso.slice(0, 4) : +iso.slice(0, 4) - 1;
-      const ageSex = (r) => { const i = HI[r.horse_key] || {}, a = parseInt(r.horse_age, 10) || (i.foaled ? seasonOf(r.date) - seasonOf(i.foaled) : 0), sx = SEX_NAME[String(i.sex || "").toUpperCase()];
+      // age at the trial: its own, else from the foaling date, else from its age at another run (a year added each 1 August)
+      const ageAt = (r) => { const i = HI[r.horse_key] || {}, c = CR[r.horse_key];
+        return parseInt(r.horse_age, 10) || (i.foaled ? seasonOf(r.date) - seasonOf(i.foaled) : 0) || (c && c[4] > 0 && c[5] ? c[4] + seasonOf(r.date) - seasonOf(c[5]) : 0); };
+      const ageSex = (r) => { const i = HI[r.horse_key] || {}, a = ageAt(r), sx = SEX_NAME[String(i.sex || "").toUpperCase()];
         const t = [a > 0 && a < 30 ? a + "yo" : "", sx ? sx.toLowerCase() : ""].filter(Boolean).join(" ");
         const all = [t, careerTxt(r)].filter(Boolean).join(" · ");
         return all ? ` <span class="agesx" title="Age and sex at the trial · race record going into it (starts: wins-seconds-thirds)">${esc(all)}</span>` : ""; };
@@ -3605,7 +3612,7 @@
   const RSORT = new WeakMap();
   // (Winners Out sorts the same way: most winners out of the last start first)
   const thKey = (th) => (th.firstChild && th.firstChild.nodeType === 3 ? th.firstChild.textContent : th.textContent).replace(/[▾▴\s]/g, "").toLowerCase();
-  const isRtgTh = (th) => th && th.tagName === "TH" && /^(rating|rtg|winnersout)$/.test(thKey(th)) && !th.closest(".apptable");
+  const isRtgTh = (th) => th && th.tagName === "TH" && /^(rating|rtg|winnersout|formout)$/.test(thKey(th)) && !th.closest(".apptable");
   let rsBusy = false;
   function rtgSort(table) {
     const st = RSORT.get(table), tb = table && table.tBodies[0]; if (!st || !tb) return;
@@ -3621,7 +3628,8 @@
       else groups.push([r]);
     });
     const val = (g) => { const c = g[0].cells[st.col]; if (!c) return null;
-      if (st.key === "winnersout") { const b = c.querySelector("b"); return b && /^\d+$/.test(b.textContent.trim()) ? Number(b.textContent) : null; }   // "1st start", "—", still loading: last
+      if (st.key === "winnersout" || st.key === "formout") { if (c.dataset.ran === undefined) return null;   // "1st start", "—", still loading: last
+        return Number(c.dataset.ran) + Number(c.dataset.won || 0) / 100; }                                      // most run since first, then most winners
       const m = c.textContent.match(/-?\d+(\.\d+)?/); return m ? Number(m[0]) : null; };
     groups.sort((a, b) => {
       if (!st.dir) return Number(a[0].dataset.ord) - Number(b[0].dataset.ord);
@@ -3649,7 +3657,7 @@
     const main = (r) => !/\b(hdroprow|stewrow|nomrow|myprow)\b/.test(r.className);
     tables.forEach((t) => { const tb = t.tBodies[0]; if (tb && [...tb.rows].some((r) => main(r) && r.dataset.ord === undefined)) { [...tb.rows].forEach((r) => delete r.dataset.ord); rtgSort(t); } });
     // Winners Out figures arrive a moment after the table: sort again as they fill in
-    const filled = new Set(ms.map((m) => m.target.closest && m.target.closest("td.lsw") && m.target.closest("table")).filter((t) => t && RSORT.has(t) && RSORT.get(t).key === "winnersout"));
+    const filled = new Set(ms.map((m) => m.target.closest && m.target.closest("td.lsw") && m.target.closest("table")).filter((t) => t && RSORT.has(t) && ["winnersout", "formout"].includes(RSORT.get(t).key)));
     filled.forEach((t) => rtgSort(t));
   }).observe(document.documentElement, { childList: true, subtree: true });
 
