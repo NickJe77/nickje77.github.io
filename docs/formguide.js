@@ -2457,7 +2457,7 @@
   async function jtBoards(box) {
     const S = { who: qs("who") === "trainer" ? "trainer" : "jockey", state: qs("state") || "ALL", region: qs("region") || "all", win: qs("win") || "l50",
       cstate: qs("cstate") || "ALL", cat: qs("cat") === "1", cmin: 15, fstate: qs("fstate") || "ALL", fmin: 10,
-      board: ["hot", "combos", "firstup"].includes(qs("board")) ? qs("board") : "hot" };
+      board: ["hot", "combos", "firstup", "suspended"].includes(qs("board")) ? qs("board") : "hot", sstate: qs("sstate") || "ALL" };
     const states = ["ALL", "VIC", "NSW", "QLD", "SA", "WA", "TAS", "NT", "ACT", "EUR", "GBR", "IRL", "FRA"];
     const EUS = ["EUR", "GBR", "IRL", "FRA"], isEU = (v) => EUS.includes(v);
     const stName = (x) => ({ ALL: "All states", EUR: "🇪🇺 All Europe", GBR: "GB", IRL: "IRE", FRA: "FR" })[x] || x;
@@ -2467,7 +2467,7 @@
     const aeTxt = (v) => v === null || v === undefined ? "—" : `<span class="${v >= 1.05 ? "pos" : v <= 0.9 ? "neg" : ""}">${v.toFixed(2)}</span>`;
     const wr = (o, full) => o && o.r ? `<b>${o.w}/${o.r}</b> <span class="mini">${pct(o.w, o.r)}%</span>` : "—";
     const tabs = (id, list, cur) => `<div class="filters" id="${id}">${list.map(([k, l]) => `<button class="filter${k === cur ? " active" : ""}" data-v="${esc(k)}">${l}</button>`).join("")}</div>`;
-    box.innerHTML = `<div class="tabs jtboards" id="jtboards">${[["hot", "🔥 Who's hot"], ["combos", "🤝 Best combinations"], ["firstup", "🌱 First-up trainers"]]
+    box.innerHTML = `<div class="tabs jtboards" id="jtboards">${[["hot", "🔥 Who's hot"], ["combos", "🤝 Best combinations"], ["firstup", "🌱 First-up trainers"], ["suspended", "⛔ Suspended jockeys"]]
         .map(([k, l]) => `<button data-b="${k}" class="${k === S.board ? "active" : ""}">${l}</button>`).join("")}</div>
       <section class="panel" data-board="hot"><div class="panelhead rowbetween"><span id="jthead">Who's hot</span><span class="mini" id="jtnote"></span></div>
         <div class="pad jtctl">${tabs("jtwho", [["jockey", "Jockeys"], ["trainer", "Trainers"]], S.who)}${tabs("jtwin", [["l50", "Last 50"], ["l150", "Last 150"], ["y", "12 months"]], S.win)}
@@ -2482,8 +2482,29 @@
         <div class="pad jtctl">${stTabs("jtfst", S.fstate)}
           <label class="mini">at least <select id="jtfmin">${[5, 10, 20, 30].map((n) => `<option${n === S.fmin ? " selected" : ""}>${n}</option>`).join("")}</select> first-up runners</label></div>
         <div class="tablewrap"><table class="rtable"><thead id="jtfh"></thead><tbody id="jtfb"></tbody></table></div>
-        <p class="note pad">First up = the horse's first run back after 12 weeks or more off (debuts aren't counted). "Overall" is the trainer's record with all runners, so you can see who does better off a spell.</p></section>`;
-    const url = () => { try { history.replaceState(null, "", `person.html?who=${S.who}&win=${S.win}&region=${S.region}&state=${S.state}&cstate=${S.cstate}&cat=${S.cat ? 1 : 0}&fstate=${S.fstate}&board=${S.board}`); } catch (e) {} };
+        <p class="note pad">First up = the horse's first run back after 12 weeks or more off (debuts aren't counted). "Overall" is the trainer's record with all runners, so you can see who does better off a spell.</p></section>
+      <section class="panel" data-board="suspended"><div class="panelhead rowbetween"><span>Suspended jockeys · Australia</span><span class="mini" id="jtsnote"></span></div>
+        <div class="pad jtctl"><div class="filters" id="jtsst">${["ALL", "VIC", "NSW", "QLD", "SA", "WA", "TAS", "NT", "ACT"].map((k) => `<button class="filter${k === S.sstate ? " active" : ""}" data-v="${k}">${k === "ALL" ? "All states" : k}</button>`).join("")}</div></div>
+        <div class="tablewrap"><table class="rtable"><thead><tr><th class="name">Jockey</th><th>State</th><th>Status</th><th>Out from</th><th>Rides again</th><th>Penalty</th><th>Offence</th><th class="name">When / where</th></tr></thead><tbody id="jtsb"></tbody></table></div>
+        <p class="note pad">Read from the stewards' reports of the last 60 days. "Rides again" is the first day the rider can ride, where the report says (or the day after the suspension ends). Suspensions counted in meetings end once the rider's state has held that many meetings, so their end date is the stewards' own when they give one. Check the report itself before relying on a date.</p></section>`;
+    const url = () => { try { history.replaceState(null, "", `person.html?who=${S.who}&win=${S.win}&region=${S.region}&state=${S.state}&cstate=${S.cstate}&cat=${S.cat ? 1 : 0}&fstate=${S.fstate}&sstate=${S.sstate}&board=${S.board}`); } catch (e) {} };
+    // suspended jockeys
+    let SU = null;
+    const drawS = () => {
+      const rows = (SU.rows || []).filter((x) => S.sstate === "ALL" || x.state === S.sstate);
+      const chip = (x) => x.status === "out" ? `<span class="suschip out">Out now</span>` : x.status === "upcoming" ? `<span class="suschip up">Starts ${esc(fmtDate(x.from))}</span>`
+        : x.status === "done" ? `<span class="suschip done">Served</span>` : `<span class="suschip">Check report</span>`;
+      const pen = (x) => [x.meetings ? `${x.meetings} meetings` : "", x.days ? `${x.days} days` : ""].filter(Boolean).join(" · ") || "—";
+      $("#jtsb").innerHTML = rows.map((x) => `<tr class="${x.status === "done" ? "susdone" : ""}"><td class="name"><a href="${personURL("jockey", x.rider)}"><b>${esc(pname(x.rider))}</b></a></td><td>${esc(x.state || "—")}</td><td>${chip(x)}</td>
+        <td>${x.from ? fmtDate(x.from) : "—"}</td><td>${x.back ? `<b>${fmtDate(x.back)}</b>` : x.until ? `after ${fmtDate(x.until)}` : "—"}</td><td>${pen(x)}</td>
+        <td>${esc(x.offence || "")}${x.rule ? ` <span class="mini">${esc(x.rule)}</span>` : ""}</td>
+        <td class="name"><a href="${raceURL({ track: x.track, date: x.date, race: x.race || 1 })}">${esc(track(x.track).name)}${x.race ? " R" + x.race : ""}</a> <span class="mini">${fmtDate(x.date)}${x.horse ? " · " + esc(x.horse) : ""}</span></td></tr>`).join("")
+        || `<tr><td colspan="8">No suspensions in the stewards' reports${S.sstate === "ALL" ? "" : " for " + S.sstate} in the last 60 days.</td></tr>`;
+      const n = rows.filter((x) => x.status === "out").length, u = rows.filter((x) => x.status === "upcoming").length;
+      $("#jtsnote").textContent = `${n} out now · ${u} starting soon`;
+    };
+    const loadS = async () => { $("#jtsb").innerHTML = `<tr><td colspan="8" class="mini">Loading…</td></tr>`;
+      try { SU = await get("/api/suspensions"); drawS(); } catch (e) { $("#jtsb").innerHTML = `<tr><td colspan="8">Couldn't load that just now.<div class="mini">${esc(e.message || String(e))}</div></td></tr>`; } };
     // the leaderboard
     let L = null, lsort = null;
     const lcols = () => [["Name", (x) => x.name, (x) => `<a href="${personURL(S.who, x.name)}"><b>${esc(pname(x.name))}</b></a>`, "name"],
@@ -2582,6 +2603,7 @@
     wire("jtcat", (v) => { S.cat = v === "1"; S.cmin = S.cat ? 5 : 15; $("#jtcmin").value = String(S.cmin); csort = null; loadC(); }); wire("jtcst", (v) => { S.cstate = v; loadC(); });
     $("#jtcmin").onchange = () => { S.cmin = Number($("#jtcmin").value); drawC(); };
     wire("jtfst", (v) => { S.fstate = v; loadF(); });
+    wire("jtsst", (v) => { S.sstate = v; if (SU) drawS(); });
     $("#jtfmin").onchange = () => { S.fmin = Number($("#jtfmin").value); if (F) drawF(); };
     if (S.cat) { S.cmin = 5; $("#jtcmin").value = "5"; }
     // one at a time: the database works through big requests in turn, so asking for both at once can time one out
@@ -2590,7 +2612,7 @@
     const showBoard = (b) => { S.board = b; url();
       $$("#jtboards button").forEach((x) => x.classList.toggle("active", x.dataset.b === b));
       $$("[data-board]").forEach((x) => x.hidden = x.dataset.board !== b);
-      if (!loaded[b]) { loaded[b] = true; (b === "hot" ? loadL : b === "combos" ? loadC : loadF)(); } };
+      if (!loaded[b]) { loaded[b] = true; (b === "hot" ? loadL : b === "combos" ? loadC : b === "firstup" ? loadF : loadS)(); } };
     $$("#jtboards button").forEach((x) => x.onclick = () => showBoard(x.dataset.b));
     showBoard(S.board);
   }
