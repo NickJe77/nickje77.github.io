@@ -1175,126 +1175,279 @@
     return order;
   }
 
+  // ------------------------------------------------------------ speed map v2
+  // Our Map: where each horse should be, from where it has settled (last 10 runs, allowing for barriers), placed in lengths
+  // off the leader and how wide. My Map: start from ours and move horses where you think they'll be. Either can be run:
+  // the virtual race starts from our ratings (weight counted), then the map, pace, ground lost wide, and how the track and
+  // distance have actually raced (last 3 years). Your map, pace and track read are saved per race in this browser.
+  const LANES = ["Rail", "1 wide", "2 wide", "3 wide+"];
+  const settleQ = (h) => { const d = num(h.distance) || 0, p12 = num(h.pos_1200), p8 = num(h.pos_800) ?? num(h.pos_400), n = num(h.starters);
+    const s = d >= 1400 && p12 > 0 ? p12 : p8; return s > 0 && n >= 4 && s <= n ? (s - 1) / (n - 1) : null; };
+  // early speed: where it settles, 0 = always leads, 1 = always last. Recent runs count most; a wide barrier in a sprint
+  // pushes a horse back, so each run is given back what its barrier cost it
+  function earlySpeed(r, prior) {
+    const L = (prior || []).filter((h) => !r.date || h.date < r.date).slice(0, 10).map((h) => ({ h, q: settleQ(h) })).filter((x) => x.q !== null);
+    if (!L.length) return null;
+    let s = 0, w = 0;
+    L.forEach((x, i) => { let q = x.q; const b = num(x.h.barrier), n = num(x.h.starters);
+      if (b && n && (num(x.h.distance) || 0) < 1600) q -= 0.015 * (b - (n + 1) / 2);
+      const wt = Math.pow(0.85, i); s += Math.max(0, Math.min(1, q)) * wt; w += wt; });
+    return { q: s / w, n: L.length, list: L };
+  }
+  const SETTLE_B = ["Leader", "On pace", "Midfield", "Off pace", "Back"];
+  const bucketOf = (f) => f <= 0.02 ? 0 : f <= 0.25 ? 1 : f <= 0.55 ? 2 : f <= 0.8 ? 3 : 4;
+  const barGroup = (b) => !b ? null : b <= 3 ? "1-3" : b <= 6 ? "4-6" : b <= 9 ? "7-9" : "10+";
+  // lengths between settling spots, and the ground lost per horse-width out (none on a straight course)
+  const lenPerSpot = (d) => d <= 1200 ? 0.8 : d <= 1600 ? 1 : 1.2;
+  const laneCost = (d, straight) => straight ? 0 : d <= 1100 ? 0.45 : d <= 1400 ? 0.65 : d <= 2000 ? 0.9 : 1.1;
+  // a map: { key: { x: lengths off the leader, lane: 0 rail .. 3, guess } }. Rows of horses within a length of each other
+  // sit side by side, lowest barrier on the rail
+  function laneUp(items) {
+    const out = {}, rows = [];
+    [...items].sort((a, b) => a.x - b.x).forEach((it) => { const row = rows[rows.length - 1];
+      if (row && it.x - row[0].x < 0.8 && row.length < 4) row.push(it); else rows.push([it]); });
+    rows.forEach((row) => { const x0 = row[0].x;
+      row.sort((a, b) => (a.bar || 99) - (b.bar || 99)).forEach((it, i) => out[it.k] = { x: Math.round((i ? Math.max(x0, it.x) : x0) * 4) / 4, lane: i, guess: !!it.guess }); });
+    return out;
+  }
+  function ourMap(live, history, today) {
+    const N = live.length, d = today.dist || 1200, lp = lenPerSpot(d);
+    const est = live.map((r) => { const es = earlySpeed(r, (history || {})[r.horse_key]), b = num(r.barrier);
+      let q = es ? es.q : 0.55;
+      if (b && d < 1600) q += 0.015 * (b - (N + 1) / 2);            // today's barrier, the other way round
+      return { r, es, q: Math.max(0, Math.min(1, q)) }; });
+    est.sort((a, b) => a.q - b.q).forEach((e, i) => e.x = (0.5 * e.q * (N - 1) + 0.5 * i) * lp);
+    const x0 = Math.min(...est.map((e) => e.x));
+    return { map: laneUp(est.map((e) => ({ k: e.r.horse_key, x: e.x - x0, bar: num(e.r.barrier), guess: !e.es }))),
+      es: Object.fromEntries(est.map((e) => [e.r.horse_key, e.es])) };
+  }
+  function actualMap(live) {
+    const N = live.length, lp = lenPerSpot(num((live[0] || {}).distance) || 1200);
+    const items = live.map((r) => { const p = num(r.pos_800) ?? num(r.pos_400); return { k: r.horse_key, x: p ? (p - 1) * lp : (N - 1) * lp, bar: num(r.barrier), guess: !p }; });
+    return laneUp(items);
+  }
+  // pace from the map: horses up on the speed (within a length of the lead) and those close behind them
+  function mapPace(map) {
+    const v = Object.values(map), lead = v.filter((p) => p.x <= 1).length, near = v.filter((p) => p.x <= 2.5).length;
+    return lead >= 4 || near >= 6 ? "Fast" : lead === 3 || near >= 5 ? "Genuine" : lead <= 1 && near <= 2 ? "Slow" : "Moderate";
+  }
+  // what the pace does to a horse, in lengths, by how far back it is (0 = leading, 1 = last)
+  const PACE_L = { Slow: [1.6, -1.6], Moderate: [0.7, -0.7], Genuine: [0, 0.3], Fast: [-1.4, 1.2] };
+  const paceL = (pace, f) => { const [a, b] = PACE_L[pace] || [0, 0]; return a + (b - a) * f; };
+  // the punter's read of the track today, in lengths by spot (leader .. back) and by lane (rail .. 3 wide)
+  const DAY_SPOT = { none: [0, 0, 0, 0, 0], leaders: [1.5, 1, 0, -0.8, -1.5], back: [-1.2, -0.6, 0.3, 0.9, 1.2] };
+  const DAY_LANE = { none: [0, 0, 0, 0], rail: [0.8, 0.3, -0.2, -0.5], railoff: [-1.2, -0.2, 0.4, 0.6], wide: [-0.8, -0.3, 0.4, 0.9] };
+  // how the track and distance have raced: a spot or barrier group that wins more than its share is worth up to 1.5L
+  const patL = (cell, base) => { if (!cell || !cell.n || !base) return 0; const sh = cell.n / (cell.n + 150);
+    return Math.max(-1.5, Math.min(1.5, Math.log(Math.max(0.2, (cell.w + 1) / (cell.n * base + 1))) * 1.6 * sh)); };
+
+  function runMapRace(live, map, pace, history, today, pat, day, N = 2000) {
+    const d = today.dist || 1200, kgl = d <= 1000 ? 1.25 : d <= 1200 ? 1.5 : d <= 1600 ? 1.75 : d <= 2000 ? 2 : 2.25, ptsL = 2 * kgl;
+    const F = fieldRatings(live, history || {});
+    const known = live.filter((r) => F[r.horse_key]);
+    const useRatings = known.length >= Math.max(2, live.length * 0.5);
+    let models;
+    if (useRatings) {
+      const mean = known.reduce((a, r) => a + F[r.horse_key].adj, 0) / known.length;
+      models = live.map((r) => { const f = F[r.horse_key];
+        return { r, base: (f ? f.adj : mean - 6) / ptsL, unknown: !f, thin: f && (f.n || 0) < 2,
+          notes: [f ? `rated ${f.mark}${f.trial ? " (from a trial)" : ""}, ${Math.round(f.adj)} at ${carried(r) || "?"}kg` : "no rating yet"] }; });
+    } else {
+      // too few rated: fall back to recent form (class and margins)
+      const ws = live.map((r) => num(r.weight) - (num(r.claim) || 0)).filter((x) => x), fld = { avgWeight: ws.length ? ws.reduce((a, b) => a + b, 0) / ws.length : null };
+      const hm = live.map((r) => ({ r, ...horseModel(r, (history || {})[r.horse_key] || [], today, fld) })), kn = hm.filter((m) => m.raw !== null);
+      const mean = kn.length ? kn.reduce((a, m) => a + m.raw, 0) / kn.length : 0;
+      models = hm.map((m) => ({ r: m.r, base: (m.raw === null ? mean - 2.5 : (m.nEff * m.raw + 1.5 * mean) / (m.nEff + 1.5)) + m.adj, unknown: m.unknown, thin: m.nEff < 1.5, notes: ["form (not enough ratings)"] }));
+    }
+    const maxX = Math.max(1, ...Object.values(map).map((p) => p.x)), straight = euDir(live[0]) === "S" || /straight/i.test(String((live[0] || {}).race_name || ""));
+    const sBase = pat && pat.runners ? pat.wins / pat.runners : 0, bTot = pat && pat.barrier ? Object.values(pat.barrier).reduce((a, c) => [a[0] + c.n, a[1] + c.w], [0, 0]) : [0, 0];
+    const bBase = bTot[0] ? bTot[1] / bTot[0] : 0;
+    models.forEach((m) => {
+      const p = map[m.r.horse_key] || { x: maxX / 2, lane: 1 }, f = p.x / maxX, spot = bucketOf(f);
+      const add = (v, why) => { if (Math.abs(v) >= 0.25) m.notes.push((v > 0 ? "+" : "−") + Math.abs(v).toFixed(1) + "L " + why); m.score += v; };
+      m.score = m.base;
+      add(paceL(pace, f), `${SETTLE_B[spot].toLowerCase()} in a ${pace.toLowerCase()} pace`);
+      add(-p.lane * laneCost(d, straight), LANES[p.lane].toLowerCase() + " (ground lost)");
+      if (pat) { add(patL(pat.settle && pat.settle[SETTLE_B[spot]], sBase), `how ${SETTLE_B[spot].toLowerCase()} goes here`);
+        const g = barGroup(num(m.r.barrier)); if (g) add(0.5 * patL(pat.barrier[g], bBase), `barrier ${g} here`); }
+      add(DAY_SPOT[day.spot || "none"][spot] * (day.k || 1), "your track read");
+      add(DAY_LANE[day.lane || "none"][Math.min(3, p.lane)] * (day.k || 1), "your lane read");
+      m.sd = 2.3 + (m.unknown ? 1.3 : m.thin ? 0.6 : 0) + (f > 0.6 ? 0.3 : 0);   // back markers need luck in the run
+      m.wins = 0; m.top3 = 0; m.posSum = 0;
+    });
+    for (let i = 0; i < N; i++) {
+      const o = models.map((m) => ({ m, v: m.score + gauss() * m.sd })).sort((a, b) => b.v - a.v);
+      o.forEach((x, j) => { if (j === 0) x.m.wins++; if (j < 3) x.m.top3++; x.m.posSum += j + 1; });
+    }
+    models.forEach((m) => { m.winPct = 100 * m.wins / N; m.top3Pct = 100 * m.top3 / N; m.avgPos = m.posSum / N; });
+    const order = [...models].sort((a, b) => b.score - a.score);
+    const top = Math.max(...models.map((m) => m.score)); order.forEach((m) => m.margin = Math.max(0, top - m.score));
+    return { order, useRatings };
+  }
+
   function speedMapEditor(el, runs, history, upcoming, key) {
     const live = runs.filter((r) => !isScr(r));
+    if (!live.length) { el.innerHTML = `<p class="pad note">No runners.</p>`; return; }
     const byKey = Object.fromEntries(live.map((r) => [r.horse_key, r]));
-    const start = initialPlacement(runs, history, upcoming), suggested = suggestPace(start);
-    const maps = loadMaps(), saved = maps[key];
-    let place = saved && saved.place && Object.keys(saved.place).length ? { ...start, ...saved.place } : JSON.parse(JSON.stringify(start));
-    Object.keys(place).forEach((k) => { if (!byKey[k]) delete place[k]; });
-    let pace = (saved && saved.pace) || suggested;
-    let bias = (saved && saved.bias) || { pattern: "none", lane: "none", strength: "moderate" }, simShown = false;
-    const edited = () => !!(saved && (saved.edited || saved.pace));
-    el.innerHTML = `<div data-map></div><div data-sim class="simwrap"></div>`;
-    const mapEl = $("[data-map]", el), simEl = $("[data-sim]", el);
-    const r0 = live[0] || runs[0] || {};
+    const r0 = live[0];
     const today = { dist: dist(r0), going: going(r0), track: r0.track, date: r0.date || todayISO() };
-    const cw = isClockwise(r0);
+    const cw = isClockwise(r0), straight = euDir(r0) === "S";
+    const OUR = ourMap(live, history, today), ACT = upcoming ? null : actualMap(live);
+    const saved = loadMaps()[key] || {};
+    // My Map starts empty: every horse waits in the box below the map until it's dragged on
+    let mine = saved.v2 && saved.map ? JSON.parse(JSON.stringify(saved.map)) : {};
+    Object.keys(mine).forEach((k) => { if (!byKey[k]) delete mine[k]; });
+    let myPace = saved.v2 && saved.pace || "", day = saved.v2 && saved.day || { spot: "none", lane: "none", k: 1 };
+    let view = saved.v2 && saved.view || "our", pat, lastRun = {};
+    if (view === "act" && upcoming) view = "our";
+    el.innerHTML = `<div data-top></div><div data-pat></div><div data-map></div><div data-sim class="simwrap"></div>`;
+    const topEl = $("[data-top]", el), patEl = $("[data-pat]", el), mapEl = $("[data-map]", el), simEl = $("[data-sim]", el);
+    const mapOf = (v) => v === "act" ? ACT : v === "my" ? mine : OUR.map;
+    const paceOf = (v) => v === "my" ? (myPace || (Object.keys(mine).length >= 2 ? mapPace(mine) : mapPace(OUR.map))) : mapPace(mapOf(v));
+    // the map a race is run from: on My Map, a horse still in the box runs from its Our Map spot
+    const runMap = (v) => v === "my" ? { ...OUR.map, ...mine } : mapOf(v);
+    const persist = () => { const m = loadMaps(); m[key] = { v2: 1, map: mine, pace: myPace, day, view, at: Date.now() };
+      const ks = Object.keys(m); if (ks.length > 300) ks.sort((a, b) => m[a].at - m[b].at).slice(0, ks.length - 300).forEach((k) => delete m[k]); saveMaps(m); };
 
-    function persist(isEdit) {
-      const m = loadMaps();
-      m[key] = { place, pace, bias, edited: isEdit || (m[key] && m[key].edited) || false, at: Date.now() };
-      const keys = Object.keys(m); if (keys.length > 300) keys.sort((a, b) => m[a].at - m[b].at).slice(0, keys.length - 300).forEach((k) => delete m[k]);
-      saveMaps(m);
+    // the track pattern, loaded once
+    get(`/api/map-pattern?tracks=${encodeURIComponent(sameTrackCodes(r0.track, r0).join(","))}&dist=${today.dist || 0}`).then((p) => { pat = p && p.runners >= 40 ? p : null; drawPat(); }).catch(() => drawPat());
+    function drawPat() {
+      if (pat === undefined) { patEl.innerHTML = `<p class="pad mini" style="padding-bottom:0">Loading how the track plays…</p>`; return; }
+      if (!pat) { patEl.innerHTML = `<p class="pad mini" style="padding-bottom:0">Not enough races here at ${today.dist || "this"}m to show how the track plays.</p>`; return; }
+      const base = pat.wins / pat.runners, idx = (c) => c && c.n ? (c.w / c.n) / base : null;
+      const cell = (lab, c) => { const i = idx(c); const cls = i === null ? "" : i >= 1.25 ? "good" : i <= 0.8 ? "bad" : "";
+        return `<span class="patcell ${cls}" title="${c ? `${c.w} wins from ${c.n} runners (${(100 * c.w / Math.max(1, c.n)).toFixed(1)}%)` : ""}"><small>${lab}</small><b>${i === null ? "—" : i.toFixed(1) + "×"}</b></span>`; };
+      patEl.innerHTML = `<div class="patbar"><span class="mini"><b>${esc(track(r0.track, r0).name)} ${pat.dist}m</b>, last 3 years (${pat.runners.toLocaleString()} runners): how often each spot wins against its share. 1.0× = its fair share</span>
+        <div class="patrow"><span class="mini">Settled</span>${SETTLE_B.map((b) => cell(b, pat.settle[b])).join("")}</div>
+        <div class="patrow"><span class="mini">Barrier</span>${Object.keys(pat.barrier).map((g) => cell(g, pat.barrier[g])).join("")}</div></div>`;
     }
-    function move(k, c, beforeKey) {
-      const list = (col) => Object.keys(place).filter((x) => place[x].c === col && x !== k).sort((a, b) => place[a].o - place[b].o);
-      const target = list(c), i = beforeKey ? target.indexOf(beforeKey) : -1;
-      target.splice(i < 0 ? target.length : i, 0, k);
-      place[k].c = c;
-      COLS.forEach((_, ci) => (ci === c ? target : list(ci)).forEach((x, j) => place[x].o = ci * 100 + j));
-      persist(true); draw(); if (simShown) simulate(false);
+
+    function drawTop() {
+      const pace = paceOf(view), m = mapOf(view);
+      const leaders = Object.entries(m).filter(([, p]) => p.x <= 1).map(([k]) => byKey[k]).filter(Boolean);
+      const opt = (name, cur, list) => `<select class="field" data-day="${name}">${list.map(([v, t]) => `<option value="${v}" ${v === cur ? "selected" : ""}>${t}</option>`).join("")}</select>`;
+      topEl.innerHTML = `<div class="maptools">
+          <span class="seg">${[["our", "Our Map"], ...(upcoming ? [] : [["act", "Actual"]]), ["my", "My Map"]].map(([v, t]) => `<button class="filter ${v === view ? "active" : ""}" data-view="${v}">${t}</button>`).join("")}</span>
+          <span class="pacechip pace-${pace.toLowerCase()}">Pace: <b>${pace}</b></span>
+          <span class="mini">${leaders.length ? `on the speed: ${leaders.map((r) => esc((r.number ? r.number + ". " : "") + r.horse)).join(", ")}` : ""}</span>
+          <span style="flex:1"></span>
+          ${view === "my" ? `<span class="mini">Pace:</span>${PACES.map((x) => `<button class="filter small ${x === myPace ? "active" : ""}" data-pace="${x}">${x}</button>`).join("")}<button data-copy title="Put every horse where Our Map has it, then move them">Copy Our Map</button><button data-reset title="Every horse back in the box">Clear</button>` : ""}
+        </div>
+        ${view === "my" ? `<div class="maptools mini">Your read of the track today:
+          ${opt("spot", day.spot, [["none", "Playing fair"], ["leaders", "Leaders favoured"], ["back", "Swoopers favoured"]])}
+          ${opt("lane", day.lane, [["none", "No lane bias"], ["rail", "Rail fast"], ["railoff", "Rail off (inside slow)"], ["wide", "Out wide favoured"]])}
+          ${opt("k", String(day.k), [["0.5", "Slight"], ["1", "Moderate"], ["1.7", "Strong"]])}</div>` : ""}`;
+      $$("[data-view]", topEl).forEach((b) => b.onclick = () => { view = b.dataset.view; persist(); drawAll(); });
+      $$("[data-pace]", topEl).forEach((b) => b.onclick = () => { myPace = b.dataset.pace; persist(); drawAll(); });
+      $$("[data-day]", topEl).forEach((s) => s.onchange = () => { day[s.dataset.day] = s.dataset.day === "k" ? Number(s.value) : s.value; persist(); drawAll(); });
+      const rs = $("[data-reset]", topEl); if (rs) rs.onclick = () => { mine = {}; myPace = ""; day = { spot: "none", lane: "none", k: 1 }; persist(); drawAll(); };
+      const cp = $("[data-copy]", topEl); if (cp) cp.onclick = () => { mine = JSON.parse(JSON.stringify(OUR.map)); persist(); drawAll(); };
     }
-    function nudge(k, dc, dy) {
-      const p = place[k];
-      if (dc) return move(k, Math.max(0, Math.min(3, p.c + dc)));
-      const col = Object.keys(place).filter((x) => place[x].c === p.c).sort((a, b) => place[a].o - place[b].o), i = col.indexOf(k), j = i + dy;
-      if (j < 0 || j >= col.length) return;
-      move(k, p.c, dy < 0 ? col[j] : col[j + 1]);
+
+    // the map: lanes top (rail) to bottom, lengths off the leader across; leaders on the side they'd be passing the stands
+    function drawMap() {
+      const m = mapOf(view), edit = view === "my";
+      const maxL = Math.max(8, Math.ceil(Math.max(...Object.values(m).map((p) => p.x)) + 2));
+      const pct = (x) => (cw ? x / maxL : 1 - x / maxL), L = (x) => `calc(70px + (100% - 140px) * ${pct(x).toFixed(4)})`;
+      // two rows per lane, so horses close together in a lane don't cover each other
+      const used = {}, chips = Object.entries(m).sort((a, b) => a[1].x - b[1].x).map(([k, p]) => { const r = byKey[k]; if (!r) return "";
+        const ln = Math.min(3, p.lane), u = (used[ln] ||= [[], []]); let sub = 0;
+        if (u[0].some((x) => Math.abs(x - p.x) < 1.6)) sub = u[1].some((x) => Math.abs(x - p.x) < 1.6) ? 0 : 1;
+        u[sub].push(p.x);
+        const es = OUR.es[k], hist = es ? es.list.map((x) => { const h = x.h, s = Math.round(x.q * ((num(h.starters) || 2) - 1)) + 1;
+          return `${fmtDate(h.date)} ${track(h.track, h).name} ${num(h.distance) || ""}m: settled ${s}/${num(h.starters)} from b${num(h.barrier) || "?"}`; }).join("\n") : "No settling data yet: placed midfield";
+        const fin = !upcoming && pos(r) ? ` → ${posLabel(r)}` : "";
+        const tip = `${r.number ? r.number + ". " : ""}${r.horse} (barrier ${barTxt(r)})${fin}\n${es ? `Early speed ${Math.round(100 * (1 - es.q))}/100 from ${es.n} run${es.n === 1 ? "" : "s"}` : ""}\n${hist}`;
+        return `<div class="mchip ${p.guess ? "guess" : ""} ${edit ? "edit" : ""}" data-k="${esc(k)}" style="left:${L(p.x)};top:${ln * 25 + sub * 12.5}%" title="${esc(tip)}">
+          ${silk(r)}<span class="mno">${esc(r.number || "")}</span><span class="mnm">${esc(r.horse)}${fin ? `<small>${esc(fin)}</small>` : ""}</span></div>`; }).join("");
+      const ticks = Array.from({ length: Math.floor(maxL / 2) + 1 }, (_, i) => i * 2).map((x) => `<span style="left:${L(x)}">${x ? x + "L" : "Lead"}</span>`).join("");
+      mapEl.innerHTML = `<div class="mapdir mini">${straight ? "A straight course: no ground lost wide." : cw ? `◀ ${euDir(r0) ? "Right-handed (clockwise)" : "Racing clockwise"}: leaders on the left` : `${euDir(r0) ? "Left-handed (anticlockwise)" : "Racing anticlockwise"}: leaders on the right ▶`}</div>
+        <div class="smap ${cw ? "cw" : "acw"}"><div class="slanes" data-smap>${LANES.map((l, i) => `<div class="slane" style="top:${i * 25}%"><span>${l}</span></div>`).join("")}${chips}</div><div class="sticks">${ticks}</div></div>
+        <p class="pad note" style="padding-top:0">${view === "our" ? "Our Map: from where each horse has settled in its last 10 runs (allowing for its barrier each time) and today's barrier. Horses side by side: lowest barrier on the rail. Faded = no settling data yet. Hover a horse for its settling history."
+          : view === "act" ? "Where they actually were at the 800m (or 400m), and where they finished. Lanes aren't in the data: side-by-side horses are shown by barrier."
+          : "My Map: drag each horse from the box onto the map: across = lengths off the lead, down = how wide. Drag one back to the box to take it off. Copy Our Map to start from ours. Saved in this browser."}</p>`;
+      if (edit) {
+        // the box: horses not on the map yet, in number order
+        const left = live.filter((r) => !mine[r.horse_key]).sort((a, b) => (num(a.number) || 99) - (num(b.number) || 99));
+        mapEl.insertAdjacentHTML("beforeend", `<div class="mpool" data-pool><div class="mini">${left.length ? `Drag each horse onto the map (${left.length} to place). Any left here run from Our Map's spot.` : "All placed. Drag a horse back here to take it off the map."}</div>
+          ${left.map((r) => `<span class="pchip" data-k="${esc(r.horse_key)}" title="${esc(r.horse)} (barrier ${barTxt(r)})">${silk(r)}<span class="mno">${esc(r.number || "")}</span><span class="mnm">${esc(r.horse)}</span><small>b${esc(barTxt(r))}</small></span>`).join("")}</div>`);
+        bindDrag($("[data-smap]", mapEl), $("[data-pool]", mapEl), maxL);
+      }
     }
-    function draw() {
-      const fx = PACE_FX[pace];
-      const tone = (v) => v > 0 ? `<span class="fx good">${v > 1 ? "Big advantage" : "Advantage"}</span>` : v < 0 ? `<span class="fx bad">${v < -1 ? "Big disadvantage" : "Disadvantage"}</span>` : `<span class="fx">Neutral</span>`;
-      mapEl.innerHTML = `<div class="maptools">
-          <span class="mini">Pace:</span>${PACES.map((x) => `<button class="filter ${x === pace ? "active" : ""}" data-pace="${x}">${x}${x === suggested ? " •" : ""}</button>`).join("")}
-          <span class="mini">• suggested from the likely leaders</span><span style="flex:1"></span><button data-reset>Reset</button></div>
-        <div class="mapdir mini">${euDir(r0) === "S" ? "A straight track: shown with the leaders on the right ▶" : cw ? `◀ ${euDir(r0) ? "A right-handed track (clockwise)" : "Racing clockwise"}: the leaders are on the left` : `${euDir(r0) ? "A left-handed track (anticlockwise)" : "Racing anticlockwise"}: the leaders are on the right ▶`}</div>
-        <div class="speedmap ${cw ? "cw" : "acw"}">${COLS.map((c, ci) => `<div class="mapcol ${fx[ci] > 0 ? "good" : fx[ci] < 0 ? "bad" : ""}" data-col="${ci}"><h4>${c} ${tone(fx[ci])}</h4>${Object.keys(place)
-          .filter((k) => place[k].c === ci).sort((a, b) => place[a].o - place[b].o).map((k) => { const r = byKey[k];
-            const fin = !upcoming && pos(r) ? ` → ${posLabel(r)}` : "";
-            return `<div class="runner" draggable="true" data-k="${esc(k)}" title="Drag to move">${silk(r)}<span class="rname">${r.number ? esc(r.number) + ". " : ""}${esc(r.horse)} <span class="mini">(b${barTxt(r)}${fin})${place[k].guess ? " ?" : ""}</span></span>
-              <span class="nudge">${cw ? `<button data-n="${esc(k)}" data-dc="-1" title="Further forward">◀</button>` : `<button data-n="${esc(k)}" data-dc="1" title="Further back">◀</button>`}<button data-n="${esc(k)}" data-dy="-1" title="Up">▲</button><button data-n="${esc(k)}" data-dy="1" title="Down">▼</button>${cw ? `<button data-n="${esc(k)}" data-dc="1" title="Further back">▶</button>` : `<button data-n="${esc(k)}" data-dc="-1" title="Further forward">▶</button>`}</span></div>`; }).join("") || '<span class="mini droph">Drop horses here</span>'}</div>`).join("")}</div>
-        <p class="pad note" style="padding-top:0">${upcoming ? "Starting positions are predicted from where each horse settled in its last 5 runs (? = no settling data yet). Within each column, the lowest barrier is on the rail (top)." : "Starting positions are where each horse settled at the 800m (or 400m), with where it finished."}
-          Drag horses to change the map, or use the arrows. Your map and pace are saved in this browser.</p>`;
-      $$("[data-pace]", mapEl).forEach((b) => b.onclick = () => { pace = b.dataset.pace; persist(false); draw(); });
-      if (simShown) simulate(false);                       // keep the virtual race in step with the map
-      $("[data-reset]", mapEl).onclick = () => { const m = loadMaps(); delete m[key]; saveMaps(m); place = JSON.parse(JSON.stringify(start)); pace = suggested; bias = { pattern: "none", lane: "none", strength: "moderate" }; draw(); simControls(); simShown = false; };
-      $$("[data-n]", mapEl).forEach((b) => b.onclick = (e) => { e.stopPropagation(); nudge(b.dataset.n, Number(b.dataset.dc || 0), Number(b.dataset.dy || 0)); });
-      // drag and drop
-      $$(".runner[data-k]", mapEl).forEach((d) => {
-        d.ondragstart = (e) => { e.dataTransfer.setData("text/plain", d.dataset.k); e.dataTransfer.effectAllowed = "move"; d.classList.add("dragging"); };
-        d.ondragend = () => d.classList.remove("dragging");
-      });
-      $$(".mapcol", mapEl).forEach((col) => {
-        col.ondragover = (e) => { e.preventDefault(); col.classList.add("over"); };
-        col.ondragleave = () => col.classList.remove("over");
-        col.ondrop = (e) => {
-          e.preventDefault(); col.classList.remove("over");
-          const k = e.dataTransfer.getData("text/plain"); if (!place[k]) return;
-          const below = $$(".runner[data-k]", col).filter((x) => x.dataset.k !== k).find((x) => e.clientY < x.getBoundingClientRect().top + x.offsetHeight / 2);
-          move(k, Number(col.dataset.col), below ? below.dataset.k : null);
+    // drag a horse from the box onto the map, around the map, or back into the box (mouse or finger)
+    function bindDrag(lanes, pool, maxL) {
+      $$(".mchip.edit, .pchip", mapEl).forEach((c) => {
+        c.onpointerdown = (e) => {
+          e.preventDefault();
+          const k = c.dataset.k, ghost = c.cloneNode(true);
+          ghost.className = "mghost"; document.body.appendChild(ghost); c.classList.add("dragging");
+          const follow = (ev) => { ghost.style.left = ev.clientX + "px"; ghost.style.top = ev.clientY + "px"; };
+          follow(e);
+          const inside = (el, ev) => { const R = el.getBoundingClientRect(); return ev.clientX >= R.left && ev.clientX <= R.right && ev.clientY >= R.top && ev.clientY <= R.bottom; };
+          const move = (ev) => { follow(ev); lanes.classList.toggle("over", inside(lanes, ev)); pool.classList.toggle("over", inside(pool, ev)); };
+          const up = (ev) => {
+            window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); ghost.remove();
+            if (inside(lanes, ev)) {
+              const R = lanes.getBoundingClientRect(); let fx = (ev.clientX - R.left - 70) / Math.max(1, R.width - 140); fx = Math.max(0, Math.min(1, fx));
+              mine[k] = { x: Math.max(0, Math.round((cw ? fx : 1 - fx) * maxL * 4) / 4), lane: Math.max(0, Math.min(3, Math.floor((ev.clientY - R.top) / R.height * 4))), guess: false };
+              const x0 = Math.min(...Object.values(mine).map((q) => q.x));
+              if (x0 > 0) Object.values(mine).forEach((q) => q.x = Math.round((q.x - x0) * 4) / 4);     // someone always leads
+            } else if (inside(pool, ev)) delete mine[k];
+            persist(); drawAll();
+          };
+          window.addEventListener("pointermove", move); window.addEventListener("pointerup", up);
         };
       });
     }
-
-    // ---- the virtual race panel
-    function simControls() {
-      const opt = (name, cur, list) => `<select class="field" data-b="${name}">${list.map(([v, t]) => `<option value="${v}" ${v === cur ? "selected" : ""}>${t}</option>`).join("")}</select>`;
-      simEl.innerHTML = `<div class="simtools">
-          <button class="primary" data-run>▶ Run virtual race</button>
-          <label>Track pattern ${opt("pattern", bias.pattern, [["none", "No bias"], ["leaders", "Leaders favoured"], ["back", "Swoopers favoured"]])}</label>
-          <label>Lane ${opt("lane", bias.lane, [["none", "No bias"], ["rail", "Rail fast"], ["railoff", "Rail off (inside slow)"], ["wide", "Out wide favoured"]])}</label>
-          <label>Strength ${opt("strength", bias.strength, [["slight", "Slight"], ["moderate", "Moderate"], ["strong", "Strong"]])}</label>
-        </div><div data-simout></div>`;
-      $("[data-run]", simEl).onclick = () => simulate(true);
-      $$("[data-b]", simEl).forEach((s) => s.onchange = () => { bias[s.dataset.b] = s.value; persist(false); if (simShown) simulate(false); });
+    function drawSim() {
+      const can = view !== "act";
+      simEl.innerHTML = can ? `<div class="simtools"><button class="primary" data-run>▶ Run ${view === "my" ? "My Map" : "Our Map"}</button>
+        <span class="mini">2,000 runs from our ratings, with this map, the pace, ground lost wide${pat ? " and how the track plays" : ""}${view === "my" ? " and your track read" : ""}</span></div><div data-simout></div>`
+        : `<p class="pad mini">Switch to Our Map or My Map to run the race.</p>`;
+      if (!can) return;
+      $("[data-run]", simEl).onclick = async () => { $("[data-run]", simEl).disabled = true; await loadRatings(live.map((r) => r.horse_key)).catch(() => {}); simulate(true); };
+      if (lastRun[view]) simulate(false);
     }
     function simulate(animate) {
-      simShown = true;
-      const order = runVirtualRace(live, place, pace, history, today, bias), out = $("[data-simout]", simEl);
-      const actual = !upcoming && live.some((r) => pos(r));
+      const m = runMap(view), { order, useRatings } = runMapRace(live, m, paceOf(view), history, today, pat, view === "my" ? day : {});
+      lastRun[view] = Object.fromEntries(order.map((x) => [x.r.horse_key, x.winPct]));
+      const other = view === "my" ? lastRun.our : null, actual = !upcoming && live.some((r) => pos(r));
+      const out = $("[data-simout]", simEl); if (!out) return;
+      const fair = (p) => p >= 0.5 ? "$" + (100 / p >= 10 ? Math.round(100 / p) : (100 / p).toFixed(2)) : "—";
       out.innerHTML = `<div class="simtrack ${cw ? "cw" : ""}" data-anim></div>
-        <div class="tablewrap"><table><thead><tr><th>Projected</th><th class="name">Horse</th><th>Margin</th><th>Win %</th><th>Top 3 %</th><th>Avg finish</th>${actual ? "<th>Actual</th>" : ""}<th class="name">Why</th></tr></thead><tbody>
-        ${order.map((m, i) => `<tr class="${i === 0 ? "win" : ""}"><td><b>${posLabel({ position: String(i + 1) })}</b></td><td class="name"><span class="horsecell">${silk(m.r)}${m.r.number ? esc(m.r.number) + ". " : ""}${esc(m.r.horse)}</span></td>
-          <td>${i ? m.margin.toFixed(1) + "L" : "—"}</td><td><b>${m.winPct.toFixed(0)}%</b></td><td>${m.top3Pct.toFixed(0)}%</td><td>${m.avgPos.toFixed(1)}</td>${actual ? `<td>${posLabel(m.r)}</td>` : ""}
-          <td class="name mini">${esc(m.notes.join(" · ") || "—")}</td></tr>`).join("")}</tbody></table></div>
-        <p class="pad note" style="padding-top:6px">A guide, not a tip: 1,000 runs of the race from each horse's recent form (class and margins), its record at the distance, going and track,
-          weight, first-up record and barrier, with your speed map, pace${bias.pattern !== "none" || bias.lane !== "none" ? " and track bias" : ""}. Win % is how often it won those 1,000 runs.
+        <div class="tablewrap"><table><thead><tr><th>Projected</th><th class="name">Horse</th><th>Margin</th><th>Win %</th><th title="100 ÷ win %: the price that's fair if the map is right">Fair price</th>${other ? "<th title='Win % on Our Map'>vs Our Map</th>" : ""}<th>Top 3 %</th><th>Avg finish</th>${actual ? "<th>Actual</th><th>SP</th>" : ""}<th class="name">Why</th></tr></thead><tbody>
+        ${order.map((x, i) => { const dv = other && other[x.r.horse_key] !== undefined ? x.winPct - other[x.r.horse_key] : null;
+          return `<tr class="${i === 0 ? "win" : ""}"><td><b>${posLabel({ position: String(i + 1) })}</b></td><td class="name"><span class="horsecell">${silk(x.r)}${x.r.number ? esc(x.r.number) + ". " : ""}${esc(x.r.horse)}</span></td>
+          <td>${i ? x.margin.toFixed(1) + "L" : "—"}</td><td><b>${x.winPct.toFixed(0)}%</b></td><td>${fair(x.winPct)}</td>
+          ${other ? `<td class="${dv > 1 ? "up" : dv < -1 ? "down" : ""}">${dv === null ? "—" : (dv > 0 ? "+" : "") + dv.toFixed(0)}</td>` : ""}
+          <td>${x.top3Pct.toFixed(0)}%</td><td>${x.avgPos.toFixed(1)}</td>${actual ? `<td>${posLabel(x.r)}</td><td>${dash(x.r.starting_odds)}</td>` : ""}
+          <td class="name mini">${esc(x.notes.join(" · "))}</td></tr>`; }).join("")}</tbody></table></div>
+        <p class="pad note" style="padding-top:6px">A guide, not a tip. ${useRatings ? "Each horse starts from its Sporting Almanac rating at today's weight" : "Too few of this field have ratings yet, so each horse starts from its recent form"}, then gains or loses lengths for its spot in the run and the pace,
+          the ground it covers wide, ${pat ? "how that spot and barrier have gone here, " : ""}and some racing luck. Win % = how often it won the 2,000 runs. ${view === "our" ? "Build your own in My Map to see what changes." : ""}
           <button data-replay class="filter">↻ Replay</button></p>`;
-      $("[data-replay]", out).onclick = () => animateRace($("[data-anim]", out), order);
-      animateRace($("[data-anim]", out), order, !animate);
+      $("[data-replay]", out).onclick = () => animate2($("[data-anim]", out), order, m);
+      animate2($("[data-anim]", out), order, m, !animate);
     }
-    // the race on screen: they jump in speed-map order, the field closes up, then it finishes the way the model projects
-    function animateRace(box, order, still) {
+    // they jump in map order, the field closes up, then it finishes the way the run projects
+    function animate2(box, order, m, still) {
       const byNo = [...order].sort((a, b) => (num(a.r.number) || 99) - (num(b.r.number) || 99) || a.r.horse.localeCompare(b.r.horse));
-      const early = (m) => { const p = place[m.r.horse_key] || { c: 2, o: 200 }; return [0, 2.5, 5.5, 9][p.c] + (p.o % 100) * 0.8; };
-      const fin = (m) => Math.min(m.margin, 18);
-      box.innerHTML = `<div class="simfinish"></div><div class="simlabels">${(cw ? ["Finish", "400m", "800m", "Start"] : ["Start", "800m", "400m", "Finish"]).map((x) => `<span>${x}</span>`).join("")}</div>` + byNo.map((m) =>
-        `<div class="simlane"><span class="simhorse" data-h="${esc(m.r.horse_key)}">${silk(m.r)}${m.r.number ? `<span class="simno">${esc(m.r.number)}</span>` : ""}<span class="simname">${esc(m.r.horse)}</span></span></div>`).join("");
-      const els = byNo.map((m) => [m, $(`[data-h="${CSS.escape(m.r.horse_key)}"]`, box)]);
-      const W = () => box.clientWidth - 190, L = () => W() / 60;      // ~60 lengths visible across the track
-      const at = (m, t) => { const e = Math.min(1, t / 0.55), late = Math.max(0, (t - 0.55) / 0.45), sm = late * late * (3 - 2 * late);
-        const gap = early(m) * (1 - 0.35 * e) * (1 - sm) + fin(m) * sm; return Math.max(0, t * W() - gap * L()); };
-      const line = $(".simfinish", box); if (cw) line.style.right = (12 + W() + 12) + "px"; else line.style.left = (12 + W() + 12) + "px";     // where the winner's silk ends up
+      const early = (x) => ((m[x.r.horse_key] || {}).x ?? 5), fin = (x) => Math.min(x.margin, 18);
+      box.innerHTML = `<div class="simfinish"></div><div class="simlabels">${(cw ? ["Finish", "400m", "800m", "Start"] : ["Start", "800m", "400m", "Finish"]).map((x) => `<span>${x}</span>`).join("")}</div>` + byNo.map((x) =>
+        `<div class="simlane"><span class="simhorse" data-h="${esc(x.r.horse_key)}">${silk(x.r)}${x.r.number ? `<span class="simno">${esc(x.r.number)}</span>` : ""}<span class="simname">${esc(x.r.horse)}</span></span></div>`).join("");
+      const els = byNo.map((x) => [x, $(`[data-h="${CSS.escape(x.r.horse_key)}"]`, box)]);
+      const W = () => box.clientWidth - 190, L = () => W() / 60;
+      const at = (x, t) => { const e = Math.min(1, t / 0.55), late = Math.max(0, (t - 0.55) / 0.45), sm = late * late * (3 - 2 * late);
+        const gap = early(x) * (1 - 0.35 * e) * (1 - sm) + fin(x) * sm; return Math.max(0, t * W() - gap * L()); };
+      const line = $(".simfinish", box); if (cw) line.style.right = (12 + W() + 12) + "px"; else line.style.left = (12 + W() + 12) + "px";
       $(".simlabels", box).style.width = (W() + 40) + "px";
-      const paint = (t) => els.forEach(([m, d]) => { if (d) d.style.transform = `translateX(${cw ? -at(m, t) : at(m, t)}px)`; });
+      const paint = (t) => els.forEach(([x, dd]) => { if (dd) dd.style.transform = `translateX(${cw ? -at(x, t) : at(x, t)}px)`; });
       if (still) return paint(1);
       const T = 7000, t0 = performance.now();
       const step = (now) => { const t = Math.min(1, (now - t0) / T); paint(t); if (t < 1 && box.isConnected) requestAnimationFrame(step); };
       requestAnimationFrame(step);
     }
-    simControls();
-    draw();
+    function drawAll() { drawTop(); drawMap(); drawSim(); }
+    drawPat(); drawAll();
   }
   const mapKey = (r) => `${r.track}|${r.date}|${r.race}`;
 
