@@ -1301,6 +1301,9 @@
     for (const k of Object.keys(all)) if ((k.split("|")[1] || "") < cut) { delete all[k]; ch = true; }
     if (ch) store.set(MYP, JSON.stringify(all)); }
 
+  // prize money is in the country's own money: £ for Britain, € for Ireland and France…
+  const curSym = (code, x) => { if (!code) return "$"; const t = track(code, x || {}); if (t.aus) return "$";
+    return ({ GBR: "£", IRE: "€", FR: "€", FRA: "€", GER: "€", ITY: "€", JPN: "¥", USA: "US$", HK: "HK$", NZ: "NZ$", SAF: "R", ARE: "US$", UAE: "US$", CAN: "C$", SGP: "S$" })[countryOf({ track: code, ...(x || {}) })] || "$"; };
   // "Winners out": how many from each runner's last race have won since. Cells are filled in once the page is up.
   function lswCell(prior, r) {
     const l = prior[0];
@@ -1355,12 +1358,12 @@
     const self = c.dataset.self || "", me = (n) => self && nameKey(n || "") === self;
     const w = (x.winners || []).filter((h) => !me(h.horse)).sort((a, b) => a.first_win.localeCompare(b.first_win));
     const won = new Set(w.map((h) => nameKey(h.horse)));
-    const kTxt = (v) => { const n = num(v); return !n ? "" : n >= 1e6 ? "$" + (n / 1e6).toFixed(n >= 1e7 ? 0 : 1) + "M" : "$" + Math.round(n / 1000) + "K"; };
+    const kTxt = (v, t) => { const n = num(v), c = curSym(t); return !n ? "" : n >= 1e6 ? c + (n / 1e6).toFixed(n >= 1e7 ? 0 : 1) + "M" : c + Math.round(n / 1000) + "K"; };
     const spTxt = (v) => { const n = parseFloat(String(v || "").replace(/[^0-9.]/g, "")); return n > 1 ? "$" + (n >= 10 ? Math.round(n) : n.toFixed(2)) : ""; };
     const ord = (p) => { const n = parseInt(p, 10); return n > 0 ? n + (["th", "st", "nd", "rd"][(n % 100 > 10 && n % 100 < 14) || n % 10 > 3 ? 0 : n % 10]) : "—"; };
     const cells = (r) => `<td class="${parseInt(r.position, 10) === 1 ? "pos" : ""}"><b>${parseInt(r.position, 10) === 1 ? "Won" : ord(r.position)}</b>${r.field ? `<span>/${r.field}</span>` : ""}</td>
       <td>${parseInt(r.position, 10) === 1 ? "" : r.margin ? esc(String(r.margin).replace(/L$/i, "")) + "L" : ""}</td><td>${esc(r.track ? track(r.track).name : "")}</td>
-      <td>${r.distance ? parseInt(r.distance, 10) + "m" : ""}</td><td>${esc(longClass(r.cls) || "")}</td><td>${kTxt(r.prize)}</td><td>${spTxt(r.sp)}</td><td><span>${r.date ? fmtDate(r.date) : ""}</span></td>`;
+      <td>${r.distance ? parseInt(r.distance, 10) + "m" : ""}</td><td>${esc(longClass(r.cls) || "")}</td><td>${kTxt(r.prize, r.track)}</td><td>${spTxt(r.sp)}</td><td><span>${r.date ? fmtDate(r.date) : ""}</span></td>`;
     // winners first (their first win since), then everyone else by how they went next time; not run since at the end
     const rows = w.map((h) => ({ horse: h.horse, ran: h.position, run: { position: "1", track: h.track, distance: h.distance, cls: h.cls, prize: h.prize, sp: h.sp, field: h.field, date: h.first_win }, wins: h.wins }));
     const rest = (x.field || []).filter((h) => !me(h.horse) && !won.has(nameKey(h.horse)))
@@ -2309,7 +2312,10 @@
     const S = { who: qs("who") === "trainer" ? "trainer" : "jockey", state: qs("state") || "ALL", region: qs("region") || "all", win: qs("win") || "l50",
       cstate: qs("cstate") || "ALL", cat: qs("cat") === "1", cmin: 15, fstate: qs("fstate") || "ALL", fmin: 10,
       board: ["hot", "combos", "firstup"].includes(qs("board")) ? qs("board") : "hot" };
-    const states = ["ALL", "VIC", "NSW", "QLD", "SA", "WA", "TAS", "NT", "ACT"];
+    const states = ["ALL", "VIC", "NSW", "QLD", "SA", "WA", "TAS", "NT", "ACT", "EUR", "GBR", "IRL", "FRA"];
+    const EUS = ["EUR", "GBR", "IRL", "FRA"], isEU = (v) => EUS.includes(v);
+    const stName = (x) => ({ ALL: "All states", EUR: "🇪🇺 All Europe", GBR: "GB", IRL: "IRE", FRA: "FR" })[x] || x;
+    const stTabs = (id, cur) => `<div class="filters" id="${id}">${states.map((k) => `${k === "EUR" ? '<span class="tabgap"></span>' : ""}<button class="filter${k === cur ? " active" : ""}" data-v="${esc(k)}">${stName(k)}</button>`).join("")}</div>`;
     const pct = (w, r) => r ? Math.round(1000 * w / r) / 10 : 0;
     const roiTxt = (v) => v === null || v === undefined ? "—" : `<span class="${v >= 0 ? "pos" : "neg"}">${v > 0 ? "+" : v < 0 ? "−" : ""}${Math.abs(v).toFixed(1)}%</span>`;
     const aeTxt = (v) => v === null || v === undefined ? "—" : `<span class="${v >= 1.05 ? "pos" : v <= 0.9 ? "neg" : ""}">${v.toFixed(2)}</span>`;
@@ -2319,15 +2325,15 @@
         .map(([k, l]) => `<button data-b="${k}" class="${k === S.board ? "active" : ""}">${l}</button>`).join("")}</div>
       <section class="panel" data-board="hot"><div class="panelhead rowbetween"><span id="jthead">Who's hot</span><span class="mini" id="jtnote"></span></div>
         <div class="pad jtctl">${tabs("jtwho", [["jockey", "Jockeys"], ["trainer", "Trainers"]], S.who)}${tabs("jtwin", [["l50", "Last 50"], ["l150", "Last 150"], ["y", "12 months"]], S.win)}
-          ${tabs("jtreg", [["all", "All tracks"], ["metro", "Metro"], ["other", "Non-metro"], ["picnic", "Picnic"]], S.region)}${tabs("jtst", states.map((x) => [x, x === "ALL" ? "All states" : x]), S.state)}</div>
+          ${tabs("jtreg", [["all", "All tracks"], ["metro", "Metro"], ["other", "Non-metro"], ["picnic", "Picnic"]], S.region)}${stTabs("jtst", S.state)}</div>
         <div class="tablewrap"><table class="rtable"><thead id="jtlh"></thead><tbody id="jtlb"></tbody></table></div>
         <p class="note pad">Last 50 = current form, last 150 = the longer run, 12 months = the benchmark. Sorted by win % over the window you pick (only those with 50+ in the last 12 months, or 10+ at picnic meetings<span id="jtmin" hidden></span>). Picnic meetings are left out of All tracks and Non-metro, and have their own table. Click any heading to sort. A/E = wins ÷ the wins the market expected (above 1 beats the prices); ROI = profit per $1 on every one at SP.</p></section>
       <section class="panel" data-board="combos"><div class="panelhead rowbetween"><span>Best jockey &amp; trainer combinations · last 12 months</span><span class="mini" id="jtcnote"></span></div>
-        <div class="pad jtctl">${tabs("jtcat", [["0", "Any track"], ["1", "At each track"]], S.cat ? "1" : "0")}${tabs("jtcst", states.map((x) => [x, x === "ALL" ? "All states" : x]), S.cstate)}
+        <div class="pad jtctl">${tabs("jtcat", [["0", "Any track"], ["1", "At each track"]], S.cat ? "1" : "0")}${stTabs("jtcst", S.cstate)}
           <label class="mini">at least <select id="jtcmin">${[5, 10, 15, 25, 50].map((n) => `<option${n === S.cmin ? " selected" : ""}>${n}</option>`).join("")}</select> runners together</label></div>
         <div class="tablewrap"><table class="rtable"><thead id="jtch"></thead><tbody id="jtcb"></tbody></table></div></section>
       <section class="panel" data-board="firstup"><div class="panelhead rowbetween"><span>Leading trainers with horses first up · last 12 months</span><span class="mini" id="jtfnote"></span></div>
-        <div class="pad jtctl">${tabs("jtfst", states.map((x) => [x, x === "ALL" ? "All states" : x]), S.fstate)}
+        <div class="pad jtctl">${stTabs("jtfst", S.fstate)}
           <label class="mini">at least <select id="jtfmin">${[5, 10, 20, 30].map((n) => `<option${n === S.fmin ? " selected" : ""}>${n}</option>`).join("")}</select> first-up runners</label></div>
         <div class="tablewrap"><table class="rtable"><thead id="jtfh"></thead><tbody id="jtfb"></tbody></table></div>
         <p class="note pad">First up = the horse's first run back after 12 weeks or more off (debuts aren't counted). "Overall" is the trainer's record with all runners, so you can see who does better off a spell.</p></section>`;
@@ -2346,20 +2352,21 @@
       const st = lsort || { k: key, d: -1 }, col = C.find((c) => c[0] === st.k) || C[1];
       // only people with 50+ in the last 12 months (no one who's barely ridden or stopped), and a full window
       // picnic riders have far fewer rides: 10+ in 12 months, and whatever they have in the window
-      const pic = S.region === "picnic", need = pic ? 10 : minFor[S.win];
+      const pic = S.region === "picnic" && !isEU(S.state), need = pic ? 10 : minFor[S.win];
+      $("#jtreg").hidden = isEU(S.state);
       const ok = L.rows.filter((x) => pic ? x.y.r >= 10 : x.y.r >= 50 && (S.win === "y" ? x.y.r : x[S.win].r) >= need);
       const list = ok.sort((a, b) => { const p = col[1](a), q = col[1](b); return (typeof p === "string" ? String(p).localeCompare(String(q)) : p - q) * st.d || b.y.w - a.y.w; });
       $("#jtlh").innerHTML = `<tr><th>#</th>${C.map((c) => `<th class="${c[3] || ""} sortable" data-k="${esc(c[0])}">${esc(c[0])}${c[0] === col[0] ? (st.d < 0 ? " ▾" : " ▴") : ""}</th>`).join("")}</tr>`;
       $("#jtlb").innerHTML = list.slice(0, 50).map((x, i) => `<tr><td class="mini">${i + 1}</td>${C.map((c) => `<td class="${c[3] || ""}">${c[2](x)}</td>`).join("")}</tr>`).join("")
         || `<tr><td colspan="${C.length + 1}">Nobody with ${need}+ ${S.who === "jockey" ? "rides" : "runners"} here.</td></tr>`;
-      $("#jthead").textContent = `Who's hot · ${S.who === "jockey" ? "jockeys" : "trainers"}${S.state === "ALL" ? "" : " · " + S.state}${S.region === "metro" ? " · metro" : S.region === "other" ? " · non-metro" : S.region === "picnic" ? " · picnic meetings" : ""}`;
+      $("#jthead").textContent = `Who's hot · ${S.who === "jockey" ? "jockeys" : "trainers"}${S.state === "ALL" ? "" : " · " + stName(S.state)}${isEU(S.state) ? "" : S.region === "metro" ? " · metro" : S.region === "other" ? " · non-metro" : S.region === "picnic" ? " · picnic meetings" : ""}`;
       $("#jtnote").textContent = `Top 50 of ${ok.length}`;
       $("#jtmin").textContent = need;
       $$("#jtlh th.sortable").forEach((th) => th.onclick = () => { const k = th.dataset.k; lsort = { k, d: lsort && lsort.k === k ? -lsort.d : k === "Name" ? 1 : -1 }; drawL(); });
     };
     const loadL = async () => { $("#jtlb").innerHTML = `<tr><td colspan="12" class="mini">Loading…</td></tr>`;
       L = null;
-      for (let i = 1; i <= 3 && !L; i++) { try { L = await get(`/api/jt-leaders?v=3&who=${S.who}&state=${S.state}&region=${S.region}`); }
+      for (let i = 1; i <= 3 && !L; i++) { try { L = await get(`/api/jt-leaders?v=4&who=${S.who}&state=${S.state}&region=${isEU(S.state) ? "all" : S.region}`); }
         catch (e) { if (i === 3) { $("#jtlb").innerHTML = `<tr><td colspan="12">Couldn't load that just now. Try again in a minute.<div class="mini">Server said: ${esc(e.message || String(e))}</div></td></tr>`; return; }
           $("#jtlb").innerHTML = `<tr><td colspan="12" class="mini">Adding up the year's results… (${i + 1} of 3)</td></tr>`; await new Promise((ok) => setTimeout(ok, 2000 * i)); } }
       drawL(); };
@@ -2376,15 +2383,15 @@
       const list = ok.sort((a, b) => { const p = col[1](a), q = col[1](b); return (typeof p === "string" ? String(p).localeCompare(String(q)) : p - q) * st.d || b.w - a.w; });
       $("#jtch").innerHTML = `<tr><th>#</th>${C.map((c) => `<th class="${c[3] || ""} sortable" data-k="${esc(c[0])}">${esc(c[0])}${c[0] === col[0] ? (st.d < 0 ? " ▾" : " ▴") : ""}</th>`).join("")}</tr>`;
       $("#jtcb").innerHTML = list.slice(0, 50).map((x, i) => `<tr><td class="mini">${i + 1}</td>${C.map((c) => `<td class="${c[3] || ""}">${c[2](x)}</td>`).join("")}</tr>`).join("")
-        || `<tr><td colspan="${C.length + 1}">No combinations with ${S.cmin}+ runners together${S.cstate === "ALL" ? "" : " in " + S.cstate}.</td></tr>`;
-      $("#jtcnote").textContent = `Top 50 of ${ok.length}${S.cat ? " (each at one track)" : ""}${S.cstate === "ALL" ? "" : " · " + S.cstate}`;
+        || `<tr><td colspan="${C.length + 1}">No combinations with ${S.cmin}+ runners together${S.cstate === "ALL" ? "" : " in " + stName(S.cstate)}.</td></tr>`;
+      $("#jtcnote").textContent = `Top 50 of ${ok.length}${S.cat ? " (each at one track)" : ""}${S.cstate === "ALL" ? "" : " · " + stName(S.cstate)}`;
       $$("#jtch th.sortable").forEach((th) => th.onclick = () => { const k = th.dataset.k; csort = { k, d: csort && csort.k === k ? -csort.d : /Jockey|Trainer|Track/.test(k) ? 1 : -1 }; drawC(); });
     };
     const loadC = async () => { $("#jtcb").innerHTML = `<tr><td colspan="10" class="mini">Loading…</td></tr>`;
       // the year's combinations are added up a couple of months at a time the first time: keep asking until they're all in
       Cb = null; let fails = 0;
       for (let k = 0; k < 30 && !Cb; k++) {
-        let r; try { r = await get(`/api/jt-combos?v=4&state=${S.cstate}${S.cat ? "&at=1" : ""}`); }
+        let r; try { r = await get(`/api/jt-combos?v=5&state=${S.cstate}${S.cat ? "&at=1" : ""}`); }
         catch (e) { if (++fails >= 3) { $("#jtcb").innerHTML = `<tr><td colspan="10">Couldn't load that just now. Try again in a minute.<div class="mini">Server said: ${esc(e.message || String(e))}</div></td></tr>`; return; }
           await new Promise((ok) => setTimeout(ok, 5000 * fails)); continue; }
         if (r && r.building) { $("#jtcb").innerHTML = `<tr><td colspan="10" class="mini">Adding up the year's combinations, month by month… ${r.done} of ${r.of} months done.</td></tr>`;
@@ -2407,14 +2414,14 @@
       const list = ok.sort((a, b) => { const p = col[1](a), q = col[1](b); return (typeof p === "string" ? String(p).localeCompare(String(q)) : p - q) * st.d || b.w - a.w; });
       $("#jtfh").innerHTML = `<tr><th>#</th>${C.map((c) => `<th class="${c[3] || ""} sortable" data-k="${esc(c[0])}">${esc(c[0])}${c[0] === col[0] ? (st.d < 0 ? " ▾" : " ▴") : ""}</th>`).join("")}</tr>`;
       $("#jtfb").innerHTML = list.slice(0, 50).map((x, i) => `<tr><td class="mini">${i + 1}</td>${C.map((c) => `<td class="${c[3] || ""}">${c[2](x)}</td>`).join("")}</tr>`).join("")
-        || `<tr><td colspan="${C.length + 1}">No trainers with ${S.fmin}+ first-up runners${S.fstate === "ALL" ? "" : " in " + S.fstate}.</td></tr>`;
-      $("#jtfnote").textContent = `Top 50 of ${ok.length}${S.fstate === "ALL" ? "" : " · " + S.fstate}`;
+        || `<tr><td colspan="${C.length + 1}">No trainers with ${S.fmin}+ first-up runners${S.fstate === "ALL" ? "" : " in " + stName(S.fstate)}.</td></tr>`;
+      $("#jtfnote").textContent = `Top 50 of ${ok.length}${S.fstate === "ALL" ? "" : " · " + stName(S.fstate)}`;
       $$("#jtfh th.sortable").forEach((th) => th.onclick = () => { const k = th.dataset.k; fsort = { k, d: fsort && fsort.k === k ? -fsort.d : k === "Trainer" ? 1 : -1 }; drawF(); });
     };
     const loadF = async () => { $("#jtfb").innerHTML = `<tr><td colspan="10" class="mini">Loading…</td></tr>`;
       F = null; let fails = 0;
       for (let k = 0; k < 60 && !F; k++) {
-        let r; try { r = await get(`/api/jt-firstup?v=2&state=${S.fstate}`); }
+        let r; try { r = await get(`/api/jt-firstup?v=3&state=${S.fstate}`); }
         catch (e) { if (++fails >= 3) { $("#jtfb").innerHTML = `<tr><td colspan="10">Couldn't load that just now. Try again in a minute.<div class="mini">Server said: ${esc(e.message || String(e))}</div></td></tr>`; return; }
           await new Promise((ok) => setTimeout(ok, 5000 * fails)); continue; }
         if (r && r.building) { $("#jtfb").innerHTML = `<tr><td colspan="10" class="mini">Adding up the year's first-up runners, a fortnight at a time… ${r.done} of ${r.of} done.</td></tr>`;
