@@ -1644,17 +1644,21 @@
     return ` <span class="fastic" title="${esc(`Fast last ${what}: +${f.L.toFixed(1)}L quicker than the average winning time there – ${fastFin(f).replace(/<[^>]+>/g, "")} at ${where}, ${parseInt(f.distance, 10)}m in ${f.time}${f.going ? " (" + f.going + ")" : ""}`)}">⏱️${f.kind === "trial" ? "<small>T</small>" : ""}</span>`; };
 
   // Sporting Almanac ratings: a number for every Australian flat run (1 point = 0.5kg, about the benchmark scale)
-  const RATE = {}, rateAsked = {};
+  const RATE = {}, rateAsked = {}, OFFICIAL = {};
+  // a horse's official handicap rating going into a race on this date: the field's figure for that day, else its latest before
+  const officialOf = (k, date) => { const L = OFFICIAL[k] || []; const x = L.find((o) => o[0] === date) || L.find((o) => o[0] < (date || "9999")); return x ? { v: x[1], date: x[0] } : null; };
   const rateKey = (h) => `${String(h.track || "").toUpperCase()}|${h.date}|${h.race}|${h.horse_key || horseKey(h.horse)}`;
   function loadRatings(keys) {
     keys = [...new Set(keys.flatMap((k) => [k, ...(AKA[k] || [])]).filter((k) => k && !(k in rateAsked)))];
     if (!keys.length) return Promise.resolve();
     keys.forEach((k) => rateAsked[k] = 0);
     const parts = []; for (let i = 0; i < keys.length; i += 60) parts.push(keys.slice(i, i + 60));
-    return Promise.all(parts.map((p) => get(`/api/ratings?keys=${encodeURIComponent(JSON.stringify(p))}`).then((x) => {
+    return Promise.all(parts.map((p) => Promise.all([get(`/api/ratings?keys=${encodeURIComponent(JSON.stringify(p))}`).then((x) => {
       ((x && x.rows) || []).forEach(([t, d, n, k, v, l]) => RATE[`${String(t).toUpperCase()}|${d}|${n}|${k}`] = { v, l });
-      p.forEach((k) => rateAsked[k] = 1);
-    }).catch(() => {}))).then(() => {});
+    }).catch(() => {}),
+      // official handicap ratings (Racing Australia), newest first
+      get(`/api/official?keys=${encodeURIComponent(JSON.stringify(p))}`).then((x) => Object.assign(OFFICIAL, x || {})).catch(() => {})])
+      .then(() => p.forEach((k) => rateAsked[k] = 1)))).then(() => {});
   }
   const rtgOf = (h) => RATE[rateKey(h)] || null;
   const rtgTxt = (h) => { const x = rtgOf(h); return x ? String(x.v) : "—"; };
@@ -1698,13 +1702,14 @@
   }
   function rtgFieldCell(r, F, loaded) {
     if (isScr(r)) return "<td></td>";
-    const x = F[r.horse_key];
-    if (!x) return `<td class="mini" title="${loaded ? "No rated run in the last 12 months (first starter, or none in Australia)" : "Loading ratings…"}">${loaded ? "—" : "…"}</td>`;
+    const x = F[r.horse_key], off = officialOf(r.horse_key, r.date);
+    const offLine = off ? `<div class="mini offrtg" title="Official handicap rating (Racing Australia)${off.date === r.date ? " in today's field" : ", as at " + fmtDate(off.date)}">Official ${off.v}</div>` : "";
+    if (!x) return `<td class="mini" title="${loaded ? "No rated run in the last 12 months (first starter, or none in Australia)" : "Loading ratings…"}">${loaded ? "—" : "…"}${offLine}</td>`;
     const w = carried(r);
     if (x.trial) return `<td class="rtgcell rtgtrial${x.rank === 1 ? " rtgbest" : ""}" title="Trial rating ${x.mark}: no rated race yet, so this comes from its last ${esc(x.trial.where)} (${posLabel({ position: x.trial.pos })}, ${x.trial.L > 0 ? "+" : ""}${x.trial.L}L against the average trial winner there, from ${esc(x.trial.how)}). A rough guide until it races.${w ? ` Adjusted for today's ${w}kg: ${Math.round(x.adj)}.` : ""}">
-      <b>${x.mark}</b> <span class="rtgrank t">Trial</span>${x.rank <= 3 && x.of >= 3 ? ` <span class="rtgrank r${x.rank}">${x.rank === 1 ? "Top" : "#" + x.rank}</span>` : ""}</td>`;
+      <b>${x.mark}</b> <span class="rtgrank t">Trial</span>${x.rank <= 3 && x.of >= 3 ? ` <span class="rtgrank r${x.rank}">${x.rank === 1 ? "Top" : "#" + x.rank}</span>` : ""}${offLine}</td>`;
     return `<td class="rtgcell${x.rank === 1 ? " rtgbest" : ""}" title="Rating ${x.mark}: the average of its best two from its last ${x.n} run${x.n === 1 ? "" : "s"} (last start ${x.last}, best this past year ${x.best}).${w ? ` Adjusted for today's ${w}kg: ${Math.round(x.adj)}, ${x.rank === 1 ? "the best in the race" : "ranked " + x.rank + " of " + x.of}.` : ""}">
-      <b>${x.mark}</b>${x.rank <= 3 && x.of >= 3 ? ` <span class="rtgrank r${x.rank}">${x.rank === 1 ? "Top" : "#" + x.rank}</span>` : ""}<div class="mini">last ${x.last}</div></td>`;
+      <b>${x.mark}</b>${x.rank <= 3 && x.of >= 3 ? ` <span class="rtgrank r${x.rank}">${x.rank === 1 ? "Top" : "#" + x.rank}</span>` : ""}<div class="mini">last ${x.last}</div>${offLine}</td>`;
   }
 
   // days since its last run; a spell of 180+ days is highlighted
@@ -3000,7 +3005,9 @@
     else { const r = runs.find((x) => parseInt(x.horse_age, 10) > 0); if (r) age = parseInt(r.horse_age, 10) + yr(today) - yr(r.date); }
     const sex = SEX_NAME[String(info.sex || "").toUpperCase()] || "";
     const parts = [age > 0 && age < 30 ? `${age}yo` : "", sex].filter(Boolean);
-    el.innerHTML = parts.length ? `<b>${esc(parts.join(" "))}</b>${info.foaled ? ` <span class="mini">· foaled ${fmtDate(info.foaled, true)}</span>` : ""}` : "";
+    let off = null; try { const o = (await get(`/api/official?keys=${encodeURIComponent(JSON.stringify([k]))}`))[k] || []; off = o[0] || null; } catch (e) { off = null; }
+    el.innerHTML = (parts.length ? `<b>${esc(parts.join(" "))}</b>${info.foaled ? ` <span class="mini">· foaled ${fmtDate(info.foaled, true)}</span>` : ""}` : "")
+      + (off ? `${parts.length ? ` <span class="mini">·</span> ` : ""}<span class="offrtg2" title="Official handicap rating from Racing Australia, as at ${esc(fmtDate(off[0], true))}">Official rating <b>${off[1]}</b></span>` : "");
   }
   pages["horse"] = async function () {
     const name = qs("horse");

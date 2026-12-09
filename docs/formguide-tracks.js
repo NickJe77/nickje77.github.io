@@ -1,6 +1,10 @@
 // Track codes -> [name, state or country, type]. Edit freely: unknown codes show as the code.
 // Types: Metro, Provincial, Country, International.
 window.TRACKS = {
+  "BBT": ["Burrumbeet", "VIC", "Country"],
+  "CTRN": ["Cranbourne Training Centre", "VIC", "Provincial"],
+  "HDON": ["Halidon", "SA", "Country"],
+  "SCSI": ["Sunshine Coast Inner", "QLD", "Provincial"],
   "ABNY": ["Albany", "WA", "Country"],
   "ABU": ["Abu Dhabi", "UAE", "International"],
   "ADBY": ["Adaminaby", "NSW", "Picnic"],
