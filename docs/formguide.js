@@ -1857,6 +1857,20 @@
       [avgs, WO] = await Promise.all([get(`/api/avgtimes?table=trials&tracks=${encodeURIComponent(m.track)}`).catch(() => ({})),
         get(`/api/trial-winners-out?track=${encodeURIComponent(m.track)}&date=${data.date}`).catch(() => WO)]);
       const heats = groupBy(runs, (r) => r.race), nums = Object.keys(heats).map(Number).sort((a, b) => a - b);
+      // age and sex after each name: "3yo Filly" (age at the trial; sex from the horse details the helper saves)
+      const HI = {}; const hk = [...new Set(runs.map((r) => r.horse_key).filter(Boolean))];
+      await Promise.all(Array.from({ length: Math.ceil(hk.length / 150) }, (_, i) => get(`/api/horse-info?keys=${encodeURIComponent(JSON.stringify(hk.slice(i * 150, i * 150 + 150)))}`)
+        .then((x) => Object.assign(HI, x || {})).catch(() => {})));
+      // each horse's race record going into the trial ("unraced" for a horse yet to start)
+      const CR = {};
+      await Promise.all(Array.from({ length: Math.ceil(hk.length / 150) }, (_, i) => get(`/api/careers?before=${data.date}&keys=${encodeURIComponent(JSON.stringify(hk.slice(i * 150, i * 150 + 150)))}`)
+        .then((x) => Object.assign(CR, x || {})).catch(() => {})));
+      const careerTxt = (r) => { const c = CR[r.horse_key]; return c && c[0] ? `${c[0]}: ${c[1]}-${c[2]}-${c[3]}` : "unraced"; };
+      const seasonOf = (iso) => +iso.slice(5, 7) >= 8 ? +iso.slice(0, 4) : +iso.slice(0, 4) - 1;
+      const ageSex = (r) => { const i = HI[r.horse_key] || {}, a = parseInt(r.horse_age, 10) || (i.foaled ? seasonOf(r.date) - seasonOf(i.foaled) : 0), sx = SEX_NAME[String(i.sex || "").toUpperCase()];
+        const t = [a > 0 && a < 30 ? a + "yo" : "", sx ? sx.toLowerCase() : ""].filter(Boolean).join(" ");
+        const all = [t, careerTxt(r)].filter(Boolean).join(" · ");
+        return all ? ` <span class="agesx" title="Age and sex at the trial · race record going into it (starts: wins-seconds-thirds)">${esc(all)}</span>` : ""; };
       // winners out of each heat: the trial runner's later race wins (same-name horses left out), first win shown
       const wonSince = new Map();
       runs.forEach((r) => {
@@ -1881,7 +1895,7 @@
         ${dists.map((dd) => { const L = byDist[dd].sort((a, b) => timeSecs(a.finish_time) - timeSecs(b.finish_time)).slice(0, 3), nh = new Set(byDist[dd].map((r) => r.race)).size;
           return `<div class="bestdist"><h4>${dd}m <span class="mini">· ${nh} heat${nh === 1 ? "" : "s"}, ${byDist[dd].length} runners</span></h4>
             <div class="tablewrap"><table><thead><tr><th></th><th class="name">Horse</th><th>Heat</th><th>Time</th><th title="Lengths faster (+) or slower (−) than the average trial winner over this track, distance and going">Average</th><th class="name">Trainer</th></tr></thead><tbody>
-            ${L.map((r, i) => `<tr class="${i === 0 ? "winner" : ""}"><td><b>${i + 1}</b></td><td class="name">${r.silk ? `<img class="silk" src="${esc(r.silk)}" alt="" loading="lazy">` : ""}<a href="${horseURL(r.horse)}">${esc(r.horse)}</a>${tStar(r.horse)}</td>
+            ${L.map((r, i) => `<tr class="${i === 0 ? "winner" : ""}"><td><b>${i + 1}</b></td><td class="name">${r.silk ? `<img class="silk" src="${esc(r.silk)}" alt="" loading="lazy">` : ""}<a href="${horseURL(r.horse)}">${esc(r.horse)}</a>${ageSex(r)}${tStar(r.horse)}</td>
               <td><a href="#heat${r.race}">Heat ${r.race}</a> <span class="mini">${pos(r) ? posLabel(r) : ""}</span></td><td><b>${tShow(r)}</b></td>${vsAverage(r, avgs, "trials")}<td class="name">${personLink("trainer", r.trainer)}</td></tr>`).join("")}
             </tbody></table></div></div>`; }).join("")}</section>` : "";
       cardBox.innerHTML = `<p><a href="?date=${data.date}" id="tback">← All trial venues on ${esc(fmtDate(data.date, true))}</a></p>` + best + nums.map((n) => {
@@ -1904,7 +1918,7 @@
           <th title="Lengths faster (+) or slower (−) than the average trial winner over this track, distance and going">Average</th><th>Jockey</th><th>Trainer</th></tr></thead><tbody>
           ${H.map((r) => { const p = pos(r);
             return `<tr class="${p === 1 ? "winner" : ""}"><td><b>${p ? posLabel(r) : dash(r.position)}</b></td>
-              <td class="name">${r.silk ? `<img class="silk" src="${esc(r.silk)}" alt="" loading="lazy">` : ""}<a href="${horseURL(r.horse)}">${esc(r.horse)}</a>${tStar(r.horse)}${wonSince.has(r) ? ` <span class="pill wonsince" title="Won ${wonSince.get(r).n} race${wonSince.get(r).n > 1 ? "s" : ""} since">W since</span>` : ""}</td>
+              <td class="name">${r.silk ? `<img class="silk" src="${esc(r.silk)}" alt="" loading="lazy">` : ""}<a href="${horseURL(r.horse)}">${esc(r.horse)}</a>${ageSex(r)}${tStar(r.horse)}${wonSince.has(r) ? ` <span class="pill wonsince" title="Won ${wonSince.get(r).n} race${wonSince.get(r).n > 1 ? "s" : ""} since">W since</span>` : ""}</td>
               <td>${p === 1 ? "—" : r.margin ? esc(r.margin) + "L" : "—"}</td>
               <td>${runTime(r.finish_time) === "—" ? "—" : /time_estimated/.test(r.extra || "") ? `<span title="Worked out from the winner's time and the margin (0.17s a length)">≈${runTime(r.finish_time)}</span>` : runTime(r.finish_time)}</td>
               ${vsAverage(r, avgs, "trials")}<td>${personLink("jockey", r.jockey)}</td><td>${personLink("trainer", r.trainer)}</td></tr>`; }).join("")}
