@@ -1415,13 +1415,12 @@
       const out = $("[data-simout]", simEl); if (!out) return;
       const fair = (p) => p >= 0.5 ? "$" + (100 / p >= 10 ? Math.round(100 / p) : (100 / p).toFixed(2)) : "—";
       out.innerHTML = `<div class="simtrack ${cw ? "cw" : ""}" data-anim></div>
-        <div class="tablewrap"><table><thead><tr><th>Projected</th><th class="name">Horse</th><th>Margin</th><th>Win %</th><th title="100 ÷ win %: the price that's fair if the map is right">Fair price</th>${other ? "<th title='Win % on Our Map'>vs Our Map</th>" : ""}<th>Top 3 %</th><th>Avg finish</th>${actual ? "<th>Actual</th><th>SP</th>" : ""}<th class="name">Why</th></tr></thead><tbody>
+        <div class="tablewrap"><table><thead><tr><th>Projected</th><th class="name">Horse</th><th>Margin</th><th>Win %</th><th title="100 ÷ win %: the price that's fair if the map is right">Fair price</th>${other ? "<th title='Win % on Our Map'>vs Our Map</th>" : ""}<th>Top 3 %</th><th>Avg finish</th>${actual ? "<th>Actual</th><th>SP</th>" : ""}</tr></thead><tbody>
         ${order.map((x, i) => { const dv = other && other[x.r.horse_key] !== undefined ? x.winPct - other[x.r.horse_key] : null;
           return `<tr class="${i === 0 ? "win" : ""}"><td><b>${posLabel({ position: String(i + 1) })}</b></td><td class="name"><span class="horsecell">${silk(x.r)}${x.r.number ? esc(x.r.number) + ". " : ""}${esc(x.r.horse)}</span></td>
           <td>${i ? x.margin.toFixed(1) + "L" : "—"}</td><td><b>${x.winPct.toFixed(0)}%</b></td><td>${fair(x.winPct)}</td>
           ${other ? `<td class="${dv > 1 ? "up" : dv < -1 ? "down" : ""}">${dv === null ? "—" : (dv > 0 ? "+" : "") + dv.toFixed(0)}</td>` : ""}
-          <td>${x.top3Pct.toFixed(0)}%</td><td>${x.avgPos.toFixed(1)}</td>${actual ? `<td>${posLabel(x.r)}</td><td>${dash(x.r.starting_odds)}</td>` : ""}
-          <td class="name mini">${esc(x.notes.join(" · "))}</td></tr>`; }).join("")}</tbody></table></div>
+          <td>${x.top3Pct.toFixed(0)}%</td><td>${x.avgPos.toFixed(1)}</td>${actual ? `<td>${posLabel(x.r)}</td><td>${dash(x.r.starting_odds)}</td>` : ""}</tr>`; }).join("")}</tbody></table></div>
         <p class="pad note" style="padding-top:6px">A guide, not a tip. ${useRatings ? "Each horse starts from its Sporting Almanac rating at today's weight" : "Too few of this field have ratings yet, so each horse starts from its recent form"}, then gains or loses lengths for its spot in the run and the pace,
           the ground it covers wide, ${pat ? "how that spot and barrier have gone here, " : ""}and some racing luck. Win % = how often it won the 2,000 runs. ${view === "our" ? "Build your own in My Map to see what changes." : ""}
           <button data-replay class="filter">↻ Replay</button></p>`;
