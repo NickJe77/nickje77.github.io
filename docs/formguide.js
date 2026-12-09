@@ -614,6 +614,9 @@
     const g = String(r.race_grade || "").toUpperCase(); if (/^(G[123]|LR)$/.test(g)) return g;
     const t = `${r.class || ""} ${r.race_name || ""}`;
     let m = t.match(/\b(?:BM|Benchmark)\s*(\d{2,3})\b/i); if (m) return "BM" + m[1];
+    // Britain calls Group and Listed races "Class 1": the race name says which
+    m = t.match(/\bGroup\s*([123])\b|\bG([123])\)/i); if (m) return "G" + (m[1] || m[2]);
+    if (/\blisted\b/i.test(t)) return "LR";
     m = t.match(/\bClass\s*(\d)\b|\bCL\s*(\d)\b/i); if (m) return "C" + (m[1] || m[2]);
     m = t.match(/\b(?:Rating|RTG|Rated)\s*(\d+\s*-\s*\d+)/i); if (m) return "R" + m[1].replace(/\s+/g, "");
     m = t.match(/\bGroup\s*([123])\b/i); if (m) return "G" + m[1];
@@ -1551,10 +1554,18 @@
       <span class="mini">${fmtDate(x.date)} ${esc(track(x.track).name)} R${x.race}</span> · ${esc(x.text)}</div>`).join("")}</div>` : "";
   };
   const vetChips = (r, prior) => vetFlags(r, prior).map((f) => `<span class="vetchip v-${f.k}" title="${esc(`Last start, ${fmtDate(f.last.date)} ${track(f.last.track).name} R${f.last.race}: ${f.last.text}`)}">${VET_KIND[f.k][0]} ${VET_KIND[f.k][1]} last start${f.k === "bled" && f.n > 1 ? ` (bled ${f.n} times)` : ""}</span>`).join("");
+  const fastWait = {};               // requests still on their way: a second caller waits for them rather than drawing too soon
   function loadFast(d, runs) {
-    const keys = [...new Set(runs.filter((r) => !isScr(r)).map((r) => r.horse_key).filter((k) => k && !(d + "|" + k in fastAsked)))];
-    if (!keys.length) return Promise.resolve();
+    const mine = [...new Set(runs.filter((r) => !isScr(r)).map((r) => r.horse_key).filter(Boolean))];
+    const keys = mine.filter((k) => !(d + "|" + k in fastAsked));
+    const waiting = [...new Set(mine.filter((k) => fastWait[d + "|" + k]).map((k) => fastWait[d + "|" + k]))];
+    if (!keys.length) return Promise.all(waiting).then(() => {});
     keys.forEach((k) => fastAsked[d + "|" + k] = 1);
+    const p = loadFastNow(d, keys).finally(() => keys.forEach((k) => delete fastWait[d + "|" + k]));
+    keys.forEach((k) => fastWait[d + "|" + k] = p);
+    return Promise.all([p, ...waiting]).then(() => {});
+  }
+  function loadFastNow(d, keys) {
     // every runner's last start (or trial), win or lose, rated against the average winning time there: the same
     // "vs average" figure as the form tables. +3 lengths or better is a fast run, whatever its finishing position.
     return get(`/api/fast-flags?date=${d}&keys=${encodeURIComponent(JSON.stringify(keys))}`).then(async (f) => {
@@ -1568,6 +1579,9 @@
         v.L = B.a && B.a.n >= 3 && t !== null ? Math.round((B.a.avg - t) / SECS_PER_LENGTH * 10) / 10 : null;
         v.avg = B.a ? B.a.avg : null; v.avgN = B.a ? B.a.n : 0;
         v.flagged = v.L !== null && v.L >= FAST_MIN;
+        // the winner's figure, for a horse with no time of its own (trials often only time the winner)
+        const wt = timeSecs(v.winner_time || (parseInt(v.position, 10) === 1 ? v.time : ""));
+        v.LW = B.a && B.a.n >= 3 && wt !== null ? Math.round((B.a.avg - wt) / SECS_PER_LENGTH * 10) / 10 : null;
         FAST[d + "|" + k] = v;
       });
     }).catch(() => {});
@@ -1638,9 +1652,26 @@
   }
   // carrying 1kg more costs 2 points: the horse's rating adjusted for what it carries today (claims taken off)
   const carried = (r) => { const w = num(r.weight); return w ? w - (num(r.claim) || 0) : null; };
+  // a horse with no rated run yet (first starter, or form only overseas): a rough rating from its last trial or jump-out
+  // (past 6 months), from how quick it was against the average trial winner there. The average trial winner reads as
+  // about a 58 (a fair maiden); each length quicker is worth 1.3 points (half a race length: nobody's flat out in a trial).
+  // A horse without a time of its own: the winner's figure less its margin (or, with no margin, 1.5 lengths a place).
+  function trialMark(r) {
+    const f = FAST[r.date + "|" + r.horse_key];
+    if (!f || f.kind !== "trial") return null;
+    const p = parseInt(f.position, 10), mg = parseFloat(String(f.margin || "").replace(/[^\d.]/g, ""));
+    let L = f.L, how = "its own time";
+    if (L === null || L === undefined) {
+      if (f.LW === null || f.LW === undefined || !(p >= 1)) return null;
+      L = p === 1 ? f.LW : f.LW - (mg >= 0 ? mg : Math.min(8, 1.5 * (p - 1)));
+      how = p === 1 ? "its winning time" : mg >= 0 ? `the winner's time less its ${mg}L margin` : `the winner's time less about ${Math.min(8, 1.5 * (p - 1))}L for finishing ${posLabel({ position: p })}`;
+    }
+    const v = Math.max(35, Math.min(85, Math.round(58 + 1.3 * L)));
+    return { mark: v, last: v, best: v, n: 0, trial: { L: Math.round(L * 10) / 10, how, where: `${/jump/i.test(f.race_name || "") ? "jump-out" : "trial"} at ${track(f.track, f).name} ${fmtDate(f.date)}`, pos: p } };
+  }
   function fieldRatings(runs, history) {
     const out = {};
-    runs.filter((r) => !isScr(r)).forEach((r) => { const m = markOf(history[r.horse_key], r.date); if (!m) return;
+    runs.filter((r) => !isScr(r)).forEach((r) => { const m = markOf(history[r.horse_key], r.date) || trialMark(r); if (!m) return;
       const w = carried(r); out[r.horse_key] = { ...m, adj: m.mark - (w ? 2 * (w - 58) : 0) }; });
     const order = Object.entries(out).sort((a, b) => b[1].adj - a[1].adj);
     order.forEach(([k, x], i) => { x.rank = i + 1; x.of = order.length; });
@@ -1651,6 +1682,8 @@
     const x = F[r.horse_key];
     if (!x) return `<td class="mini" title="${loaded ? "No rated run in the last 12 months (first starter, or none in Australia)" : "Loading ratings…"}">${loaded ? "—" : "…"}</td>`;
     const w = carried(r);
+    if (x.trial) return `<td class="rtgcell rtgtrial${x.rank === 1 ? " rtgbest" : ""}" title="Trial rating ${x.mark}: no rated race yet, so this comes from its last ${esc(x.trial.where)} (${posLabel({ position: x.trial.pos })}, ${x.trial.L > 0 ? "+" : ""}${x.trial.L}L against the average trial winner there, from ${esc(x.trial.how)}). A rough guide until it races.${w ? ` Adjusted for today's ${w}kg: ${Math.round(x.adj)}.` : ""}">
+      <b>${x.mark}</b> <span class="rtgrank t">Trial</span>${x.rank <= 3 && x.of >= 3 ? ` <span class="rtgrank r${x.rank}">${x.rank === 1 ? "Top" : "#" + x.rank}</span>` : ""}</td>`;
     return `<td class="rtgcell${x.rank === 1 ? " rtgbest" : ""}" title="Rating ${x.mark}: the average of its best two from its last ${x.n} run${x.n === 1 ? "" : "s"} (last start ${x.last}, best this past year ${x.best}).${w ? ` Adjusted for today's ${w}kg: ${Math.round(x.adj)}, ${x.rank === 1 ? "the best in the race" : "ranked " + x.rank + " of " + x.of}.` : ""}">
       <b>${x.mark}</b>${x.rank <= 3 && x.of >= 3 ? ` <span class="rtgrank r${x.rank}">${x.rank === 1 ? "Top" : "#" + x.rank}</span>` : ""}<div class="mini">last ${x.last}</div></td>`;
   }
