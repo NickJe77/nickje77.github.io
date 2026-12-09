@@ -514,10 +514,13 @@
   const isHKTrack = (code, x) => { const t = track(code, x || {}); return /^(HK|HKG|HONG KONG)$/i.test(String(t.state || "")) || /sha tin|happy valley/i.test(t.name || ""); };
   // a Hong Kong horse's earlier (Australian / NZ) name, under its name in the field
   const wasLine = (r) => AKANAME[r.horse_key] ? `<div class="mini hkwas">was <a href="${horseURL(AKANAME[r.horse_key])}">${esc(AKANAME[r.horse_key])}</a></div>` : "";
-  const personURL = (type, n) => `person.html?${type === "trainer" ? "trainer" : "jockey"}=${encodeURIComponent(n)}`;
+  const personURL = (type, n) => `person.html?${type === "trainer" ? "trainer" : "jockey"}=${encodeURIComponent(fixName(n))}`;
   // people's names without middle initials: "Fred W Kersley" -> "Fred Kersley" (each partner in "A & B" on its own).
   // Only what's shown changes; links and lookups still use the full name.
-  const pname = (n) => juniorFix(String(n || "")).split(/(\s*&\s*|\s*,\s*)/).map((part, i) => {
+  // names a feed spells wrong, shown (and linked) the right way
+  const NAME_FIX = { "f graffal": "F Graffard" };
+  const fixName = (n) => NAME_FIX[String(n || "").trim().toLowerCase().replace(/\s+/g, " ")] || n;
+  const pname = (n) => juniorFix(String(fixName(n) || "")).split(/(\s*&\s*|\s*,\s*)/).map((part, i) => {
     if (i % 2) return part;
     const w = part.trim().split(/\s+/);
     return w.length < 3 ? part : [w[0], ...w.slice(1, -1).filter((x) => !/^[A-Za-z]\.?$/.test(x)), w[w.length - 1]].join(" ");
@@ -1296,7 +1299,7 @@
   const mapKey = (r) => `${r.track}|${r.date}|${r.race}`;
 
   // upcoming field table (shared by meeting and race pages)
-  const FIELD_HEAD = `<tr class="fieldhead"><th>No.</th><th class="name">Horse</th><th title="Last 5 starts, most recent on the right (x = a spell, 0 = 10th or worse)">Last 5</th><th>Barrier</th><th>Weight</th><th title="Sporting Almanac rating: the average of its best two from its last four runs (past 12 months). 1 point = 0.5kg, so it reads like a benchmark: 64 is about a BM64 horse. Top / #2 / #3 rank the field after adjusting for the weight each carries today. Hover for more">Rating</th><th>Jockey</th><th>Trainer</th><th title="Form out of each runner's last start: how that race's field has gone since. The figure is how many have won. Click to sort, most first; hover it for every runner's next run, winners first">Form Out</th><th>Career</th><th>At Dist</th><th title="Its record in races of the same class as today's (e.g. BM56 races for a BM56)">This Class</th><th title="Record on each track rating it has raced on. Today's rating is first, in bold (F Firm, G Good, S Soft, H Heavy, Syn Synthetic)">Going</th><th>Days</th><th title="Your own rated price for each runner. Saved in this browser. The % under it is the chance that price means (100 ÷ price); the total is at the bottom">My Price</th><th>Blackbook</th></tr>`;
+  const FIELD_HEAD = `<tr class="fieldhead"><th>No.</th><th class="name">Horse</th><th title="Last 5 starts, most recent on the right (x = a spell, 0 = 10th or worse)">Last 5</th><th>Barrier</th><th>Weight</th><th title="Sporting Almanac rating: the average of its best two from its last four runs (past 12 months). 1 point = 0.5kg, so it reads like a benchmark: 64 is about a BM64 horse. Top / #2 / #3 rank the field after adjusting for the weight each carries today. Hover for more">Rating</th><th>Jockey</th><th>Trainer</th><th title="Form out of each runner's last start: winners from the horses that have run since (1 from 6 = six have run again, one won). Click to sort, most winners first; hover it for every runner's next run">Form Out</th><th>Career</th><th>At Dist</th><th title="Its record in races of the same class as today's (e.g. BM56 races for a BM56)">This Class</th><th title="Record on each track rating it has raced on. Today's rating is first, in bold (F Firm, G Good, S Soft, H Heavy, Syn Synthetic)">Going</th><th>Days</th><th title="Your own rated price for each runner. Saved in this browser. The % under it is the chance that price means (100 ÷ price); the total is at the bottom">My Price</th><th>Blackbook</th></tr>`;
   // ---- "My Price": your own rated market. 100 ÷ price = the chance it means; all runners added up = your market %
   // (a bookmaker's market adds up to more than 100% - that's their margin; a fair market of your own is 100%)
   const MYP = "tsa-myprices";
@@ -1383,7 +1386,8 @@
           // the figure: how many of the rest of that field have run since; winners among them alongside
           const others = (x.field || []).filter((h) => !c.dataset.self || nameKey(h.horse || "") !== c.dataset.self);
           const ran = others.filter((h) => h.next).length, of = others.length || Math.max(0, (x.starters || 1) - 1);
-          c.innerHTML = `<b>${ran}</b><span class="mini"> of ${of} ran</span>${w.length ? ` <span class="lswyes lswn">${w.length}W</span>` : ""}`;
+          // "1 from 6": winners from the horses that have run since
+          c.innerHTML = `<b class="${w.length ? "lswyes" : ""}">${w.length}</b><span class="mini"> from ${ran}</span>`;
           c.dataset.ran = String(ran); c.dataset.won = String(w.length);
           c.classList.add("lswhover"); c.removeAttribute("title");
 
@@ -2643,7 +2647,7 @@
   }
   pages["person"] = async function () {
     // boxes: Jockey, Trainer, Track (any combination). Old links: ?type=jockey&name=...
-    let jq = qs("jockey"), tq = qs("trainer");
+    let jq = fixName(qs("jockey")), tq = fixName(qs("trainer"));
     if (!jq && !tq && qs("name")) { if (qs("type") === "trainer") tq = qs("name"); else jq = qs("name"); }
     const trackCodes = qs("track").split(",").filter(Boolean);
     const type = jq ? "jockey" : "trainer", name = jq || tq, withName = jq ? tq : "", other = type === "jockey" ? "trainer" : "jockey";
@@ -3629,7 +3633,7 @@
     });
     const val = (g) => { const c = g[0].cells[st.col]; if (!c) return null;
       if (st.key === "winnersout" || st.key === "formout") { if (c.dataset.ran === undefined) return null;   // "1st start", "—", still loading: last
-        return Number(c.dataset.ran) + Number(c.dataset.won || 0) / 100; }                                      // most run since first, then most winners
+        return Number(c.dataset.won || 0) + Number(c.dataset.ran) / 100; }                                      // most winners first, then most run since
       const m = c.textContent.match(/-?\d+(\.\d+)?/); return m ? Number(m[0]) : null; };
     groups.sort((a, b) => {
       if (!st.dir) return Number(a[0].dataset.ord) - Number(b[0].dataset.ord);
