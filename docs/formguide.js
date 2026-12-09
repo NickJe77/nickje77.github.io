@@ -1982,7 +1982,7 @@
     }
     $("#venue").addEventListener("change", () => showVenue($("#venue").value.trim()));
     $("#venue").addEventListener("keydown", (e) => { if (e.key === "Enter") showVenue($("#venue").value.trim()); });
-    $$("#states button").forEach((b) => b.onclick = () => { $$("#states button").forEach((x) => x.classList.toggle("active", x === b)); state = b.dataset.state; render(); });
+    $$("#states button").forEach((b) => b.onclick = () => { $$("#states button").forEach((x) => x.classList.toggle("active", x === b)); state = b.dataset.state; render(); bestFilter(state); });
     $("#q").oninput = () => data && render();
     $("#date").onchange = () => load($("#date").value);
     $("#prev").onclick = () => data && data.prev && load(data.prev);
@@ -2001,7 +2001,15 @@
   const fieldStage = (runs) => { const live = (runs || []).filter((r) => !isScr(r));
     return live.some((r) => parseInt(r.barrier, 10) > 0) ? "acceptances" : live.some((r) => num(r.weight) > 0) ? "weights" : "nominations"; };
 
-  // best of the day: the fastest winning time at each distance (1000m to 2400m, every 100m) across Australian meetings
+  // best of the day, meeting by meeting: at each track, the fastest winning time at each distance (1000m to 2400m, every
+  // 100m) and the next best over the same trip there. Times are only compared within a meeting (same track, same day).
+  let BEST_STATE = "ALL";
+  function bestFilter(state) {
+    BEST_STATE = state || "ALL";
+    $$(".bestday tbody[data-st]").forEach((tb) => tb.hidden = !(BEST_STATE === "ALL" || tb.dataset.st === BEST_STATE));
+    $$(".bestday").forEach((t) => { const any = [...t.querySelectorAll("tbody[data-st]")].some((tb) => !tb.hidden);
+      const e = t.parentNode.parentNode.querySelector(".bestnone"); if (e) e.hidden = any; });
+  }
   async function bestOfDay(d, sel = "#bestday", kind = "") {
     const box = $(sel); if (!box) return;
     box.classList.add("hidden"); box.innerHTML = "";
@@ -2013,17 +2021,23 @@
     const cls = (x) => esc(classLabel({ class: x.class, race_grade: x.race_grade, race_name: x.race_name }) || "");
     const gap = (a, b) => b ? `${(b.secs - a.secs).toFixed(2)}s` : "";
     const trials = kind === "trials", jo = (x) => /jump/i.test(String(x.race_type || x.race_name || ""));
-    box.innerHTML = `<div class="panelhead"><span>${trials ? "Best of the morning · fastest heat at each distance, all trials and jump-outs" : "Best of the day · fastest winning time at each distance"}</span><span class="mini">${fmtDate(d, true)}</span></div>
-      <div class="tablewrap"><table class="bestday"><thead><tr><th>Distance</th><th>Time</th><th class="name">Winner</th><th class="name">${trials ? "Heat" : "Race"}</th><th>${trials ? "Type" : "Class"}</th><th>Going</th><th class="name">Next best</th><th>${trials ? "Heats" : "Races"}</th></tr></thead><tbody>
-      ${rows.map((r) => { const b = r.best, n = r.next, t = track(b.track, b);
-        return `<tr><td><b>${r.distance}m</b>${b.distance !== r.distance ? `<span class="mini"> (${b.distance})</span>` : ""}</td><td><b>${runTime(b.time)}</b></td>
-          <td class="name">${b.silk ? `<img class="silk" src="${esc(b.silk)}" alt="" loading="lazy">` : ""}<a href="${horseURL(b.horse, b)}">${esc(b.horse)}</a> <span class="mini">${dash(b.sp)}</span></td>
-          <td class="name">${trials ? `<a href="trials.html?date=${d}&track=${encodeURIComponent(b.track)}#heat${b.race}">${esc(t.name)} Heat ${b.race}</a>${jo(b) ? ' <span class="pill">Jump-out</span>' : ""}` : `<a href="${raceURL({ track: b.track, date: d, race: b.race })}">${esc(t.name)} R${b.race}</a>`}</td><td>${trials ? esc(raceName(b.race_name) || "") || "—" : cls(b) || "—"}</td>
-          <td>${esc(goingShort(b.going, b.rating)) || "—"}</td>
-          <td class="name mini">${n ? `${esc(track(n.track, n).name)} ${trials ? "Heat " : "R"}${n.race} ${runTime(n.time)} <span>(+${gap(b, n)})</span>` : "—"}</td><td>${r.races}</td></tr>`; }).join("")}
-      </tbody></table></div>
-      <p class="mini" style="margin:6px 12px 10px">${trials ? "Heats" : "Races"} within 25m count for a distance (1203m goes with 1200m). Times across tracks and track ratings aren't like for like: a Heavy 8 time won't match a Good 4.</p>`;
+    const byTrack = groupBy(rows, (r) => r.track || r.best.track);
+    const order = Object.keys(byTrack).sort((a, b) => track(a, byTrack[a][0].best).name.localeCompare(track(b, byTrack[b][0].best).name));
+    const line = (r) => { const b = r.best, n = r.next;
+      return `<tr><td><b>${r.distance}m</b>${b.distance !== r.distance ? `<span class="mini"> (${b.distance})</span>` : ""}</td><td><b>${runTime(b.time)}</b></td>
+        <td class="name">${b.silk ? `<img class="silk" src="${esc(b.silk)}" alt="" loading="lazy">` : ""}<a href="${horseURL(b.horse, b)}">${esc(b.horse)}</a> <span class="mini">${dash(b.sp)}</span></td>
+        <td class="name">${trials ? `<a href="trials.html?date=${d}&track=${encodeURIComponent(b.track)}#heat${b.race}">Heat ${b.race}</a>${jo(b) ? ' <span class="pill">Jump-out</span>' : ""}` : `<a href="${raceURL({ track: b.track, date: d, race: b.race })}">R${b.race}</a>`}</td>
+        <td>${trials ? (jo(b) ? "Jump-out" : esc(raceName(b.race_name) || "Trial")) : cls(b) || "—"}</td><td>${esc(goingShort(b.going, b.rating)) || "—"}</td>
+        <td class="name mini">${n ? `${trials ? "Heat " : "R"}${n.race} ${runTime(n.time)} <span>(+${gap(b, n)})</span>` : "—"}</td><td>${r.races}</td></tr>`; };
+    box.innerHTML = `<div class="panelhead"><span>${trials ? "Best of the morning · fastest heat at each distance, track by track" : "Best of the day · fastest winning time at each distance, track by track"}</span><span class="mini">${fmtDate(d, true)}</span></div>
+      <div class="tablewrap"><table class="bestday"><thead><tr><th>Distance</th><th>Time</th><th class="name">Winner</th><th class="name">${trials ? "Heat" : "Race"}</th><th>${trials ? "Type" : "Class"}</th><th>Going</th><th class="name">Next best here</th><th>${trials ? "Heats" : "Races"}</th></tr></thead>
+      ${order.map((k) => { const L = byTrack[k].sort((a, b) => a.distance - b.distance), t = track(k, L[0].best);
+        return `<tbody data-st="${esc(String(t.state || L[0].best.state || "").toUpperCase())}"><tr class="besttrack"><td colspan="8"><b>${esc(t.name)}</b> <span class="mini">${esc(t.state || "")}</span></td></tr>${L.map(line).join("")}</tbody>`; }).join("")}
+      </table></div>
+      <p class="mini bestnone pad" hidden>No ${trials ? "trials" : "races"} with times in this state on this day.</p>
+      <p class="mini" style="margin:6px 12px 10px">Each time is compared only with the other ${trials ? "heats" : "races"} over the same trip at the same meeting. ${trials ? "Heats" : "Races"} within 25m count for a distance (1203m goes with 1200m).</p>`;
     box.classList.remove("hidden");
+    bestFilter(BEST_STATE);
   }
 
   pages["form-guide"] = async function () {
@@ -2091,7 +2105,7 @@
       box.classList.remove("hidden");
     }
     setInterval(() => data && nextUp(), 20000);
-    $$("#states button").forEach((b) => b.onclick = () => { $$("#states button").forEach((x) => x.classList.toggle("active", x === b)); state = b.dataset.state; render(); });
+    $$("#states button").forEach((b) => b.onclick = () => { $$("#states button").forEach((x) => x.classList.toggle("active", x === b)); state = b.dataset.state; render(); bestFilter(state); });
     $("#q").oninput = () => data && render();
     $("#date").onchange = () => load($("#date").value);
     $("#prev").onclick = () => data && data.prev && load(data.prev);
