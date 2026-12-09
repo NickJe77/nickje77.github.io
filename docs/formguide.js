@@ -908,7 +908,7 @@
     if (!host) return;
     loading(host);
     const k = String(trk).toUpperCase() + "|" + date;
-    let d; try { d = await (jtCache[k] ||= get(`/api/jt-stats?track=${encodeURIComponent(trk)}&date=${date}`)); } catch (e) { delete jtCache[k]; return fail(host, e); }
+    let d; try { d = await (jtCache[k] ||= get(`/api/jt-stats?track=${encodeURIComponent(trk)}&date=${date}&v=3`)); } catch (e) { delete jtCache[k]; return fail(host, e); }
     const rs = d.runners.filter((r) => Number(r.race) === Number(race)).sort((a, b) => (parseInt(a.number) || 99) - (parseInt(b.number) || 99));
     if (!rs.length) { host.innerHTML = `<p class="pad mini">No runners for this race yet.</p>`; return; }
     const cell = (s, what) => {
@@ -1941,11 +1941,20 @@
         if (mine.length) wonSince.set(r, { first: mine.sort((a, b) => a.date.localeCompare(b.date))[0], n: mine.length });
       });
       const racedSince = (r) => WO.raced.some((x) => x.horse_key === r.horse_key && Number(x.race) === Number(r.race));
+      // every run since for each trial runner (same-name horses left out): where, class, finish, SP
+      const sinceOf = (r) => { const l = (WO.since || []).filter((x) => x.horse_key === r.horse_key && Number(x.race) === Number(r.race)).map((x) => ({ ...x, race: x.rrace }));
+        return l.length ? sameHorse([r, ...l], r).filter((x) => x !== r && l.includes(x)).sort((p, q) => p.date.localeCompare(q.date)) : []; };
+      const spT = (v) => { const n = parseFloat(String(v || "").replace(/[^0-9.]/g, "")); return n > 1 ? "$" + (n >= 10 ? Math.round(n) : n.toFixed(2)) : ""; };
+      const runTxt = (x) => { const won = String(x.position).trim() === "1", fin = pos(x) ? posLabel(x) + (num(x.starters) ? "/" + num(x.starters) : "") : dash(x.position);
+        return `<span class="tsr${won ? " won" : ""}">${fmtDate(x.date)} <a href="${raceURL(x)}">${esc(track(x.track, x).name)}</a> <span class="mini">${esc(classLabel(x) || "")}${num(x.distance) ? " " + num(x.distance) + "m" : ""}</span>
+          · <b>${fin}</b>${spT(x.starting_odds) ? ` <span class="mini">${spT(x.starting_odds)}</span>` : ""}</span>`; };
       const woBox = (H) => {
-        const out = H.filter((r) => wonSince.has(r)).map((r) => ({ r, ...wonSince.get(r) })).sort((a, b) => a.first.date.localeCompare(b.first.date));
-        const ran = H.filter(racedSince).length;
+        const out = H.filter((r) => wonSince.has(r));
+        const sinceL = WO.since ? H.map((r) => ({ r, l: sinceOf(r) })).filter((o) => o.l.length) : null;
+        const ran = sinceL ? sinceL.length : H.filter(racedSince).length;
         return `<div class="wout" style="margin:0 12px 10px"><p class="settlehead mini"><b>${out.length} winner${out.length === 1 ? "" : "s"} out of this ${/jump/i.test(H[0].race_name || "") ? "jump-out" : "trial"}</b> · ${ran} of ${H.length} have raced since</p>
-          ${out.length ? `<ul>${out.map((o) => `<li><a href="${horseURL(o.r.horse)}"><b>${esc(o.r.horse)}</b></a> <span class="mini">(${posLabel(o.r)} here)</span> — won ${fmtDate(o.first.date)} at
+          ${sinceL && sinceL.length ? `<ul class="tsince">${sinceL.map((o) => `<li><a href="${horseURL(o.r.horse)}"><b>${esc(o.r.horse)}</b></a> <span class="mini">(${posLabel(o.r)} here)</span> — ${o.l.slice(0, 4).map(runTxt).join("; ")}${o.l.length > 4 ? ` <span class="mini">+${o.l.length - 4} more</span>` : ""}</li>`).join("")}</ul>`
+          : out.length ? `<ul>${out.map((r) => ({ r, ...wonSince.get(r) })).map((o) => `<li><a href="${horseURL(o.r.horse)}"><b>${esc(o.r.horse)}</b></a> <span class="mini">(${posLabel(o.r)} here)</span> — won ${fmtDate(o.first.date)} at
             <a href="${raceURL(o.first)}">${esc(track(o.first.track, o.first).name)}</a> <span class="mini">${esc(classLabel(o.first) || "")}${o.n > 1 ? ` · ${o.n} wins since` : ""}</span></li>`).join("")}</ul>` : ""}</div>`;
       };
       // best of the morning: the fastest runners over each distance, across all the heats
