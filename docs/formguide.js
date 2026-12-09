@@ -1035,6 +1035,24 @@
   }
 
   // ------------------------------------------------------------ rail history: last 5 meetings here, and where the winners came from
+  // weather at an Australian track: rain in the last 24 and 48 hours (before now, or before a past race day), now and race day
+  const WX = (c) => c === 0 ? ["☀️", "Clear"] : c <= 2 ? ["🌤", "Partly cloudy"] : c === 3 ? ["☁️", "Overcast"] : c <= 48 ? ["🌫", "Fog"] : c <= 57 ? ["🌦", "Drizzle"]
+    : c <= 67 ? ["🌧", "Rain"] : c <= 77 ? ["🌨", "Snow"] : c <= 82 ? ["🌦", "Showers"] : c <= 86 ? ["🌨", "Snow showers"] : ["⛈", "Storms"];
+  async function weatherStrip(after, code, r0, d) {
+    if (!after) return;
+    const t = track(code, r0 || {}); if (!t.aus || !t.state) return;
+    const old = after.parentNode.querySelector(".wxstrip"); if (old) old.remove();
+    let w; try { w = await get(`/api/weather?track=${encodeURIComponent(code)}&name=${encodeURIComponent(t.name)}&state=${encodeURIComponent(t.state)}&date=${d}`); } catch (e) { return; }
+    if (!w || w.none) return;
+    const mm = (v) => (v === null || v === undefined) ? "—" : `${v}mm`;
+    const wet = (v) => v >= 10 ? "wxwet" : v >= 2 ? "wxdamp" : "";
+    const parts = [];
+    if (w.now) { const [ic, tx] = WX(w.now.code); parts.push(`${ic} <b>${tx}</b> ${Math.round(w.now.temp)}° now${w.now.wind ? `, wind ${Math.round(w.now.wind)}km/h` : ""}`); }
+    parts.push(`Rain <span class="${wet(w.rain24)}"><b>${mm(w.rain24)}</b> last 24h</span> · <span class="${wet(w.rain48)}"><b>${mm(w.rain48)}</b> last 48h</span>${w.upcoming ? "" : ' <span class="mini">(to 11am race day)</span>'}`);
+    if (w.day) { const [ic, tx] = WX(w.day.code);
+      parts.push(`${w.upcoming ? "Race day forecast" : "Race day"}: ${ic} ${tx}, ${Math.round(w.day.max)}°${w.day.rain ? `, ${mm(Math.round(w.day.rain * 10) / 10)}` : ""}${w.upcoming && w.day.chance !== null && w.day.chance !== undefined ? ` (${w.day.chance}% chance)` : ""}${w.day.wind ? `, wind to ${Math.round(w.day.wind)}km/h` : ""}`); }
+    after.insertAdjacentHTML("afterend", `<div class="wxstrip" title="Weather near ${esc(w.place || t.name)}. ${esc(w.credit || "")}">${parts.join(' <span class="wxsep">|</span> ')} <a class="mini wxcredit" href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a></div>`);
+  }
   async function railHistory(host, code, r0, d, mode) {
     if (!host) return;
     const aus = track(code, r0).aus || isHKTrack(code, r0);   // overseas meetings: no rail or running positions, just the barriers (Hong Kong has both)
@@ -2844,6 +2862,7 @@
     $("#m-going").textContent = goingLabel(card.runs[0] || {}) || "—";
     trackLeaders($("#leaders"), t, card.runs[0], card.runs);
     railHistory($("#railhist"), t, card.runs[0], d);
+    weatherStrip($("#meta"), t, card.runs[0], d);
     let active = qs("race") === "0" ? 0 : Number(qs("race")) || nums[0];
     const ALLBTN = `<button class="allbtn" data-r="0" title="Every race on one page">All<small>races</small></button>`;
     function raceButtons(n) {
@@ -2962,6 +2981,7 @@
       document.title = `${raceName(r0.race_name) || "Race " + n} | The Sporting Almanac`;
       $("#rbadge").textContent = `Race ${n} · ${tr.name} · ${fmtDate(d, true)}${r0.start_time ? " · " + fmtTime(r0.start_time) : ""}`;
       $("#rtitle").textContent = raceName(r0.race_name) || "Race " + n;
+      weatherStrip($("#rmeta"), t, r0, d);
       $("#rmeta").textContent = [r0.distance && r0.distance + "m", raceClassText(r0), num(r0.prize_money) ? money(r0.prize_money) : "", goingLabel(r0), r0.rail && "Rail: " + r0.rail].filter((x) => x && x !== "—").join(" · ");
       raceBookButton(r0, t, d, n);
       fastTimesButton({ runs }, t, d, () => {}, { anchor: "#comparelink", after: ".hero", pos: "beforebegin" });
