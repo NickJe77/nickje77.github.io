@@ -782,6 +782,10 @@
   // how each pace treats each column: + helps, - hurts
   const PACE_FX = { Slow: [2, 1, -1, -2], Moderate: [1, 1, 0, -1], Genuine: [0, 1, 1, 0], Fast: [-2, -1, 1, 2] };
   const MAPKEY = "tsa-speedmaps";
+  // which way they go round: NSW, QLD (and Hong Kong) race clockwise; VIC, SA, TAS, WA, NT anticlockwise.
+  // Seen from the grandstand, clockwise runners pass right-to-left (leaders on the left), anticlockwise left-to-right.
+  const isClockwise = (r) => { const t = track((r || {}).track, r || {}); const st = String(t.state || "").toUpperCase();
+    return st === "NSW" || st === "QLD" || isHKTrack((r || {}).track, r || {}); };
   const loadMaps = () => { try { return JSON.parse(localStorage.getItem(MAPKEY) || "{}"); } catch (e) { return {}; } };
   const saveMaps = (m) => { try { localStorage.setItem(MAPKEY, JSON.stringify(m)); } catch (e) { /* storage blocked */ } };
 
@@ -1142,6 +1146,7 @@
     const mapEl = $("[data-map]", el), simEl = $("[data-sim]", el);
     const r0 = live[0] || runs[0] || {};
     const today = { dist: dist(r0), going: going(r0), track: r0.track, date: r0.date || todayISO() };
+    const cw = isClockwise(r0);
 
     function persist(isEdit) {
       const m = loadMaps();
@@ -1170,11 +1175,12 @@
       mapEl.innerHTML = `<div class="maptools">
           <span class="mini">Pace:</span>${PACES.map((x) => `<button class="filter ${x === pace ? "active" : ""}" data-pace="${x}">${x}${x === suggested ? " •" : ""}</button>`).join("")}
           <span class="mini">• suggested from the likely leaders</span><span style="flex:1"></span><button data-reset>Reset</button></div>
-        <div class="speedmap">${COLS.map((c, ci) => `<div class="mapcol ${fx[ci] > 0 ? "good" : fx[ci] < 0 ? "bad" : ""}" data-col="${ci}"><h4>${c} ${tone(fx[ci])}</h4>${Object.keys(place)
+        <div class="mapdir mini">${cw ? "◀ Racing clockwise: the leaders are on the left" : "Racing anticlockwise: the leaders are on the right ▶"}</div>
+        <div class="speedmap ${cw ? "cw" : "acw"}">${COLS.map((c, ci) => `<div class="mapcol ${fx[ci] > 0 ? "good" : fx[ci] < 0 ? "bad" : ""}" data-col="${ci}"><h4>${c} ${tone(fx[ci])}</h4>${Object.keys(place)
           .filter((k) => place[k].c === ci).sort((a, b) => place[a].o - place[b].o).map((k) => { const r = byKey[k];
             const fin = !upcoming && pos(r) ? ` → ${posLabel(r)}` : "";
             return `<div class="runner" draggable="true" data-k="${esc(k)}" title="Drag to move">${silk(r)}<span class="rname">${r.number ? esc(r.number) + ". " : ""}${esc(r.horse)} <span class="mini">(b${barTxt(r)}${fin})${place[k].guess ? " ?" : ""}</span></span>
-              <span class="nudge"><button data-n="${esc(k)}" data-dc="-1" title="Further forward">◀</button><button data-n="${esc(k)}" data-dy="-1" title="Up">▲</button><button data-n="${esc(k)}" data-dy="1" title="Down">▼</button><button data-n="${esc(k)}" data-dc="1" title="Further back">▶</button></span></div>`; }).join("") || '<span class="mini droph">Drop horses here</span>'}</div>`).join("")}</div>
+              <span class="nudge">${cw ? `<button data-n="${esc(k)}" data-dc="-1" title="Further forward">◀</button>` : `<button data-n="${esc(k)}" data-dc="1" title="Further back">◀</button>`}<button data-n="${esc(k)}" data-dy="-1" title="Up">▲</button><button data-n="${esc(k)}" data-dy="1" title="Down">▼</button>${cw ? `<button data-n="${esc(k)}" data-dc="1" title="Further back">▶</button>` : `<button data-n="${esc(k)}" data-dc="-1" title="Further forward">▶</button>`}</span></div>`; }).join("") || '<span class="mini droph">Drop horses here</span>'}</div>`).join("")}</div>
         <p class="pad note" style="padding-top:0">${upcoming ? "Starting positions are predicted from where each horse settled in its last 5 runs (? = no settling data yet). Within each column, the lowest barrier is on the rail (top)." : "Starting positions are where each horse settled at the 800m (or 400m), with where it finished."}
           Drag horses to change the map, or use the arrows. Your map and pace are saved in this browser.</p>`;
       $$("[data-pace]", mapEl).forEach((b) => b.onclick = () => { pace = b.dataset.pace; persist(false); draw(); });
@@ -1214,7 +1220,7 @@
       simShown = true;
       const order = runVirtualRace(live, place, pace, history, today, bias), out = $("[data-simout]", simEl);
       const actual = !upcoming && live.some((r) => pos(r));
-      out.innerHTML = `<div class="simtrack" data-anim></div>
+      out.innerHTML = `<div class="simtrack ${cw ? "cw" : ""}" data-anim></div>
         <div class="tablewrap"><table><thead><tr><th>Projected</th><th class="name">Horse</th><th>Margin</th><th>Win %</th><th>Top 3 %</th><th>Avg finish</th>${actual ? "<th>Actual</th>" : ""}<th class="name">Why</th></tr></thead><tbody>
         ${order.map((m, i) => `<tr class="${i === 0 ? "win" : ""}"><td><b>${posLabel({ position: String(i + 1) })}</b></td><td class="name"><span class="horsecell">${silk(m.r)}${m.r.number ? esc(m.r.number) + ". " : ""}${esc(m.r.horse)}</span></td>
           <td>${i ? m.margin.toFixed(1) + "L" : "—"}</td><td><b>${m.winPct.toFixed(0)}%</b></td><td>${m.top3Pct.toFixed(0)}%</td><td>${m.avgPos.toFixed(1)}</td>${actual ? `<td>${posLabel(m.r)}</td>` : ""}
@@ -1230,15 +1236,15 @@
       const byNo = [...order].sort((a, b) => (num(a.r.number) || 99) - (num(b.r.number) || 99) || a.r.horse.localeCompare(b.r.horse));
       const early = (m) => { const p = place[m.r.horse_key] || { c: 2, o: 200 }; return [0, 2.5, 5.5, 9][p.c] + (p.o % 100) * 0.8; };
       const fin = (m) => Math.min(m.margin, 18);
-      box.innerHTML = `<div class="simfinish"></div><div class="simlabels"><span>Start</span><span>800m</span><span>400m</span><span>Finish</span></div>` + byNo.map((m) =>
+      box.innerHTML = `<div class="simfinish"></div><div class="simlabels">${(cw ? ["Finish", "400m", "800m", "Start"] : ["Start", "800m", "400m", "Finish"]).map((x) => `<span>${x}</span>`).join("")}</div>` + byNo.map((m) =>
         `<div class="simlane"><span class="simhorse" data-h="${esc(m.r.horse_key)}">${silk(m.r)}${m.r.number ? `<span class="simno">${esc(m.r.number)}</span>` : ""}<span class="simname">${esc(m.r.horse)}</span></span></div>`).join("");
       const els = byNo.map((m) => [m, $(`[data-h="${CSS.escape(m.r.horse_key)}"]`, box)]);
       const W = () => box.clientWidth - 190, L = () => W() / 60;      // ~60 lengths visible across the track
       const at = (m, t) => { const e = Math.min(1, t / 0.55), late = Math.max(0, (t - 0.55) / 0.45), sm = late * late * (3 - 2 * late);
         const gap = early(m) * (1 - 0.35 * e) * (1 - sm) + fin(m) * sm; return Math.max(0, t * W() - gap * L()); };
-      const line = $(".simfinish", box); line.style.left = (12 + W() + 12) + "px";     // where the winner's silk ends up
+      const line = $(".simfinish", box); if (cw) line.style.right = (12 + W() + 12) + "px"; else line.style.left = (12 + W() + 12) + "px";     // where the winner's silk ends up
       $(".simlabels", box).style.width = (W() + 40) + "px";
-      const paint = (t) => els.forEach(([m, d]) => { if (d) d.style.transform = `translateX(${at(m, t)}px)`; });
+      const paint = (t) => els.forEach(([m, d]) => { if (d) d.style.transform = `translateX(${cw ? -at(m, t) : at(m, t)}px)`; });
       if (still) return paint(1);
       const T = 7000, t0 = performance.now();
       const step = (now) => { const t = Math.min(1, (now - t0) / T); paint(t); if (t < 1 && box.isConnected) requestAnimationFrame(step); };
@@ -1300,7 +1306,7 @@
     const l = prior[0];
     if (!l) return `<td class="mini">1st start</td>`;
     setTimeout(fillLSW, 0);
-    return `<td class="lsw" data-k="${esc(String(l.track).toUpperCase() + "|" + l.date + "|" + l.race)}" data-before="${esc(r.date || "")}" data-pos="${esc(posLabel(l) || l.position || "")}"
+    return `<td class="lsw" data-k="${esc(String(l.track).toUpperCase() + "|" + l.date + "|" + l.race)}" data-before="${esc(r.date || "")}" data-self="${esc(nameKey(r.horse || ""))}" data-pos="${esc(posLabel(l) || l.position || "")}"
       data-where="${esc(fmtDate(l.date) + " " + track(l.track, l).name)}" data-trk="${esc(track(l.track, l).name)}"><span class="mini">…</span></td>`;
   }
   // the same for any race in a horse's form: the other runners from that race that have won since
@@ -1346,12 +1352,26 @@
   const longClass = (c) => String(c || "").replace(/^Cl(\d)$/, "Class $1").replace(/^Mdn$/, "Maiden").replace(/^Rst$/, "Restricted").replace(/^Hcp$/, "Handicap");
   function lswCard(c) {
     const x = LSW_CACHE[c.dataset.before + "|" + c.dataset.k]; if (!x) return "";
-    const rc = Number(c.dataset.k.split("|")[2]);
-    const w = (x.winners || []).filter((h) => !c.dataset.self || nameKey(h.horse || "") !== c.dataset.self).sort((a, b) => a.first_win.localeCompare(b.first_win));
+    const self = c.dataset.self || "", me = (n) => self && nameKey(n || "") === self;
+    const w = (x.winners || []).filter((h) => !me(h.horse)).sort((a, b) => a.first_win.localeCompare(b.first_win));
+    const won = new Set(w.map((h) => nameKey(h.horse)));
+    const kTxt = (v) => { const n = num(v); return !n ? "" : n >= 1e6 ? "$" + (n / 1e6).toFixed(n >= 1e7 ? 0 : 1) + "M" : "$" + Math.round(n / 1000) + "K"; };
+    const spTxt = (v) => { const n = parseFloat(String(v || "").replace(/[^0-9.]/g, "")); return n > 1 ? "$" + (n >= 10 ? Math.round(n) : n.toFixed(2)) : ""; };
+    const ord = (p) => { const n = parseInt(p, 10); return n > 0 ? n + (["th", "st", "nd", "rd"][(n % 100 > 10 && n % 100 < 14) || n % 10 > 3 ? 0 : n % 10]) : "—"; };
+    const cells = (r) => `<td class="${parseInt(r.position, 10) === 1 ? "pos" : ""}"><b>${parseInt(r.position, 10) === 1 ? "Won" : ord(r.position)}</b>${r.field ? `<span>/${r.field}</span>` : ""}</td>
+      <td>${parseInt(r.position, 10) === 1 ? "" : r.margin ? esc(String(r.margin).replace(/L$/i, "")) + "L" : ""}</td><td>${esc(r.track ? track(r.track).name : "")}</td>
+      <td>${r.distance ? parseInt(r.distance, 10) + "m" : ""}</td><td>${esc(longClass(r.cls) || "")}</td><td>${kTxt(r.prize)}</td><td>${spTxt(r.sp)}</td><td><span>${r.date ? fmtDate(r.date) : ""}</span></td>`;
+    // winners first (their first win since), then everyone else by how they went next time; not run since at the end
+    const rows = w.map((h) => ({ horse: h.horse, ran: h.position, run: { position: "1", track: h.track, distance: h.distance, cls: h.cls, prize: h.prize, sp: h.sp, field: h.field, date: h.first_win }, wins: h.wins }));
+    const rest = (x.field || []).filter((h) => !me(h.horse) && !won.has(nameKey(h.horse)))
+      .sort((a, b) => (a.next ? parseInt(a.next.position, 10) || 99 : 999) - (b.next ? parseInt(b.next.position, 10) || 99 : 999) || (parseInt(a.position, 10) || 99) - (parseInt(b.position, 10) || 99));
+    const line = (r, run, extra) => `<tr><td class="n"><b>${esc(r.horse)}</b> <span>(${esc(ord(r.ran ?? r.position))})</span>${extra || ""}</td>${run ? cells(run) : `<td colspan="8"><span>yet to run again</span></td>`}</tr>`;
     return `<div class="lswsec first">${w.length ? `<b>${w.length} winner${w.length === 1 ? "" : "s"} out</b> of ${x.starters}` : `<b>No winners out yet</b> from ${x.starters}`}</div>
-      ${w.length ? `<table>${w.map((h) => `<tr><td class="n"><b>${esc(h.horse)}</b> <span>(${h.position ? esc(posLabel(h)) : "?"})</span></td><td>${esc([longClass(h.cls), h.track ? track(h.track).name : ""].filter(Boolean).join(" - "))}</td><td>${num(h.prize) ? `<b>${money(h.prize)}</b>` : ""}</td>
-        <td>${h.distance ? parseInt(h.distance, 10) + "m" : ""}</td><td>${esc(h.time || "")}</td></tr>${h.wins > 1 ? `<tr><td class="n sub" colspan="5">${h.wins} wins since</td></tr>` : ""}`).join("")}</table>` : ""}
-`;
+      <table class="lswtab"><thead><tr><th class="n">Horse <span>(ran)</span></th><th>Next</th><th>Mgn</th><th>Venue</th><th>Dist</th><th>Class</th><th>Prize</th><th>SP</th><th>Date</th></tr></thead><tbody>
+      ${rows.map((r) => line(r, r.run, r.wins > 1 ? ` <span class="pos">· ${r.wins} wins since</span>` : "")).join("")}
+      ${rows.length && rest.length ? `<tr class="lswsep"><td colspan="9"></td></tr>` : ""}
+      ${rest.map((h) => line(h, h.next)).join("")}</tbody></table>
+      <div class="lswfoot">Winners show their first win since; everyone else their next run.</div>`;
   }
   (function lswHover() {
     let pop = null, cur = null;
