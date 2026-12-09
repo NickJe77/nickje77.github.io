@@ -2147,6 +2147,81 @@
     $$("#hktabs button").forEach((b) => b.onclick = () => { tab = b.dataset.t; show(); });
     show();
   };
+  // ---------------------------------------------- Europe: Britain, Ireland and France
+  pages["europe"] = async function () {
+    const TABS = [["next", "Next 2 days"], ["people", "Jockeys & trainers"], ["draw", "Draw bias"]];
+    let tab = TABS.some((t) => t[0] === qs("tab")) ? qs("tab") : "next";
+    $("#eutabs").innerHTML = TABS.map(([k, l]) => `<button data-t="${k}" class="${k === tab ? "active" : ""}">${l}</button>`).join("");
+    const show = () => { $$("#eutabs button").forEach((b) => b.classList.toggle("active", b.dataset.t === tab));
+      try { history.replaceState(null, "", tab === "next" ? location.pathname : `?tab=${tab}`); } catch (e) { /* file:// */ }
+      const box = $("#eubody"); loading(box);
+      (tab === "next" ? euNext(box) : tab === "people" ? euPeople(box) : euDraw(box)).catch((e) => fail(box, e)); };
+    $$("#eutabs button").forEach((b) => b.onclick = () => { tab = b.dataset.t; show(); });
+    show();
+  };
+  const EU_FLAG = { GBR: "🇬🇧", GB: "🇬🇧", IRL: "🇮🇪", IRE: "🇮🇪", FRA: "🇫🇷", FR: "🇫🇷" };
+  const dirTxt = (code) => { const d = euDir({ track: code }); return d === "R" ? "right-handed" : d === "L" ? "left-handed" : d === "S" ? "straight" : ""; };
+  async function euNext(box) {
+    const d = await get("/api/eu-hub");
+    if (!d.races || !d.races.length) { box.innerHTML = `<section class="panel pad">No British, Irish or French fields are in yet for the next two days.</section>`; return; }
+    const meets = {}; d.races.forEach((r) => { const k = r.date + "|" + r.track; (meets[k] ||= { date: r.date, track: r.track, venue: r.venue, country: r.country, races: [] }).races.push(r); });
+    const list = Object.values(meets).sort((a, b) => String(a.races[0].start || "").localeCompare(String(b.races[0].start || "")));
+    const byDay = {}; list.forEach((m) => (byDay[m.date] ||= []).push(m));
+    box.innerHTML = Object.entries(byDay).map(([day, ms]) => `<section class="panel"><div class="panelhead">${day === d.today ? "Tonight" : "Tomorrow night"} · ${fmtDate(day, true)} <span class="mini">· Melbourne times · ${ms.length} meeting${ms.length === 1 ? "" : "s"}</span></div>
+      <div class="eumeets">${ms.map((m) => { const t = track(m.track, { venue_name: m.venue, venue_country: m.country }), dir = dirTxt(m.track);
+        return `<div class="eumeet"><div class="eumh"><span>${EU_FLAG[String(m.country).toUpperCase()] || ""} <b>${esc(t.name || m.venue || m.track)}</b></span>
+          <a class="btn primary" href="${meetingURL(m.track, m.date)}">Form Guide →</a></div>
+          <div class="mini">${[m.races[0].going, dir && dir[0].toUpperCase() + dir.slice(1), `${m.races.length} races`, m.races[0].start && "first " + fmtTime(m.races[0].start)].filter(Boolean).map(esc).join(" · ")}</div>
+          <table class="eurtab"><tbody>${m.races.map((r) => `<tr><td><a href="${raceURL({ track: m.track, date: m.date, race: r.race })}"><b>R${r.race}</b></a></td><td>${esc(fmtTime(r.start) || "—")}</td>
+            <td class="name">${esc(raceName(r.name) || "")}<div class="mini">${[r.distance && parseInt(r.distance, 10) + "m", r.class, r.runners && r.runners + " runners"].filter(Boolean).map(esc).join(" · ")}</div></td></tr>`).join("")}</tbody></table></div>`; }).join("")}</div></section>`).join("")
+      + `<p class="note pad">Times are Melbourne time. Every race opens in the full form guide: ratings, speed maps (the right way round for each track), J &amp; T stats, Winners Out and form from Sporting Life for horses that raced elsewhere in Europe.</p>`;
+  }
+  async function euPeople(box) {
+    const [J, T] = await Promise.all(["jockey", "trainer"].map((w) => get(`/api/jt-leaders?v=4&who=${w}&state=EUR&region=all`)));
+    const pct = (w, r) => r ? Math.round(1000 * w / r) / 10 : 0;
+    const tbl = (D, who) => { const rows = (D.rows || []).filter((x) => x.y.r >= 50).sort((a, b) => b.y.w - a.y.w).slice(0, 20);
+      return `<section class="panel"><div class="panelhead rowbetween"><span>Leading ${who}s · Britain, Ireland &amp; France · 12 months</span><a class="btn" href="person.html?who=${who}&state=EUR&board=hot">Full boards →</a></div>
+        <div class="tablewrap"><table class="rtable"><thead><tr><th>#</th><th class="name">${who === "jockey" ? "Jockey" : "Trainer"}</th><th>Wins</th><th>${who === "jockey" ? "Rides" : "Runners"}</th><th>Win %</th><th>Last 50</th><th>ROI</th></tr></thead><tbody>
+        ${rows.map((x, i) => `<tr><td class="mini">${i + 1}</td><td class="name"><a href="${personURL(who, x.name)}"><b>${esc(pname(x.name))}</b></a></td><td><b>${x.y.w}</b></td><td>${x.y.r}</td>
+          <td>${pct(x.y.w, x.y.r)}%</td><td>${x.l50.r ? `${x.l50.w}/${x.l50.r} <span class="mini">${pct(x.l50.w, x.l50.r)}%</span>` : "—"}</td>
+          <td>${x.y.roi === null || x.y.roi === undefined ? "—" : `<span class="${x.y.roi >= 0 ? "pos" : "neg"}">${x.y.roi > 0 ? "+" : ""}${x.y.roi.toFixed(1)}%</span>`}</td></tr>`).join("") || `<tr><td colspan="7">Nothing yet.</td></tr>`}</tbody></table></div></section>`; };
+    box.innerHTML = `<div class="eutwo">${tbl(J, "jockey")}${tbl(T, "trainer")}</div><p class="note pad">Sorted by wins over 12 months (50+ rides or runners). The full boards have GB, IRE and FR on their own, last 50 / 150, combinations and first-up trainers.</p>`;
+  }
+  async function euDraw(box) {
+    let D = null;
+    for (let k = 0; k < 20 && !D; k++) { const r = await get("/api/eu-hub?draw=1");
+      if (r.building) { box.innerHTML = `<section class="panel pad mini">Adding up 12 months of flat races, a month at a time… ${r.done} of ${r.of} months done.</section>`; await new Promise((ok) => setTimeout(ok, 1500)); continue; }
+      D = r; }
+    if (!D) { box.innerHTML = `<section class="panel pad">Still adding up. Try again in a minute.</section>`; return; }
+    const g = {}; D.rows.forEach((x) => { const k = x.track + "|" + x.band; (g[k] ||= { track: x.track, band: x.band, parts: {}, races: 0 }).parts[x.part] = x; g[k].races = Math.max(g[k].races, x.tr); });
+    const BANDS = [["all", "All trips"], ["sprint", "Sprints (to 1300m)"], ["mile", "1301–1800m"], ["middle", "1800m+"]];
+    let band = "all", minR = 20;
+    const draw = () => {
+      const rows = Object.values(g).filter((x) => (band === "all" || x.band === band) && x.races >= minR).map((x) => {
+        const tot = ["low", "middle", "high"].reduce((a, p) => ({ n: a.n + (x.parts[p]?.tn || 0), w: a.w + (x.parts[p]?.tw || 0) }), { n: 0, w: 0 });
+        const base = tot.n ? tot.w / tot.n : 0;
+        const iv = (p) => { const z = x.parts[p]; return z && z.tn && base ? (z.tw / z.tn) / base : null; };
+        const ivs = { low: iv("low"), middle: iv("middle"), high: iv("high") };
+        const best = Object.entries(ivs).filter(([, v]) => v !== null).sort((a, b) => b[1] - a[1])[0];
+        return { ...x, ivs, best, spread: Math.max(...Object.values(ivs).filter((v) => v !== null)) - Math.min(...Object.values(ivs).filter((v) => v !== null)) };
+      }).sort((a, b) => b.spread - a.spread);
+      const cell = (x, p) => { const z = x.parts[p], v = x.ivs[p]; if (!z) return "<td>—</td>";
+        const bg = v >= 1.25 ? "rgba(22,163,74,.22)" : v <= 0.75 ? "rgba(220,38,38,.16)" : "transparent";
+        return `<td style="background:${bg}"><b>${v === null ? "—" : v.toFixed(2)}</b><div class="mini">${z.tw}/${z.tn} · ${Math.round(1000 * z.tw / z.tn) / 10}%</div></td>`; };
+      $("#eudrawb").innerHTML = rows.map((x) => { const t = track(x.track), dir = dirTxt(x.track);
+        return `<tr><td class="name"><b>${esc(t.name || x.track)}</b>${dir ? ` <span class="mini">${dir}</span>` : ""}</td><td>${esc(BANDS.find((b) => b[0] === x.band)[1])}</td><td>${x.races}</td>
+          ${cell(x, "low")}${cell(x, "middle")}${cell(x, "high")}<td>${x.best && x.best[1] >= 1.2 ? `<b class="pos">${x.best[0] === "low" ? "Low" : x.best[0] === "high" ? "High" : "Middle"}</b>` : `<span class="mini">None</span>`}</td></tr>`; }).join("")
+        || `<tr><td colspan="7">No track with ${minR}+ races here.</td></tr>`;
+    };
+    box.innerHTML = `<section class="panel"><div class="panelhead rowbetween"><span>Draw bias · flat races, 8+ runners · since ${fmtDate(D.since + "-01", true)}</span><span class="mini">strongest first</span></div>
+      <div class="pad jtctl"><div class="filters" id="euband">${BANDS.map(([k, l]) => `<button class="filter${k === band ? " active" : ""}" data-v="${k}">${l}</button>`).join("")}</div>
+        <label class="mini">at least <select id="eumin">${[10, 20, 40, 80].map((n) => `<option${n === minR ? " selected" : ""}>${n}</option>`).join("")}</select> races</label></div>
+      <div class="tablewrap"><table class="rtable"><thead><tr><th class="name">Track</th><th>Trip</th><th>Races</th><th title="Stalls in the lowest third of the field">Low draw</th><th>Middle</th><th title="Stalls in the highest third">High draw</th><th>Favoured</th></tr></thead><tbody id="eudrawb"></tbody></table></div>
+      <p class="note pad">Each figure is an impact value: how often that third of the draw won compared with its fair share (1.00 = fair, 1.30 = 30% more winners than its share). Green = 1.25 or more, red = 0.75 or less. Under the figure: wins / runners and win %. Small samples swing a lot, so lean on the tracks with plenty of races.</p></section>`;
+    $$("#euband .filter").forEach((b) => b.onclick = () => { band = b.dataset.v; $$("#euband .filter").forEach((x) => x.classList.toggle("active", x === b)); draw(); });
+    $("#eumin").onchange = () => { minR = Number($("#eumin").value); draw(); };
+    draw();
+  }
   const hkName = (t) => /^(HV|HVLY|happy)/i.test(t || "") ? "Happy Valley" : /^(ST|SHTN|sha)/i.test(t || "") ? "Sha Tin" : track(t).name;
   const hkTrip = (x) => `${x.course === "HV" ? "HV" : "ST"}${x.surf === "AWT" ? " AWT" : ""} ${x.dist || ""}m`;
   const hkPct = (v) => v === null || v === undefined ? "—" : `${v}%`;
