@@ -2969,6 +2969,25 @@
   };
 
   // ---------------------------------------------- 4. Horse profile
+  // under the horse's name: "5yo Gelding". Age from its latest run, moved on a year each birthday since (1 August for
+  // horses raced in the southern hemisphere, 1 January in the north); the foaling date instead where Sporting Life has it.
+  const SEX_NAME = { G: "Gelding", M: "Mare", F: "Filly", C: "Colt", H: "Horse", R: "Rig", E: "Entire" };
+  async function ageSexLine(runs, next, name) {
+    const el = $("#agesex"); if (!el) return;
+    const k = (runs[0] || next || {}).horse_key || horseKey(name);
+    let info = {}; try { info = (await get(`/api/horse-info?keys=${encodeURIComponent(JSON.stringify([k]))}`))[k] || {}; } catch (e) { info = {}; }
+    const NH = new Set(["GBR", "IRE", "IRL", "FR", "FRA", "USA", "JPN", "GER", "ITY", "CAN", "ARE", "UAE", "KSA", "QAT", "BHR"]);
+    const north = runs.length ? runs.filter((r) => NH.has(countryOf(r))).length > runs.length / 2 : NH.has(String(info.country || ""));
+    const today = todayISO();
+    // racing age: the number of birthdays (1 Jan north, 1 Aug south) since its foaling season
+    const yr = (iso) => north ? +iso.slice(0, 4) : (+iso.slice(5, 7) >= 8 ? +iso.slice(0, 4) : +iso.slice(0, 4) - 1);
+    let age = null;
+    if (info.foaled) age = yr(today) - yr(info.foaled);
+    else { const r = runs.find((x) => parseInt(x.horse_age, 10) > 0); if (r) age = parseInt(r.horse_age, 10) + yr(today) - yr(r.date); }
+    const sex = SEX_NAME[String(info.sex || "").toUpperCase()] || "";
+    const parts = [age > 0 && age < 30 ? `${age}yo` : "", sex].filter(Boolean);
+    el.innerHTML = parts.length ? `<b>${esc(parts.join(" "))}</b>${info.foaled ? ` <span class="mini">· foaled ${fmtDate(info.foaled, true)}</span>` : ""}` : "";
+  }
   pages["horse"] = async function () {
     const name = qs("horse");
     horseSearch($("#hsearch"), $("#hsuggest"), (h) => location.href = horseURL(h));
@@ -3054,6 +3073,7 @@
         $("#silk").innerHTML = silk(next, true);
         $("#trainerlabel").textContent = "Trainer";
         $("#trainer").innerHTML = personLink("trainer", next.trainer);
+        ageSexLine([], next, name);
         $("#star").onclick = () => { toggleBook(disp); star(disp); }; star(disp);
         const first = `<p class="note">First starter — no race record yet.</p>`;
         $("#m-dist").textContent = next.distance ? next.distance + "m" : "—";
@@ -3077,6 +3097,7 @@
     // current trainer: from the next start's field if there is one, else the last start
     if (next && next.trainer) { $("#trainerlabel").textContent = "Trainer"; $("#trainer").innerHTML = personLink("trainer", usualTrainer(next.trainer, runs)); }
     else $("#trainer").innerHTML = personLink("trainer", usualTrainer(last.trainer, runs));
+    ageSexLine(runs, next, name);
     $("#star").onclick = () => { toggleBook(disp); star(disp); }; star(disp);
     if (!$("#cmpbtn")) $("#star").insertAdjacentHTML("afterend", `<a id="cmpbtn" class="btn" style="margin-left:8px" href="comparison.html?a=${encodeURIComponent(disp)}">Compare ⇄</a>`);
 
