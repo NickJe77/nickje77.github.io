@@ -787,7 +787,26 @@
   const MAPKEY = "tsa-speedmaps";
   // which way they go round: NSW, QLD (and Hong Kong) race clockwise; VIC, SA, TAS, WA, NT anticlockwise.
   // Seen from the grandstand, clockwise runners pass right-to-left (leaders on the left), anticlockwise left-to-right.
+  // Britain and Ireland go by the track (from geegeez.co.uk's course lists): R = right-handed (clockwise), L = left-handed
+  // (anticlockwise), S = straight. France: the main tracks only.
+  const EU_DIR = { aintree: "L", ascot: "R", ayr: "L", bangor: "L", bath: "L", beverley: "R", brighton: "L", carlisle: "R", cartmel: "L", catterick: "L",
+    chelmsford: "L", cheltenham: "L", chepstow: "L", chester: "L", doncaster: "L", epsom: "L", exeter: "R", fakenham: "L", ffoslas: "L", fontwell: "L",
+    goodwood: "R", hamilton: "R", haydock: "L", hereford: "R", hexham: "L", huntingdon: "R", kelso: "L", kempton: "R", leicester: "R", lingfield: "L",
+    ludlow: "R", marketrasen: "R", musselburgh: "R", newbury: "L", newcastle: "L", newmarket: "R", newtonabbot: "L", nottingham: "L", perth: "R",
+    plumpton: "L", pontefract: "L", redcar: "L", ripon: "R", salisbury: "R", sandown: "R", sedgefield: "L", southwell: "L", stratford: "L", taunton: "R",
+    thirsk: "L", towcester: "R", uttoxeter: "L", warwick: "L", wetherby: "L", wincanton: "R", windsor: "R", wolverhampton: "L", worcester: "L",
+    yarmouth: "L", greatyarmouth: "L", york: "L",
+    ballinrobe: "R", bellewstown: "L", clonmel: "R", cork: "R", curragh: "R", thecurragh: "R", downroyal: "R", downpatrick: "R", dundalk: "L",
+    fairyhouse: "R", galway: "R", gowranpark: "R", gowran: "R", kilbeggan: "R", killarney: "L", laytown: "S", leopardstown: "L", limerick: "R",
+    listowel: "L", naas: "L", navan: "L", punchestown: "R", roscommon: "R", sligo: "R", thurles: "R", tipperary: "L", tramore: "R", wexford: "L",
+    parislongchamp: "R", longchamp: "R", chantilly: "R", deauville: "R", saintcloud: "L", auteuil: "L" };
+  const euDir = (r) => { const t = track((r || {}).track, r || {}); if (t.aus) return "";
+    const k = String(t.name || "").toLowerCase().replace(/\(.*?\)/g, "").replace(/[^a-z]/g, "");
+    if (EU_DIR[k]) return EU_DIR[k];
+    const hit = Object.keys(EU_DIR).filter((x) => x.length >= 4 && k.startsWith(x)).sort((a, b) => b.length - a.length)[0];
+    return hit ? EU_DIR[hit] : ""; };
   const isClockwise = (r) => { const t = track((r || {}).track, r || {}); const st = String(t.state || "").toUpperCase();
+    const eu = euDir(r); if (eu) return eu === "R";
     return st === "NSW" || st === "QLD" || isHKTrack((r || {}).track, r || {}); };
   const loadMaps = () => { try { return JSON.parse(localStorage.getItem(MAPKEY) || "{}"); } catch (e) { return {}; } };
   const saveMaps = (m) => { try { localStorage.setItem(MAPKEY, JSON.stringify(m)); } catch (e) { /* storage blocked */ } };
@@ -1178,7 +1197,7 @@
       mapEl.innerHTML = `<div class="maptools">
           <span class="mini">Pace:</span>${PACES.map((x) => `<button class="filter ${x === pace ? "active" : ""}" data-pace="${x}">${x}${x === suggested ? " •" : ""}</button>`).join("")}
           <span class="mini">• suggested from the likely leaders</span><span style="flex:1"></span><button data-reset>Reset</button></div>
-        <div class="mapdir mini">${cw ? "◀ Racing clockwise: the leaders are on the left" : "Racing anticlockwise: the leaders are on the right ▶"}</div>
+        <div class="mapdir mini">${euDir(r0) === "S" ? "A straight track: shown with the leaders on the right ▶" : cw ? `◀ ${euDir(r0) ? "A right-handed track (clockwise)" : "Racing clockwise"}: the leaders are on the left` : `${euDir(r0) ? "A left-handed track (anticlockwise)" : "Racing anticlockwise"}: the leaders are on the right ▶`}</div>
         <div class="speedmap ${cw ? "cw" : "acw"}">${COLS.map((c, ci) => `<div class="mapcol ${fx[ci] > 0 ? "good" : fx[ci] < 0 ? "bad" : ""}" data-col="${ci}"><h4>${c} ${tone(fx[ci])}</h4>${Object.keys(place)
           .filter((k) => place[k].c === ci).sort((a, b) => place[a].o - place[b].o).map((k) => { const r = byKey[k];
             const fin = !upcoming && pos(r) ? ` → ${posLabel(r)}` : "";
