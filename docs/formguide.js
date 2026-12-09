@@ -1299,7 +1299,7 @@
   const mapKey = (r) => `${r.track}|${r.date}|${r.race}`;
 
   // upcoming field table (shared by meeting and race pages)
-  const FIELD_HEAD = `<tr class="fieldhead"><th>No.</th><th class="name">Horse</th><th title="Last 5 starts, most recent on the right (x = a spell, 0 = 10th or worse)">Last 5</th><th>Barrier</th><th>Weight</th><th title="Sporting Almanac rating: the average of its best two from its last four runs (past 12 months). 1 point = 0.5kg, so it reads like a benchmark: 64 is about a BM64 horse. Top / #2 / #3 rank the field after adjusting for the weight each carries today. Hover for more">Rating</th><th>Jockey</th><th>Trainer</th><th title="Form out of each runner's last start: winners from the horses that have run since (1 from 6 = six have run again, one won). Click to sort, most winners first; hover it for every runner's next run">Form Out</th><th>Career</th><th>At Dist</th><th title="Its record in races of the same class as today's (e.g. BM56 races for a BM56)">This Class</th><th title="Record on each track rating it has raced on. Today's rating is first, in bold (F Firm, G Good, S Soft, H Heavy, Syn Synthetic)">Going</th><th>Days</th><th title="Your own rated price for each runner. Saved in this browser. The % under it is the chance that price means (100 ÷ price); the total is at the bottom">My Price</th><th>Blackbook</th></tr>`;
+  const FIELD_HEAD = `<tr class="fieldhead"><th>No.</th><th class="name">Horse</th><th title="Last 5 starts, most recent on the right (x = a spell, 0 = 10th or worse)">Last 5</th><th>Barrier</th><th>Weight</th><th title="Sporting Almanac rating: the average of its best two from its last four runs (past 12 months). 1 point = 0.5kg, so it reads like a benchmark: 64 is about a BM64 horse. Top / #2 / #3 rank the field after adjusting for the weight each carries today. Hover for more">Rating</th><th>Jockey</th><th>Trainer</th><th title="Form out of each runner's last start: winners from the horses that have run since (1 from 6 = six have run again, one won). Click to sort, most winners first; hover it for every runner's next run">Form Out</th><th>Career</th><th>At Dist</th><th title="Each runner's fastest time at today's track and distance (its own time; ≈ worked out from the winner's time and its margin), with that day's track rating. The gap is to the quickest in this field. Times on different track ratings aren't like for like. Click to sort, fastest first">Best Here</th><th title="Its record in races of the same class as today's (e.g. BM56 races for a BM56)">This Class</th><th title="Record on each track rating it has raced on. Today's rating is first, in bold (F Firm, G Good, S Soft, H Heavy, Syn Synthetic)">Going</th><th>Days</th><th title="Your own rated price for each runner. Saved in this browser. The % under it is the chance that price means (100 ÷ price); the total is at the bottom">My Price</th><th>Blackbook</th></tr>`;
   // ---- "My Price": your own rated market. 100 ÷ price = the chance it means; all runners added up = your market %
   // (a bookmaker's market adds up to more than 100% - that's their margin; a fair market of your own is 100%)
   const MYP = "tsa-myprices";
@@ -1738,20 +1738,47 @@
       <b>${x.mark}</b>${x.rank <= 3 && x.of >= 3 ? ` <span class="rtgrank r${x.rank}">${x.rank === 1 ? "Top" : "#" + x.rank}</span>` : ""}<div class="mini">last ${x.last}</div>${offLine}</td>`;
   }
 
+  // "Best Here": each runner's fastest time at today's track and distance (within 25m), from its form, and the gap to the
+  // quickest runner in the field
+  function bestHere(runs, history) {
+    const out = {}, r0 = runs[0] || {}, d0 = dist(r0);
+    runs.filter((r) => !isScr(r)).forEach((r) => {
+      let best = null;
+      (history[r.horse_key] || []).forEach((h) => {
+        if (h.date >= (r.date || "9999") || !sameTrack(h.track, r.track) || !(d0 && Math.abs((dist(h) || 0) - d0) <= 25)) return;
+        const t = timeSecs(h.finish_time); if (t === null || !pos(h)) return;
+        if (!best || t < best.t) best = { t, h, est: /time_estimated/.test(h.extra || "") };
+      });
+      if (best) out[r.horse_key] = best;
+    });
+    const ts = Object.values(out).map((x) => x.t);
+    out.__min = ts.length ? Math.min(...ts) : null; out.__n = ts.length;
+    return out;
+  }
+  function bestHereTd(r, BH) {
+    if (isScr(r)) return "<td></td>";
+    const x = BH[r.horse_key];
+    if (!x) return `<td class="mini" title="No run with a time at this track and distance">—</td>`;
+    const gap = x.t - BH.__min, top = gap < 0.005 && BH.__n > 1, h = x.h;
+    const fmt = (v) => v < 60 ? v.toFixed(2) : Math.floor(v / 60) + ":" + (v % 60).toFixed(2).padStart(5, "0");
+    const gs = goingShort(h.track_condition, h.track_condition_numeric);
+    return `<td class="bhcell${top ? " bhbest" : ""}" data-secs="${x.t.toFixed(2)}" title="${esc(`${fmtDate(h.date)}: ${posLabel(h)} at ${track(h.track, h).name} ${dist(h)}m in ${fmt(x.t)}${x.est ? " (worked out from the winner's time and its margin)" : ""}${gs ? ", " + gs : ""}`)}">
+      <b>${x.est ? "≈" : ""}${fmt(x.t)}</b><div class="mini">${gs ? esc(gs) : ""}${BH.__n > 1 ? `${gs ? " · " : ""}${top ? "Best" : "+" + gap.toFixed(2) + "s"}` : ""}</div></td>`;
+  }
   // days since its last run; a spell of 180+ days is highlighted
   const daysTd = (n) => n === null || n === undefined ? "<td>1st</td>" : n >= 180 ? `<td class="spell" title="Resuming from a long spell: ${n} days since its last run">${n}</td>` : `<td>${n}</td>`;
   function fieldRows(runs, history) {
-    const b = book(), F = fieldRatings(runs, history), loaded = runs.every((r) => rateAsked[r.horse_key] === 1);
-    return (runs.length && !runs.some((r) => Number(r.barrier) > 0) ? `<tr class="nomrow"><td colspan="16"><b>Nominations</b> · this isn't the final field: barriers, weights and the final list come with acceptances, usually 2–4 days before the race.</td></tr>` : "")
+    const b = book(), F = fieldRatings(runs, history), loaded = runs.every((r) => rateAsked[r.horse_key] === 1), BH = bestHere(runs, history);
+    return (runs.length && !runs.some((r) => Number(r.barrier) > 0) ? `<tr class="nomrow"><td colspan="17"><b>Nominations</b> · this isn't the final field: barriers, weights and the final list come with acceptances, usually 2–4 days before the race.</td></tr>` : "")
       + runs.map((r) => {
       const s = horseStats(history[r.horse_key] || [], r), scr = isScr(r), dual = scr ? [] : dualOthers(r);
       return `<tr class="${dual.length ? "dualrow" : ""}" style="${scr ? "opacity:.45;text-decoration:line-through" : ""}"><td><b>${dash(r.number)}</b>${Number(r.emergency) === 1 ? ' <span class="pill">EM</span>' : ""}</td>
         <td class="name">${(DROP.set(r.race + "|" + r.horse_key, { r, prior: history[r.horse_key] || [] }), dropCell(r))}${fastIcon(r)}${wasLine(r)}${((c) => c ? `<div class="vetchips">${c}</div>` : "")(vetChips(r, history[r.horse_key]))}${firstAusNote(firstInAus(r, history[r.horse_key]))}${dual.length ? `<div class="mini dualnote"><b>Dual accepted</b> · also ${dual.map((x) =>
           `<a href="${raceURL({ track: x.track, date: r.date, race: x.race })}">${esc(track(x.track).name)} R${x.race}</a>${x.start_time ? ` <span>${esc(fmtTime(x.start_time))}</span>` : ""}`).join(", ")}</div>` : ""}${r.gear ? `<div class="mini">Gear: ${esc(r.gear)}</div>` : ""}${stewLine(lastStew(r, history))}</td><td class="l5">${scr ? "" : s.last5 || "—"}</td><td>${barTxt(r)}</td><td>${wt(r)}</td>${rtgFieldCell(r, F, loaded)}
         <td>${personLink("jockey", r.jockey)}</td><td>${personLink("trainer", r.trainer)}${((st) => st && st.n < 3
-          ? `<div class="mini newstable" title="Previously trained by ${esc(pname(st.from))}"><b>New stable</b> · ${ordStart(st.n + 1)} start<br>was ${esc(pname(st.from))}</div>` : "")(stableStint(r.trainer, history[r.horse_key]))}</td>${lswCell(history[r.horse_key] || [], r)}<td>${s.career.text}</td><td>${s.dist.text}</td><td title="${esc(classKey(r) ? "Record in " + classKey(r).replace(/^C(\d)$/, "Class $1").replace(/^R/, "Rating ").replace(/^MDN$/, "Maiden").replace(/^RST$/, "Restricted") + " races" : "Today's class isn't a graded level (Open, Handicap...)")}">${s.cls ? s.cls.text : "—"}</td><td class="gocell">${goingAll(history[r.horse_key], r)}</td>
+          ? `<div class="mini newstable" title="Previously trained by ${esc(pname(st.from))}"><b>New stable</b> · ${ordStart(st.n + 1)} start<br>was ${esc(pname(st.from))}</div>` : "")(stableStint(r.trainer, history[r.horse_key]))}</td>${lswCell(history[r.horse_key] || [], r)}<td>${s.career.text}</td><td>${s.dist.text}</td>${bestHereTd(r, BH)}<td title="${esc(classKey(r) ? "Record in " + classKey(r).replace(/^C(\d)$/, "Class $1").replace(/^R/, "Rating ").replace(/^MDN$/, "Maiden").replace(/^RST$/, "Restricted") + " races" : "Today's class isn't a graded level (Open, Handicap...)")}">${s.cls ? s.cls.text : "—"}</td><td class="gocell">${goingAll(history[r.horse_key], r)}</td>
         ${daysTd(s.daysSince)}${mypCell(r, scr)}<td><button class="star ${b[r.horse] ? "on" : ""}" data-h="${esc(r.horse)}" title="Blackbook">${b[r.horse] ? "★" : "☆"}</button></td></tr>`;
-    }).join("") + `<tr class="myprow"><td colspan="16" class="myptot"></td></tr>`
+    }).join("") + `<tr class="myprow"><td colspan="17" class="myptot"></td></tr>`
 
       + (setTimeout(() => $$("tr.myprow").forEach((x) => mypTotal(x.closest("tbody"))), 0), "");
   }
@@ -3630,7 +3657,7 @@
   const RSORT = new WeakMap();
   // (Winners Out sorts the same way: most winners out of the last start first)
   const thKey = (th) => (th.firstChild && th.firstChild.nodeType === 3 ? th.firstChild.textContent : th.textContent).replace(/[▾▴\s]/g, "").toLowerCase();
-  const isRtgTh = (th) => th && th.tagName === "TH" && /^(rating|rtg|winnersout|formout)$/.test(thKey(th)) && !th.closest(".apptable");
+  const isRtgTh = (th) => th && th.tagName === "TH" && /^(rating|rtg|winnersout|formout|besthere)$/.test(thKey(th)) && !th.closest(".apptable");
   let rsBusy = false;
   function rtgSort(table) {
     const st = RSORT.get(table), tb = table && table.tBodies[0]; if (!st || !tb) return;
@@ -3646,6 +3673,7 @@
       else groups.push([r]);
     });
     const val = (g) => { const c = g[0].cells[st.col]; if (!c) return null;
+      if (st.key === "besthere") return c.dataset.secs ? -Number(c.dataset.secs) : null;                       // fastest first
       if (st.key === "winnersout" || st.key === "formout") { if (c.dataset.ran === undefined) return null;   // "1st start", "—", still loading: last
         return Number(c.dataset.won || 0) + Number(c.dataset.ran) / 100; }                                      // most winners first, then most run since
       const m = c.textContent.match(/-?\d+(\.\d+)?/); return m ? Number(m[0]) : null; };
