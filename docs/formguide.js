@@ -2722,7 +2722,7 @@
     // suspended jockeys
     let SU = null;
     const drawS = () => {
-      const rows = (SU.rows || []).filter((x) => S.sstate === "ALL" || x.state === S.sstate);
+      const rows = (SU.rows || []).filter((x) => x.status !== "done" && (S.sstate === "ALL" || x.state === S.sstate));     // served ones left off
       const chip = (x) => x.status === "out" ? `<span class="suschip out">Out now</span>` : x.status === "upcoming" ? `<span class="suschip up">Starts ${esc(fmtDate(x.from))}</span>`
         : x.status === "done" ? `<span class="suschip done">Served</span>` : `<span class="suschip">Check report</span>`;
       const pen = (x) => [x.meetings ? `${x.meetings} meetings` : "", x.days ? `${x.days} days` : ""].filter(Boolean).join(" · ") || "—";
@@ -2730,7 +2730,7 @@
         <td>${x.from ? fmtDate(x.from) : "—"}</td><td>${x.back ? `<b>${fmtDate(x.back)}</b>` : x.until ? `after ${fmtDate(x.until)}` : "—"}</td><td>${pen(x)}</td>
         <td>${esc(x.offence || "")}${x.rule ? ` <span class="mini">${esc(x.rule)}</span>` : ""}</td>
         <td class="name"><a href="${raceURL({ track: x.track, date: x.date, race: x.race || 1 })}">${esc(track(x.track).name)}${x.race ? " R" + x.race : ""}</a> <span class="mini">${fmtDate(x.date)}${x.horse ? " · " + esc(x.horse) : ""}</span></td></tr>`).join("")
-        || `<tr><td colspan="8">No suspensions in the stewards' reports${S.sstate === "ALL" ? "" : " for " + S.sstate} in the last 60 days.</td></tr>`;
+        || `<tr><td colspan="8">No current or upcoming suspensions in the stewards' reports${S.sstate === "ALL" ? "" : " for " + S.sstate} in the last 60 days.</td></tr>`;
       const n = rows.filter((x) => x.status === "out").length, u = rows.filter((x) => x.status === "upcoming").length;
       $("#jtsnote").textContent = `${n} out now · ${u} starting soon`;
     };
