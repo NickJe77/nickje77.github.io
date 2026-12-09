@@ -520,7 +520,7 @@
   // names a feed spells wrong, shown (and linked) the right way
   const NAME_FIX = { "f graffal": "F Graffard" };
   const fixName = (n) => NAME_FIX[String(n || "").trim().toLowerCase().replace(/\s+/g, " ")] || n;
-  const pname = (n) => juniorFix(String(fixName(n) || "")).split(/(\s*&\s*|\s*,\s*)/).map((part, i) => {
+  const pname = (n) => juniorFix(String(fixName(n) || "")).replace(/\b([A-Z][a-z]+)-([a-z])/g, (m, x, y) => x + "-" + y.toUpperCase()).split(/(\s*&\s*|\s*,\s*)/).map((part, i) => {
     if (i % 2) return part;
     const w = part.trim().split(/\s+/);
     return w.length < 3 ? part : [w[0], ...w.slice(1, -1).filter((x) => !/^[A-Za-z]\.?$/.test(x)), w[w.length - 1]].join(" ");
