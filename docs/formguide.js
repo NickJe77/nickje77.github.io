@@ -877,7 +877,7 @@
     });
     if (!top.length || !top.some((x) => x.s || x.p400)) { box.innerHTML = ""; return; }
     box.innerHTML = `<div class="placed"><p class="settlehead mini"><b>Where the placegetters settled</b> · settled = position at the ${dist >= 1400 ? "1200m" : "800m"}</p>
-      <div class="placedrow">${top.map((x) => `<div><span class="mini">${posLabel(x.r)}</span><a href="${horseURL(x.r.horse, x.r)}"><b>${esc(x.r.horse)}</b></a>
+      <div class="placedrow">${top.map((x) => `<div><span class="mini">${posLabel(x.r)}</span><span class="pname"><a href="${horseURL(x.r.horse, x.r)}"><b>${esc(x.r.horse)}</b></a>${num(x.r.barrier) ? ` <span class="pbar" title="Barrier">(${num(x.r.barrier)})</span>` : ""}</span>
         <span>${x.s ? `Settled <b>${ordinal(x.s)}</b> of ${x.n} · <b>${bucket(x.s, x.n)}</b>` : "Settled: not recorded"}</span>
         <small>${x.p400 ? `${ordinal(x.p400)} at the 400m` : ""}</small></div>`).join("")}</div></div>`;
   }
