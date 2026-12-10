@@ -3165,13 +3165,18 @@
           <td>${s.last5}</td><td>${s.career.text}</td><td title="Positions in running: at the 800m, then the 400m">${pirTxt(r) || "—"}</td><td>${dash(r.starting_odds)}</td><td>${marginTxt(r, runs)}</td>${rtgTd(r)}</tr>`;
       }).join("");
     }
+    // after the track rating on a result: the winning time, then where the first three were in running (800m-400m)
+    const allResLine = (rs) => { const w = rs.find((r) => pos(r) === 1); if (!w) return "";
+      const t = timeCell(w), tt = t && t !== "—" ? String(t).replace(/<[^>]+>/g, "") : "";
+      const pir = [1, 2, 3].map((p) => rs.find((r) => pos(r) === p)).filter(Boolean).map((r) => `${posLabel(r)} ${pirTxt(r) || "—"}`);
+      return `${tt ? ` · <b>${esc(tt)}</b>` : ""}${pir.length ? ` · <span title="Positions in running: at the 800m, then the 400m">In running: ${esc(pir.join(" · "))}</span>` : ""}`; };
     // every race's full field or result, one under the other
     function showAll() {
       active = 0;
       const draw = () => { if (active !== 0) return;
         $("#allraces").innerHTML = nums.map((k) => { const rs = races[k], r0 = rs[0], u = upR(k);
           return `<div class="allrace"><div class="allhead"><a href="${raceURL(r0)}"><b>R${k}</b> ${esc(raceName(r0.race_name) || "")}</a>
-            <span class="mini">${[u && r0.start_time && fmtTime(r0.start_time), r0.distance && r0.distance + "m", classLabel(r0), goingLabel(r0)].filter(Boolean).map(esc).join(" · ")}</span></div>
+            <span class="mini">${[u && r0.start_time && fmtTime(r0.start_time), r0.distance && r0.distance + "m", classLabel(r0), goingLabel(r0)].filter(Boolean).map(esc).join(" · ")}${u ? "" : allResLine(rs)}</span></div>
             <div class="tablewrap"><table><thead>${u ? FIELD_HEAD : RES_HEAD}</thead><tbody>${u ? fieldRows(rs, card.history) : resRows(rs)}</tbody></table></div></div>`; }).join("");
         bindStars($("#allraces"), draw); };
       draw(); loadRatings(card.runs.map((r) => r.horse_key)).then(draw);
