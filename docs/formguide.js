@@ -2442,6 +2442,86 @@
     show();
   };
   // ---------------------------------------------- Europe: Britain, Ireland and France
+  // ------------------------------------------------------------ month in review (Australia / Hong Kong / International)
+  // The last 30 days: quick times (3+ lengths better than the average winner of that class at the track, distance and
+  // going), races whose runners keep winning, our best-rated runs and hard-luck runs. Every horse shows where it's entered
+  // next, and "Ones to watch" pulls the entered ones to the top for time-poor punters.
+  pages["review"] = async function () {
+    const REG = [["aus", "Australia"], ["hk", "Hong Kong"], ["intl", "International"]];
+    let region = REG.some((r) => r[0] === qs("region")) ? qs("region") : "aus", st = "ALL", minWins = 4;
+    $("#rvtabs").innerHTML = REG.map(([k, l]) => `<button data-g="${k}">${l}</button>`).join("");
+    const show = async () => {
+      $$("#rvtabs button").forEach((b) => b.classList.toggle("active", b.dataset.g === region));
+      try { history.replaceState(null, "", region === "aus" ? location.pathname : `?region=${region}`); } catch (e) { /* file:// */ }
+      const box = $("#rvbody"); loading(box);
+      try { await drawReview(box, await get(`/api/month-review?region=${region}`)); } catch (e) { fail(box, e); }
+    };
+    $$("#rvtabs button").forEach((b) => b.onclick = () => { region = b.dataset.g; st = "ALL"; show(); });
+
+    async function drawReview(box, R) {
+      // quick times: each timed run against the average winning time there (same figure as the form tables)
+      const trs = [...new Set((R.timed || []).map((x) => String(x.track).toUpperCase()))];
+      const A = Object.assign({}, ...(await Promise.all(Array.from({ length: Math.ceil(trs.length / 60) }, (_, i) =>
+        get(`/api/avgtimes?tracks=${encodeURIComponent(trs.slice(i * 60, i * 60 + 60).join(","))}`).catch(() => ({}))))));
+      const fast = (R.timed || []).map((x) => { const B = bestAvg(x, A, true), t = timeSecs(x.finish_time);
+        return { ...x, L: B.a && B.a.n >= 3 && t !== null ? Math.round((B.a.avg - t) / SECS_PER_LENGTH * 10) / 10 : null, avg: B.a ? B.a.avg : null, avgN: B.a ? B.a.n : 0 }; })
+        .filter((x) => x.L !== null && x.L >= FAST_MIN).sort((a, b) => b.L - a.L);
+      const NEXT = R.next || {};
+      const nextTxt = (k) => { const n = NEXT[k]; if (!n) return `<span class="mini">—</span>`;
+        return `<a class="nextchip" href="${raceURL(n)}" title="Entered to run next">${esc(fmtDate(n.date))} ${esc(n.venue || track(n.track).name)} R${n.race}${n.distance ? ` <small>${esc(n.distance)}m</small>` : ""}</a>`; };
+      const runTxt = (x) => `<a href="${raceURL(x)}">${esc(fmtDate(x.date))} ${esc(track(x.track, x).name)} R${x.race}</a>`;
+      const inSt = (x) => st === "ALL" || String(x.state || "").toUpperCase() === st;
+      const fin = (x) => `${posLabel(x)}${pos(x) > 1 && x.margin ? ` <span class="mini">${esc(String(x.margin).replace(/L$/i, ""))}L</span>` : ""}`;
+      const cls = (x) => esc(classLabel(x) || "");
+      const gs = (x) => esc(goingShort(x.track_condition, x.track_condition_numeric) || "");
+
+      // ones to watch: horses from any list that are entered to run
+      const why = {};
+      const addWhy = (k, horse, tag) => { if (!NEXT[k]) return; (why[k] ||= { horse, tags: [] }).tags.push(tag); };
+      fast.forEach((x) => addWhy(x.horse_key, x.horse, `<span class="tag t-fast">⏱ +${x.L.toFixed(1)}L</span>`));
+      (R.hot || []).forEach((h) => h.yet.forEach((y) => addWhy(y.horse_key, y.horse, `<span class="tag t-hot">🔥 ${h.winners}-winner race</span>`)));
+      (R.top || []).forEach((x) => addWhy(x.horse_key, x.horse, `<span class="tag t-top">★ rated ${Math.round(x.rating)}</span>`));
+      (R.luck || []).forEach((x) => addWhy(x.horse_key, x.horse, `<span class="tag t-luck">⚠ hard luck</span>`));
+      const watch = Object.entries(why).map(([k, v]) => ({ k, ...v, n: NEXT[k] })).sort((a, b) => a.n.date.localeCompare(b.n.date) || String(a.n.start_time || "").localeCompare(String(b.n.start_time || "")));
+
+      const stBar = region !== "aus" ? "" : `<div class="filters">${["ALL", "VIC", "NSW", "QLD", "SA", "WA", "TAS"].map((s) => `<button class="filter${s === st ? " active" : ""}" data-st="${s}">${s === "ALL" ? "All states" : s}</button>`).join("")}</div>`;
+      const sec = (id, title, sub, inner) => `<section class="panel rvsec" id="${id}"><div class="panelhead"><h2>${title}</h2><span class="mini">${sub}</span></div>${inner}</section>`;
+      const empty = (t) => `<p class="pad mini">${t}</p>`;
+      const draw = () => {
+        const W = watch;
+        const F = fast.filter(inSt).slice(0, 50), H = (R.hot || []).filter(inSt).filter((h) => h.winners >= minWins).slice(0, 50);
+        const T = (R.top || []).filter(inSt).slice(0, 50), L = (R.luck || []).filter(inSt).slice(0, 50);
+        box.innerHTML = `<p class="sub">${esc(fmtDate(R.since))} to ${esc(fmtDate(R.until))} · ${(R.races || 0).toLocaleString()} races, ${(R.runs || 0).toLocaleString()} runners</p>
+          ${stBar}
+          <nav class="rvjump mini"><a href="#rv-watch">Ones to watch (${W.length})</a> · <a href="#rv-fast">Quick times (${fast.filter(inSt).length})</a> · <a href="#rv-hot">Races producing winners</a> · <a href="#rv-top">Best rated runs</a> · <a href="#rv-luck">Hard luck</a></nav>
+          ${sec("rv-watch", "Ones to watch", "horses below that are entered to run, soonest first", W.length ? `<div class="tablewrap"><table><thead><tr><th>Runs next</th><th class="name">Horse</th><th class="name">Why</th></tr></thead><tbody>
+            ${W.map((w) => `<tr><td>${nextTxt(w.k)}</td><td class="name"><a href="${horseURL(w.horse)}"><b>${esc(w.horse)}</b></a></td><td class="name">${w.tags.join(" ")}</td></tr>`).join("")}</tbody></table></div>`
+            : empty("None of this month's horses below are in a field yet. Fields usually go up 2–4 days out."))}
+          ${sec("rv-fast", "Quick times", `ran ${FAST_MIN}+ lengths quicker than the average winner of that class at the track, distance and going (win or lose)`, F.length ? `<div class="tablewrap"><table><thead><tr><th>vs average</th><th class="name">Horse</th><th class="name">Race</th><th>Dist</th><th>Going</th><th>Class</th><th>Finish</th><th>Time</th><th>SP</th><th>Runs next</th></tr></thead><tbody>
+            ${F.map((x) => `<tr><td><b class="lswyes">+${x.L.toFixed(1)}L</b></td><td class="name"><a href="${horseURL(x.horse, x)}"><b>${esc(x.horse)}</b></a></td><td class="name">${runTxt(x)}</td><td>${esc(x.distance || "")}m</td><td>${gs(x)}</td><td>${cls(x)}</td><td>${fin(x)}</td>
+              <td title="Average winner here: ${x.avg ? Math.floor(x.avg / 60) + ":" + (x.avg % 60).toFixed(2).padStart(5, "0") : "?"} from ${x.avgN} races">${esc(runTime(x.finish_time))}</td><td>${dash(x.starting_odds)}</td><td>${nextTxt(x.horse_key)}</td></tr>`).join("")}</tbody></table></div>`
+            : empty("No quick times this month" + (st === "ALL" ? "." : " in " + st + ".")))}
+          ${sec("rv-hot", "Races producing winners", `races this month whose runners have since won, ${minWins}+ winners
+            <span class="seg">${[3, 4, 5].map((n) => `<button class="filter small${n === minWins ? " active" : ""}" data-mw="${n}">${n}+</button>`).join("")}</span>`, H.length ? `<div class="hotlist">
+            ${H.map((h) => `<div class="hotrace"><div class="hothead"><a href="${raceURL(h)}"><b>${esc(fmtDate(h.date))} ${esc(track(h.track, h).name)} R${h.race}</b></a>
+                <span class="mini">${esc(h.distance || "")}m · ${cls(h)} · ${gs(h)}</span><span class="hotcount"><b>${h.winners}</b> winners from ${h.ran} to run again (field ${h.field})</span></div>
+              <div class="mini"><b>Won since:</b> ${h.won.map((w) => `<a href="${horseURL(w.horse)}">${esc(w.horse)}</a> (${posLabel(w)} here → won ${esc(fmtDate(w.first.date))} ${esc(track(w.first.track).name)}${w.wins > 1 ? `, ${w.wins} wins` : ""})`).join(" · ")}</div>
+              ${h.yet.length ? `<div class="mini"><b>Yet to run again:</b> ${h.yet.map((y) => `<a href="${horseURL(y.horse)}">${esc(y.horse)}</a> (${posLabel(y)})${NEXT[y.horse_key] ? " " + nextTxt(y.horse_key) : ""}`).join(" · ")}</div>` : ""}</div>`).join("")}</div>`
+            : empty(`No race this month has produced ${minWins} winners yet${st === "ALL" ? "" : " in " + st}.${minWins > 3 ? " Try 3+." : ""}`))}
+          ${sec("rv-top", "Best rated runs", "our highest ratings this month, win or lose", T.length ? `<div class="tablewrap"><table><thead><tr><th>Rating</th><th class="name">Horse</th><th class="name">Race</th><th>Dist</th><th>Going</th><th>Class</th><th>Finish</th><th>SP</th><th>Runs next</th></tr></thead><tbody>
+            ${T.map((x) => `<tr><td><b>${Math.round(x.rating)}</b></td><td class="name"><a href="${horseURL(x.horse, x)}"><b>${esc(x.horse)}</b></a></td><td class="name">${runTxt(x)}</td><td>${esc(x.distance || "")}m</td><td>${gs(x)}</td><td>${cls(x)}</td><td>${fin(x)}</td><td>${dash(x.starting_odds)}</td><td>${nextTxt(x.horse_key)}</td></tr>`).join("")}</tbody></table></div>`
+            : empty("No ratings for this month here yet."))}
+          ${sec("rv-luck", "Hard luck", "beaten 4 lengths or less with trouble in the stewards' report", L.length ? `<div class="tablewrap"><table><thead><tr><th class="name">Horse</th><th class="name">Race</th><th>Finish</th><th>SP</th><th class="name">Stewards</th><th>Runs next</th></tr></thead><tbody>
+            ${L.map((x) => `<tr><td class="name"><a href="${horseURL(x.horse, x)}"><b>${esc(x.horse)}</b></a></td><td class="name">${runTxt(x)} <span class="mini">${esc(x.distance || "")}m ${cls(x)}</span></td><td>${fin(x)}</td><td>${dash(x.starting_odds)}</td>
+              <td class="name mini stewcell">${x.trouble.map((t) => `<span class="tag t-luck">${esc(t)}</span>`).join(" ")} <span title="${esc(x.comment)}">${esc(x.comment.length > 160 ? x.comment.slice(0, 157) + "…" : x.comment)}</span></td><td>${nextTxt(x.horse_key)}</td></tr>`).join("")}</tbody></table></div>`
+            : empty(region === "aus" ? "No hard-luck runs found in the stewards' reports this month." : "Stewards' reports are mostly Australian, so there may be few or none here."))}`;
+        $$("[data-st]", box).forEach((b) => b.onclick = () => { st = b.dataset.st; draw(); });
+        $$("[data-mw]", box).forEach((b) => b.onclick = () => { minWins = Number(b.dataset.mw); draw(); });
+      };
+      draw();
+    }
+    show();
+  };
   pages["europe"] = async function () {
     const TABS = [["next", "Next 2 days"], ["people", "Jockeys & trainers"], ["draw", "Draw bias"]];
     let tab = TABS.some((t) => t[0] === qs("tab")) ? qs("tab") : "next";
