@@ -2478,10 +2478,13 @@
       // ones to watch: horses from any list that are entered to run
       const why = {};
       const addWhy = (k, horse, tag) => { if (!NEXT[k]) return; (why[k] ||= { horse, tags: [] }).tags.push(tag); };
-      fast.forEach((x) => addWhy(x.horse_key, x.horse, `<span class="tag t-fast">⏱ +${x.L.toFixed(1)}L</span>`));
-      (R.hot || []).forEach((h) => h.yet.forEach((y) => addWhy(y.horse_key, y.horse, `<span class="tag t-hot">🔥 ${h.winners}-winner race</span>`)));
-      (R.top || []).forEach((x) => addWhy(x.horse_key, x.horse, `<span class="tag t-top">★ rated ${Math.round(x.rating)}</span>`));
-      (R.luck || []).forEach((x) => addWhy(x.horse_key, x.horse, `<span class="tag t-luck">⚠ hard luck</span>`));
+      // each reason with where it came from: "⏱ Quick time +4.2L · Sale R3, 20 Nov (2nd)"
+      const at = (x) => `<a href="${raceURL(x)}">${esc(track(x.track, x).name)} R${x.race}, ${esc(fmtDate(x.date))}</a>${x.position ? ` <span class="mini">(${posLabel(x)})</span>` : ""}`;
+      const why1 = (cls, txt, x) => `<div class="whyline"><span class="tag ${cls}">${txt}</span> ${at(x)}</div>`;
+      fast.forEach((x) => addWhy(x.horse_key, x.horse, why1("t-fast", `⏱ Quick time +${x.L.toFixed(1)}L`, x)));
+      (R.hot || []).forEach((h) => h.yet.forEach((y) => addWhy(y.horse_key, y.horse, why1("t-hot", `🔥 Race with ${h.winners} winners out`, { ...h, position: y.position }))));
+      (R.top || []).forEach((x) => addWhy(x.horse_key, x.horse, why1("t-top", `★ Rated ${Math.round(x.rating)}`, x)));
+      (R.luck || []).forEach((x) => addWhy(x.horse_key, x.horse, why1("t-luck", `⚠ Hard luck${x.trouble && x.trouble.length ? ": " + esc(x.trouble.slice(0, 2).join(", ")) : ""}`, x)));
       const watch = Object.entries(why).map(([k, v]) => ({ k, ...v, n: NEXT[k] })).sort((a, b) => a.n.date.localeCompare(b.n.date) || String(a.n.start_time || "").localeCompare(String(b.n.start_time || "")));
 
       const stBar = region !== "aus" ? "" : `<div class="filters">${["ALL", "VIC", "NSW", "QLD", "SA", "WA", "TAS"].map((s) => `<button class="filter${s === st ? " active" : ""}" data-st="${s}">${s === "ALL" ? "All states" : s}</button>`).join("")}</div>`;
@@ -2494,8 +2497,8 @@
         box.innerHTML = `<p class="sub">${esc(fmtDate(R.since))} to ${esc(fmtDate(R.until))} · ${(R.races || 0).toLocaleString()} races, ${(R.runs || 0).toLocaleString()} runners</p>
           ${stBar}
           <nav class="rvjump mini"><a href="#rv-watch">Ones to watch (${W.length})</a> · <a href="#rv-fast">Quick times (${fast.filter(inSt).length})</a> · <a href="#rv-hot">Races producing winners</a> · <a href="#rv-top">Best rated runs</a> · <a href="#rv-luck">Hard luck</a></nav>
-          ${sec("rv-watch", "Ones to watch", "horses below that are entered to run, soonest first", W.length ? `<div class="tablewrap"><table><thead><tr><th>Runs next</th><th class="name">Horse</th><th class="name">Why</th></tr></thead><tbody>
-            ${W.map((w) => `<tr><td>${nextTxt(w.k)}</td><td class="name"><a href="${horseURL(w.horse)}"><b>${esc(w.horse)}</b></a></td><td class="name">${w.tags.join(" ")}</td></tr>`).join("")}</tbody></table></div>`
+          ${sec("rv-watch", "Ones to watch", "horses below that are entered to run, soonest first", W.length ? `<div class="tablewrap"><table><thead><tr><th class="name">Horse</th><th class="name">Why · where</th><th>Runs next</th></tr></thead><tbody>
+            ${W.map((w) => `<tr><td class="name"><a href="${horseURL(w.horse)}"><b>${esc(w.horse)}</b></a></td><td class="name">${w.tags.join("")}</td><td>${nextTxt(w.k)}</td></tr>`).join("")}</tbody></table></div>`
             : empty("None of this month's horses below are in a field yet. Fields usually go up 2–4 days out."))}
           ${sec("rv-fast", "Quick times", `ran ${FAST_MIN}+ lengths quicker than the average winner of that class at the track, distance and going (win or lose)`, F.length ? `<div class="tablewrap"><table><thead><tr><th>vs average</th><th class="name">Horse</th><th class="name">Race</th><th>Dist</th><th>Going</th><th>Class</th><th>Finish</th><th>Time</th><th>SP</th><th>Runs next</th></tr></thead><tbody>
             ${F.map((x) => `<tr><td><b class="lswyes">+${x.L.toFixed(1)}L</b></td><td class="name"><a href="${horseURL(x.horse, x)}"><b>${esc(x.horse)}</b></a></td><td class="name">${runTxt(x)}</td><td>${esc(x.distance || "")}m</td><td>${gs(x)}</td><td>${cls(x)}</td><td>${fin(x)}</td>
