@@ -1241,6 +1241,25 @@
   const patL = (cell, base) => { if (!cell || !cell.n || !base) return 0; const sh = cell.n / (cell.n + 150);
     return Math.max(-1.5, Math.min(1.5, Math.log(Math.max(0.2, (cell.w + 1) / (cell.n * base + 1))) * 1.6 * sh)); };
 
+  // track ratings: 1 Firm .. 10 Heavy, or "syn". Grouped Good 1-4, Soft 5-7, Heavy 8-10, Synthetic
+  const tcGroup = (v) => v === "syn" ? "syn" : !(v >= 1) ? "" : v <= 4 ? "good" : v <= 7 ? "soft" : "heavy";
+  const TC_NAME = { good: "Good", soft: "Soft", heavy: "Heavy", syn: "Synthetic" };
+  const tcOfRun = (h) => { const n = parseInt(h.track_condition_numeric, 10), g = going(h);
+    if (g === "Synthetic") return "syn"; if (n >= 1 && n <= 10) return n; return { Firm: 2, Good: 4, Soft: 6, Heavy: 9 }[g] || null; };
+  const tcLabel = (v) => v === "syn" ? "Synthetic" : v >= 1 ? `${["", "Firm", "Firm", "Good", "Good", "Soft", "Soft", "Soft", "Heavy", "Heavy", "Heavy"][v]} ${v}` : "not rated yet";
+  // how a horse goes on this kind of track: its ratings on it against all its ratings (last 3 years), shrunk when there
+  // are few runs, in rating points; plus its record there for the note
+  function goingForm(prior, date, grp) {
+    const cut = new Date(Date.parse(date) - 3 * 365 * 864e5).toISOString().slice(0, 10);
+    const runs = (prior || []).filter((h) => h.date < date && h.date >= cut), rated = runs.filter((h) => rtgOf(h));
+    const on = runs.filter((h) => tcGroup(tcOfRun(h)) === grp), onR = on.filter((h) => rtgOf(h));
+    const rec = { n: on.filter((h) => pos(h)).length, w: on.filter((h) => pos(h) === 1).length };
+    if (!onR.length || rated.length < 2) return { pts: 0, rec, tried: on.length > 0 };
+    const avg = (l) => l.reduce((a, h) => a + rtgOf(h).v, 0) / l.length;
+    const pts = Math.max(-10, Math.min(10, (avg(onR) - avg(rated)) * onR.length / (onR.length + 2)));
+    return { pts, rec, tried: true };
+  }
+
   function runMapRace(live, map, pace, history, today, pat, day, N = 2000) {
     const d = today.dist || 1200, kgl = d <= 1000 ? 1.25 : d <= 1200 ? 1.5 : d <= 1600 ? 1.75 : d <= 2000 ? 2 : 2.25, ptsL = 2 * kgl;
     const F = fieldRatings(live, history || {});
@@ -1270,9 +1289,15 @@
       add(-p.lane * laneCost(d, straight), LANES[p.lane].toLowerCase() + " (ground lost)");
       if (pat) { add(patL(pat.settle && pat.settle[SETTLE_B[spot]], sBase), `how ${SETTLE_B[spot].toLowerCase()} goes here`);
         const g = barGroup(num(m.r.barrier)); if (g) add(0.5 * patL(pat.barrier[g], bBase), `barrier ${g} here`); }
+      if (today.grp && today.grp !== "good") {
+        const gf = goingForm((history || {})[m.r.horse_key], today.date, today.grp), nm = TC_NAME[today.grp];
+        if (gf.pts) add(gf.pts / ptsL, `${nm.toLowerCase()} form (${gf.rec.n}: ${gf.rec.w} win${gf.rec.w === 1 ? "" : "s"})`);
+        else if (!gf.tried && !m.unknown) { m.notes.push(`untried on ${nm.toLowerCase()}`); m.wet = 0.5; }
+      }
       add(DAY_SPOT[day.spot || "none"][spot] * (day.k || 1), "your track read");
       add(DAY_LANE[day.lane || "none"][Math.min(3, p.lane)] * (day.k || 1), "your lane read");
-      m.sd = 2.3 + (m.unknown ? 1.3 : m.thin ? 0.6 : 0) + (f > 0.6 ? 0.3 : 0);   // back markers need luck in the run
+      m.sd = (2.3 + (m.unknown ? 1.3 : m.thin ? 0.6 : 0) + (f > 0.6 ? 0.3 : 0) + (m.wet || 0))   // back markers need luck in the run
+        * (today.grp === "heavy" ? 1.25 : today.grp === "soft" ? 1.1 : 1);                       // wet tracks: bigger margins, more upsets
       m.wins = 0; m.top3 = 0; m.posSum = 0;
     });
     for (let i = 0; i < N; i++) {
@@ -1298,7 +1323,13 @@
     let mine = saved.v2 && saved.map ? JSON.parse(JSON.stringify(saved.map)) : {};
     Object.keys(mine).forEach((k) => { if (!byKey[k]) delete mine[k]; });
     let myPace = saved.v2 && saved.pace || "", day = saved.v2 && saved.day || { spot: "none", lane: "none", k: 1 };
-    let view = saved.v2 && saved.view || "our", pat, lastRun = {};
+    let view = saved.v2 && saved.view || "our", pat, lastRun = {}, pats = {};
+    // today's track rating: the official one, unless you've set your own (e.g. rated Heavy 8, but you see it as Soft 7)
+    const offTC = tcOfRun(r0);
+    let myTC = saved.v2 && saved.tc !== undefined ? saved.tc : null;
+    const curTC = () => myTC !== null ? myTC : offTC;
+    const setGrp = () => { today.grp = tcGroup(curTC()); };
+    setGrp();
     if (view === "act" && upcoming) view = "our";
     el.innerHTML = `<div data-top></div><div data-pat></div><div data-map></div><div data-sim class="simwrap"></div>`;
     const topEl = $("[data-top]", el), patEl = $("[data-pat]", el), mapEl = $("[data-map]", el), simEl = $("[data-sim]", el);
@@ -1306,18 +1337,26 @@
     const paceOf = (v) => v === "my" ? (myPace || (Object.keys(mine).length >= 2 ? mapPace(mine) : mapPace(OUR.map))) : mapPace(mapOf(v));
     // the map a race is run from: on My Map, a horse still in the box runs from its Our Map spot
     const runMap = (v) => v === "my" ? { ...OUR.map, ...mine } : mapOf(v);
-    const persist = () => { const m = loadMaps(); m[key] = { v2: 1, map: mine, pace: myPace, day, view, at: Date.now() };
+    const persist = () => { const m = loadMaps(); m[key] = { v2: 1, map: mine, pace: myPace, day, view, tc: myTC, at: Date.now() };
       const ks = Object.keys(m); if (ks.length > 300) ks.sort((a, b) => m[a].at - m[b].at).slice(0, ks.length - 300).forEach((k) => delete m[k]); saveMaps(m); };
 
     // the track pattern, loaded once
-    get(`/api/map-pattern?tracks=${encodeURIComponent(sameTrackCodes(r0.track, r0).join(","))}&dist=${today.dist || 0}`).then((p) => { pat = p && p.runners >= 40 ? p : null; drawPat(); }).catch(() => drawPat());
+    // the track pattern for today's rating group (on that going when there's enough of it, else all goings)
+    const loadPat = () => { const g = today.grp || "";
+      if (pats[g] !== undefined) { pat = pats[g]; drawPat(); return Promise.resolve(); }
+      pat = undefined; drawPat();
+      return get(`/api/map-pattern?tracks=${encodeURIComponent(sameTrackCodes(r0.track, r0).join(","))}&dist=${today.dist || 0}${g ? "&g=" + g : ""}`)
+        .then((p) => { let use = p && p.runners >= 40 ? { ...p, all: true } : null;
+          if (use && p.on && p.on.runners >= 150) use = { ...p, ...p.on, all: false };
+          pats[g] = pat = use; drawPat(); }).catch(() => { pats[g] = pat = null; drawPat(); }); };
+    loadPat();
     function drawPat() {
       if (pat === undefined) { patEl.innerHTML = `<p class="pad mini" style="padding-bottom:0">Loading how the track plays…</p>`; return; }
       if (!pat) { patEl.innerHTML = `<p class="pad mini" style="padding-bottom:0">Not enough races here at ${today.dist || "this"}m to show how the track plays.</p>`; return; }
       const base = pat.wins / pat.runners, idx = (c) => c && c.n ? (c.w / c.n) / base : null;
       const cell = (lab, c) => { const i = idx(c); const cls = i === null ? "" : i >= 1.25 ? "good" : i <= 0.8 ? "bad" : "";
         return `<span class="patcell ${cls}" title="${c ? `${c.w} wins from ${c.n} runners (${(100 * c.w / Math.max(1, c.n)).toFixed(1)}%)` : ""}"><small>${lab}</small><b>${i === null ? "—" : i.toFixed(1) + "×"}</b></span>`; };
-      patEl.innerHTML = `<div class="patbar"><span class="mini"><b>${esc(track(r0.track, r0).name)} ${pat.dist}m</b>, last 3 years (${pat.runners.toLocaleString()} runners): how often each spot wins against its share. 1.0× = its fair share</span>
+      patEl.innerHTML = `<div class="patbar"><span class="mini"><b>${esc(track(r0.track, r0).name)} ${pat.dist}m</b>, last 3 years, ${pat.all ? (today.grp && today.grp !== "good" ? `all track ratings (not enough ${TC_NAME[today.grp].toLowerCase()} races here yet)` : "all track ratings") : `<b>${TC_NAME[today.grp].toLowerCase()} tracks only</b>`} (${pat.runners.toLocaleString()} runners): how often each spot wins against its share. 1.0× = its fair share</span>
         <div class="patrow"><span class="mini">Settled</span>${SETTLE_B.map((b) => cell(b, pat.settle[b])).join("")}</div>
         <div class="patrow"><span class="mini">Barrier</span>${Object.keys(pat.barrier).map((g) => cell(g, pat.barrier[g])).join("")}</div></div>`;
     }
@@ -1329,6 +1368,9 @@
       topEl.innerHTML = `<div class="maptools">
           <span class="seg">${[["our", "Our Map"], ...(upcoming ? [] : [["act", "Actual"]]), ["my", "My Map"]].map(([v, t]) => `<button class="filter ${v === view ? "active" : ""}" data-view="${v}">${t}</button>`).join("")}</span>
           <span class="pacechip pace-${pace.toLowerCase()}">Pace: <b>${pace}</b></span>
+          <label class="mini tcpick" title="The track rating the map and the race use. Set your own if you read the track differently from the official rating">Track: <select class="field" data-tc>
+            <option value="">${offTC ? "Official " + tcLabel(offTC) : "Official (not rated yet)"}</option>
+            ${[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, "syn"].map((v) => `<option value="${v}"${myTC !== null && String(myTC) === String(v) ? " selected" : ""}>My rating: ${tcLabel(v)}</option>`).join("")}</select></label>
           <span class="mini">${leaders.length ? `on the speed: ${leaders.map((r) => esc((r.number ? r.number + ". " : "") + r.horse)).join(", ")}` : ""}</span>
           <span style="flex:1"></span>
           ${view === "my" ? `<span class="mini">Pace:</span>${PACES.map((x) => `<button class="filter small ${x === myPace ? "active" : ""}" data-pace="${x}">${x}</button>`).join("")}<button data-copy title="Put every horse where Our Map has it, then move them">Copy Our Map</button><button data-reset title="Every horse back in the box">Clear</button>` : ""}
@@ -1338,6 +1380,8 @@
           ${opt("lane", day.lane, [["none", "No lane bias"], ["rail", "Rail fast"], ["railoff", "Rail off (inside slow)"], ["wide", "Out wide favoured"]])}
           ${opt("k", String(day.k), [["0.5", "Slight"], ["1", "Moderate"], ["1.7", "Strong"]])}</div>` : ""}`;
       $$("[data-view]", topEl).forEach((b) => b.onclick = () => { view = b.dataset.view; persist(); drawAll(); });
+      const tsel = $("[data-tc]", topEl);
+      if (tsel) tsel.onchange = () => { const v = tsel.value; myTC = v === "" ? null : v === "syn" ? "syn" : Number(v); setGrp(); lastRun = {}; persist(); loadPat().then(drawAll); drawAll(); };
       $$("[data-pace]", topEl).forEach((b) => b.onclick = () => { myPace = b.dataset.pace; persist(); drawAll(); });
       $$("[data-day]", topEl).forEach((s) => s.onchange = () => { day[s.dataset.day] = s.dataset.day === "k" ? Number(s.value) : s.value; persist(); drawAll(); });
       const rs = $("[data-reset]", topEl); if (rs) rs.onclick = () => { mine = {}; myPace = ""; day = { spot: "none", lane: "none", k: 1 }; persist(); drawAll(); };
@@ -1402,7 +1446,7 @@
     function drawSim() {
       const can = view !== "act";
       simEl.innerHTML = can ? `<div class="simtools"><button class="primary" data-run>▶ Run ${view === "my" ? "My Map" : "Our Map"}</button>
-        <span class="mini">2,000 runs from our ratings, with this map, the pace, ground lost wide${pat ? " and how the track plays" : ""}${view === "my" ? " and your track read" : ""}</span></div><div data-simout></div>`
+        <span class="mini">2,000 runs from our ratings on a ${esc(tcLabel(curTC()))} track${myTC !== null ? " (your rating)" : ""}, with this map, the pace, ground lost wide${pat ? " and how the track plays" : ""}${view === "my" ? " and your track read" : ""}</span></div><div data-simout></div>`
         : `<p class="pad mini">Switch to Our Map or My Map to run the race.</p>`;
       if (!can) return;
       $("[data-run]", simEl).onclick = async () => { $("[data-run]", simEl).disabled = true; await loadRatings(live.map((r) => r.horse_key)).catch(() => {}); simulate(true); };
@@ -1422,7 +1466,7 @@
           ${other ? `<td class="${dv > 1 ? "up" : dv < -1 ? "down" : ""}">${dv === null ? "—" : (dv > 0 ? "+" : "") + dv.toFixed(0)}</td>` : ""}
           <td>${x.top3Pct.toFixed(0)}%</td><td>${x.avgPos.toFixed(1)}</td>${actual ? `<td>${posLabel(x.r)}</td><td>${dash(x.r.starting_odds)}</td>` : ""}</tr>`; }).join("")}</tbody></table></div>
         <p class="pad note" style="padding-top:6px">A guide, not a tip. ${useRatings ? "Each horse starts from its Sporting Almanac rating at today's weight" : "Too few of this field have ratings yet, so each horse starts from its recent form"}, then gains or loses lengths for its spot in the run and the pace,
-          the ground it covers wide, ${pat ? "how that spot and barrier have gone here, " : ""}and some racing luck. Win % = how often it won the 2,000 runs. ${view === "our" ? "Build your own in My Map to see what changes." : ""}
+          the ground it covers wide, ${pat ? "how that spot and barrier have gone here, " : ""}${today.grp && today.grp !== "good" ? `how it goes on ${TC_NAME[today.grp].toLowerCase()} tracks against its other runs (wet tracks also widen the spread of results), ` : ""}and some racing luck. Win % = how often it won the 2,000 runs. ${view === "our" ? "Build your own in My Map to see what changes." : ""}
           <button data-replay class="filter">↻ Replay</button></p>`;
       $("[data-replay]", out).onclick = () => animate2($("[data-anim]", out), order, m);
       animate2($("[data-anim]", out), order, m, !animate);
