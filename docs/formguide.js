@@ -3421,7 +3421,29 @@
       <p>Class: <b>${classLabel(prev) && classLabel(last) && classLabel(prev) !== classLabel(last) ? esc(classLabel(prev) + " → " + classLabel(last)) : "same"}</b></p>` : "<p>First start.</p>"}
       <p>Days between last two runs: <b>${prev ? days(prev.date, last.date) : "—"}</b></p>`;
 
-    let scope = "all", avgs = null, stew = {};
+    let scope = "all", avgs = null, stew = {}, tc = { lo: 1, hi: 10, syn: true };
+    // track rating of a run, 1 (Firm) to 10 (Heavy); overseas runs without a number go by the going word
+    const tcNum = (r) => { const n = parseInt(r.track_condition_numeric, 10), g = going(r);
+      if (g === "Synthetic") return "syn"; if (n >= 1 && n <= 10) return n;
+      return { Firm: 2, Good: 4, Soft: 6, Heavy: 9 }[g] || null; };
+    const tcAll = () => tc.lo === 1 && tc.hi === 10 && tc.syn;
+    const tcOk = (r) => { if (tcAll()) return true; const n = tcNum(r); return n === "syn" ? tc.syn : n !== null && n >= tc.lo && n <= tc.hi; };
+    const TCN = ["", "Firm 1", "Firm 2", "Good 3", "Good 4", "Soft 5", "Soft 6", "Soft 7", "Heavy 8", "Heavy 9", "Heavy 10"];
+    const TCQ = [["any", "Any", 1, 10, true], ["good", "Good (1–4)", 1, 4, false], ["soft", "Soft (5–7)", 5, 7, false], ["wet", "Slow 7 to Heavy 10", 7, 10, false], ["heavy", "Heavy (8–10)", 8, 10, false], ["syn", "Synthetic", 0, 0, true]];
+    const fbar = $("[data-tabcontent=\"form\"] .filters");
+    if (fbar) {
+      fbar.insertAdjacentHTML("afterend", `<div class="filters tcfilter"><span class="mini">Track rating:</span>
+        ${TCQ.map(([k, t]) => `<button class="filter${k === "any" ? " active" : ""}" data-tcq="${k}">${t}</button>`).join("")}
+        <span class="mini">or from</span><select class="field" data-tclo>${TCN.slice(1).map((t, i) => `<option value="${i + 1}">${t}</option>`).join("")}</select>
+        <span class="mini">to</span><select class="field" data-tchi>${TCN.slice(1).map((t, i) => `<option value="${i + 1}"${i === 9 ? " selected" : ""}>${t}</option>`).join("")}</select>
+        <label class="mini"><input type="checkbox" data-tcsyn checked> synthetic</label><span class="mini" id="tcrec"></span></div>`);
+      const sync = (q) => { $$("[data-tcq]").forEach((b) => b.classList.toggle("active", b.dataset.tcq === q));
+        $("[data-tclo]").value = String(tc.lo || 1); $("[data-tchi]").value = String(tc.hi || 10); $("[data-tcsyn]").checked = tc.syn; renderForm(); };
+      $$("[data-tcq]").forEach((b) => b.onclick = () => { const [k, , lo, hi, syn] = TCQ.find((x) => x[0] === b.dataset.tcq); tc = { lo, hi, syn }; sync(k); });
+      const pick = () => { let lo = Number($("[data-tclo]").value), hi = Number($("[data-tchi]").value); if (lo > hi) [lo, hi] = [hi, lo];
+        tc = { lo, hi, syn: $("[data-tcsyn]").checked }; const q = TCQ.find((x) => x[2] === lo && x[3] === hi && x[4] === tc.syn); sync(q ? q[0] : ""); };
+      $("[data-tclo]").onchange = pick; $("[data-tchi]").onchange = pick; $("[data-tcsyn]").onchange = pick;
+    }
     get("/api/stewards?horse=" + encodeURIComponent(disp)).then((x) => {
       stew = Object.fromEntries((x || []).map((c) => [c.date + "|" + String(c.track).toUpperCase() + "|" + c.race, c.comment]));
       if (Object.keys(stew).length) renderForm();
@@ -3434,7 +3456,10 @@
     });
     function renderForm() {
       const list = runs.filter((r) => scope === "all" || (scope === "aus" ? track(r.track).aus : !track(r.track).aus));
-      $("#formrows").innerHTML = list.map((r) => {
+      const shown = list.filter(tcOk), list0 = list;
+      { const el = $("#tcrec"); if (el) { const st = shown.filter((r) => pos(r)), w = st.filter((r) => pos(r) === 1).length, s2 = st.filter((r) => pos(r) === 2).length, s3 = st.filter((r) => pos(r) === 3).length;
+        el.innerHTML = tcAll() ? "" : `· <b>${st.length}: ${w}-${s2}-${s3}</b> on these tracks`; } }
+      $("#formrows").innerHTML = shown.map((r) => {
         const i = runs.indexOf(r), p = runs[i + 1];
         return `<tr class="${pos(r) === 1 ? "win" : ""}"><td>${fmtDate(r.date)}</td><td><a href="${meetingURL(r.track, r.date)}">${esc(track(r.track).name)}</a></td>
           <td class="name"><a href="${raceURL(r)}">${esc(raceName(r.race_name)) || "Race " + r.race}</a>${r.aka ? ` <span class="akatag" title="Raced under its other name">as ${esc(r.aka)}</span>` : ""}</td><td>${dash(r.distance)}</td><td>${esc(goingLabel(r)) || "—"}</td><td>${esc(classLabel(r)) || "—"}</td>
@@ -3443,7 +3468,7 @@
           <td>${p ? fmtDelta(num(r.weight), num(p.weight), "") : "—"}</td><td>${p ? fmtDelta(dist(r), dist(p), "") : "—"}</td>
           <td>${p && classLabel(p) !== classLabel(r) ? esc(classLabel(p) + " → " + classLabel(r)) : "—"}</td></tr>`
           + ((c) => c ? `<tr class="stewrow"><td></td><td colspan="20">🗒 <b>Stewards:</b> ${esc(c)}</td></tr>` : "")(stew[r.date + "|" + String(r.track).toUpperCase() + "|" + r.race]);
-      }).join("") || `<tr><td colspan="21">No ${scope === "aus" ? "Australian" : "international"} runs.</td></tr>`;
+      }).join("") || `<tr><td colspan="21">${list0.length && !tcAll() ? "No runs on that track rating." : `No ${scope === "aus" ? "Australian" : "international"} runs.`}</td></tr>`;
     }
     $$("[data-scope]").forEach((b) => b.onclick = () => { $$("[data-scope]").forEach((x) => x.classList.toggle("active", x === b)); scope = b.dataset.scope; renderForm(); });
     renderForm();
