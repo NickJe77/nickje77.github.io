@@ -380,8 +380,24 @@
     const bredIn = (g) => { const n = {}; g.runs.forEach((r) => { const m = String(r.horse || "").match(/\(([A-Za-z]{2,4})\)\s*$/); if (m) { const c = BRED[m[1].toUpperCase()] || m[1].toUpperCase(); n[c] = (n[c] || 0) + 1; } });
       const e = Object.entries(n).sort((x, y) => y[1] - x[1])[0]; return e ? e[0] : null; };
     const homeOf = (g) => { const n = {}; g.runs.forEach((r) => { const c = countryOf(r); n[c] = (n[c] || 0) + 1; }); return Object.entries(n).sort((x, y) => y[1] - x[1])[0][0]; };
+    // Hard checks before two careers can be joined, whatever else matches. Either one failing means two horses:
+    //  1. no horse races in two countries within 14 days of each other (Saga on 7 Nov, Seymour on 12 Nov)
+    //  2. a horse that has won can't then run in a maiden (won at Saga in January, a maiden at Mornington in November)
+    const isMaiden = (r) => /maiden|\bmdn\b/i.test(`${r.class || ""} ${r.race_name || ""}`);
+    const consistent = (A, B) => {
+      for (const a of A.runs) for (const b of B.runs) {
+        const ca = countryOf(a), cb = countryOf(b);
+        if (ca !== cb && Math.abs(days(a.date, b.date)) < 14) return false;
+      }
+      const won = (G) => G.runs.filter((r) => pos(r) === 1).map((r) => r.date).sort()[0];
+      const wa = won(A), wb = won(B);
+      if (wa && B.runs.some((r) => isMaiden(r) && r.date > wa)) return false;
+      if (wb && A.runs.some((r) => isMaiden(r) && r.date > wb)) return false;
+      return true;
+    };
     const fits = (A, B) => {
       if ([...A.regions].some((x) => B.regions.has(x))) return false;
+      if (!consistent(A, B)) return false;
       // the bred-in country has to agree: (IRE) in Ireland and (IRE) in Australia is one horse;
       // a (NZ) horse here and a horse with no suffix racing in the USA are two (it would be "(NZ)" over there too)
       const ba = bredIn(A), bb = bredIn(B);
@@ -404,6 +420,7 @@
     // break in the home career, with a home run within 4 months before and 6 months after, and the ages agree
     const trip = (A, B) => {
       if (B.runs.length > 4 || A.runs.length < B.runs.length || [...A.regions].some((x) => B.regions.has(x))) return false;
+      if (!consistent(A, B)) return false;
       const ba = bredIn(A), bb = bredIn(B);
       if (ba && bb && ba !== bb) return false;
       const [b0, b1] = span2(B), before = A.runs.filter((r) => r.date < b0).map((r) => r.date).sort().pop(), after = A.runs.filter((r) => r.date > b1).map((r) => r.date).sort()[0];
