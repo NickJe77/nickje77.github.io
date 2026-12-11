@@ -3465,8 +3465,17 @@
     const sex = SEX_NAME[String(info.sex || "").toUpperCase()] || "";
     const parts = [age > 0 && age < 30 ? `${age}yo` : "", sex].filter(Boolean);
     let off = null; try { const o = (await get(`/api/official?keys=${encodeURIComponent(JSON.stringify([k]))}`))[k] || []; off = o[0] || null; } catch (e) { off = null; }
-    el.innerHTML = (parts.length ? `<b>${esc(parts.join(" "))}</b>${info.foaled ? ` <span class="mini">· foaled ${fmtDate(info.foaled, true)}</span>` : ""}` : "")
-      + (off ? `${parts.length ? ` <span class="mini">·</span> ` : ""}<span class="offrtg2" title="Official handicap rating from Racing Australia, as at ${esc(fmtDate(off[0], true))}">Official rating <b>${off[1]}</b></span>` : "");
+    el.innerHTML = (parts.length ? `<b>${esc(parts.join(" "))}</b>${info.foaled ? ` <span class="mini">· foaled ${toDate(info.foaled).toLocaleDateString("en-AU", { day: "numeric", month: "long", year: "numeric" })}</span>` : ""}` : "")
+      + (off ? `${parts.length ? ` <span class="mini">·</span> ` : ""}<span class="offrtg2" title="Official handicap rating from Racing Australia, as at ${esc(fmtDate(off[0], true))}">Official rating <b>${off[1]}</b></span>` : "")
+      + breedLine(runs, next);
+  }
+  // "By Snitzel out of Rosey · bred AUS": from its newest run (or entry) that has breeding
+  const COUNTRY = { AUS: "Australia", NZL: "New Zealand", NZ: "New Zealand", IRL: "Ireland", IRE: "Ireland", GBR: "Great Britain", GB: "Great Britain", FRA: "France", FR: "France",
+    USA: "USA", JPN: "Japan", ZAF: "South Africa", SAF: "South Africa", GER: "Germany", DEU: "Germany", ARG: "Argentina", BRA: "Brazil", CHL: "Chile", ITA: "Italy", HKG: "Hong Kong" };
+  function breedLine(runs, next) {
+    const b = [next, ...(runs || [])].find((r) => r && (r.sire || r.dam)); if (!b) return "";
+    const c = String(b.bred || "").toUpperCase();
+    return `<div class="breedline">${b.sire ? `By <b>${esc(b.sire)}</b>` : ""}${b.dam ? `${b.sire ? " out of " : "Dam "}<b>${esc(b.dam)}</b>` : ""}${c ? ` <span class="mini">· bred in ${esc(COUNTRY[c] || c)}</span>` : ""}</div>`;
   }
   pages["horse"] = async function () {
     const name = qs("horse");
