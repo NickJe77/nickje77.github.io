@@ -3468,6 +3468,16 @@
     el.innerHTML = (parts.length ? `<b>${esc(parts.join(" "))}</b>${info.foaled ? ` <span class="mini">· foaled ${toDate(info.foaled).toLocaleDateString("en-AU", { day: "numeric", month: "long", year: "numeric" })}</span>` : ""}` : "")
       + (off ? `${parts.length ? ` <span class="mini">·</span> ` : ""}<span class="offrtg2" title="Official handicap rating from Racing Australia, as at ${esc(fmtDate(off[0], true))}">Official rating <b>${off[1]}</b></span>` : "")
       + breedLine(runs, next);
+    // nothing on its runs yet (today's run not in, or older runs not filled in): every breeding row saved under the name,
+    // taking the one on one of its own race days, else the newest from the country it races in
+    if (!el.querySelector(".breedline")) {
+      let rows = []; try { rows = await get(`/api/breeding?horse=${encodeURIComponent(name || (runs[0] || next || {}).horse || "")}`); } catch (e) { rows = []; }
+      const dates = new Set([...(runs || []).map((r) => r.date), next && next.date].filter(Boolean));
+      const home = (runs[0] || next) ? regionOf(runs[0] || next) : "";
+      const ANZ = new Set(["AUS", "NZL", "NZ"]);
+      const hit = rows.find((x) => dates.has(x[0])) || (home === "ANZ" ? rows.find((x) => ANZ.has(String(x[4]).toUpperCase())) : null);
+      if (hit) el.insertAdjacentHTML("beforeend", breedLine([], { sire: hit[1], dam: hit[2], bred: hit[4] }));
+    }
   }
   // "By Snitzel out of Rosey · bred AUS": from its newest run (or entry) that has breeding
   const COUNTRY = { AUS: "Australia", NZL: "New Zealand", NZ: "New Zealand", IRL: "Ireland", IRE: "Ireland", GBR: "Great Britain", GB: "Great Britain", FRA: "France", FR: "France",
