@@ -1681,6 +1681,27 @@
     if (!st || !n) return "";
     const f = n < 2 ? 0 : (st - 1) / (n - 1);
     return st === 1 ? "Leader" : n < 2 ? "" : f <= 0.25 ? "On Pace" : f <= 0.55 ? "Midfield" : f <= 0.8 ? "Off Pace" : "Backmarker"; };
+  // ---- betting moves on past Australian runs (Racing Australia's form: opening price first, starting price last) and the
+  // race's last 600m. Loaded for the horses on the page; until they're in, the plain starting price shows
+  const PRICES = {}, priceAsked = {};
+  function loadPrices(keys) {
+    const want = [...new Set((keys || []).filter((k) => k && !priceAsked[k]))];
+    if (!want.length) return Promise.resolve();
+    want.forEach((k) => { priceAsked[k] = 1; });
+    return Promise.all(Array.from({ length: Math.ceil(want.length / 150) }, (_, i) => get(`/api/prices?keys=${encodeURIComponent(JSON.stringify(want.slice(i * 150, i * 150 + 150)))}`)
+      .then((d) => { Object.entries(d || {}).forEach(([k, v]) => PRICES[k] = v); }).catch(() => {}))).then(() => {});
+  }
+  const priceOf = (h) => (PRICES[h.horse_key] || {})[h.date] || null;
+  const pmoney = (v) => { const n = parseFloat(v); return !(n > 0) ? "" : "$" + (n >= 10 || Number.isInteger(n) ? String(Math.round(n * 100) / 100) : n.toFixed(2)); };
+  // "$8 → $4.60 ▼" (firmed) / "$3 → $5.50 ▲" (drifted); hover for every move
+  function spCell(h) {
+    const p = priceOf(h), fl = p && p[0] ? p[0].split("/").map((x) => parseFloat(x.replace("$", ""))).filter((x) => x > 0) : [];
+    if (fl.length < 2) return `<td>${dash(h.starting_odds)}</td>`;
+    const o = fl[0], sp = fl[fl.length - 1], firm = sp < o * 0.9, drift = sp > o * 1.1;
+    const title = `Opening ${pmoney(o)}${fl.length > 2 ? " · then " + fl.slice(1, -1).map(money).join(", ") : ""} · SP ${pmoney(sp)}`;
+    return `<td class="spfl ${firm ? "firm" : drift ? "drift" : ""}" title="${esc(title)}"><span class="mini">${pmoney(o)} →</span> <b>${pmoney(sp)}</b>${firm ? " ▼" : drift ? " ▲" : ""}</td>`;
+  }
+  const l600Txt = (h) => { const p = priceOf(h); return p && p[1] ? `<span class="mini" title="The winner's last 600m in that race (Racing Australia)"> · L600 ${Number(p[1]).toFixed(2)}</span>` : ""; };
   // ---- click a horse in the field: its form drops down under the row
   const DROP = new Map();
   function horseDrop(r, prior) {
@@ -1695,7 +1716,7 @@
       ${last.length ? `<div class="tablewrap"><table class="hdform"><thead><tr><th>Date</th><th class="name">Track</th><th>Dist</th><th>Going</th><th>Class</th><th>Finish</th><th>Margin</th><th title="Sporting Almanac rating for the run">Rtg</th><th>Bar</th><th>Wt</th><th class="name">Jockey</th><th>Settled</th><th title="Positions in running: at the 800m, then the 400m">PIR</th><th>SP</th><th>Time</th></tr></thead><tbody>
         ${last.map((h) => `<tr class="${pos(h) === 1 ? "win" : ""}"><td><a href="${raceURL(h)}">${esc(fmtDate(h.date))}</a></td><td class="name">${esc(track(h.track, h).name)}${h.aka ? ` <span class="akatag" title="Raced under its other name">as ${esc(h.aka)}</span>` : ""}</td><td>${dash(h.distance)}</td>
           <td>${esc(goingLabel(h)) || "—"}</td><td>${esc(classLabel(h) || "")}</td><td><b>${posLabel(h)}</b>${h.starters ? `<span class="mini">/${esc(h.starters)}</span>` : ""}</td>
-          <td>${marginTxt(h)}</td>${rtgTd(h)}<td>${dash(h.barrier)}</td><td>${dash(h.weight)}</td><td class="name">${esc(pname(h.jockey) || "—")}</td><td>${settledWord(h) || "—"}</td><td>${pirTxt(h) || "—"}</td><td>${dash(h.starting_odds)}</td><td class="mtpick" data-i="${last.indexOf(h)}">${timeCell(h)}</td></tr>`).join("")}
+          <td>${marginTxt(h)}</td>${rtgTd(h)}<td>${dash(h.barrier)}</td><td>${dash(h.weight)}</td><td class="name">${esc(pname(h.jockey) || "—")}</td><td>${settledWord(h) || "—"}</td><td>${pirTxt(h) || "—"}</td>${spCell(h)}<td class="mtpick" data-i="${last.indexOf(h)}">${timeCell(h)}${l600Txt(h)}</td></tr>`).join("")}
       </tbody></table></div><div class="mtimes" data-mt="${esc(JSON.stringify(last.map((h) => [h.track, h.date, num(h.distance), h.race, posLabel(h) || ""])))}" data-sel="0"><p class="mini">Loading winning times…</p></div>` : `<p class="note">First starter — no race record yet.</p>`}${vetNotes(r)}
       <p class="mini" style="margin:6px 0 0"><a href="${horseURL(r.horse, r)}">Full profile for ${esc(r.horse)} →</a></p></div>`;
   }
@@ -1710,6 +1731,9 @@
     row.innerHTML = `<td colspan="${tr.children.length}">${horseDrop(x.r, x.prior)}</td>`;
     tr.after(row); tr.classList.add("dropped");
     meetTimes(row.querySelector(".mtimes"));
+    // prices arrive a moment later: redraw the dropdown once they're in
+    const ks = [x.r.horse_key, ...x.prior.map((h) => h.horse_key)];
+    if (ks.some((k) => k && !priceAsked[k])) loadPrices(ks).then(() => { if (row.isConnected && x.prior.some(priceOf)) { row.innerHTML = `<td colspan="${tr.children.length}">${horseDrop(x.r, x.prior)}</td>`; meetTimes(row.querySelector(".mtimes")); } });
   });
   // the winning times at the meeting of one of the runs in the dropdown, over that run's distance: class, track
   // rating and time, gap to the fastest, its own race marked. Click any time in the form to switch to that run.
@@ -3613,7 +3637,7 @@
         return `<tr class="${pos(r) === 1 ? "win" : ""}"><td>${fmtDate(r.date)}</td><td><a href="${meetingURL(r.track, r.date)}">${esc(track(r.track).name)}</a></td>
           <td class="name"><a href="${raceURL(r)}">${esc(raceName(r.race_name)) || "Race " + r.race}</a>${r.aka ? ` <span class="akatag" title="Raced under its other name">as ${esc(r.aka)}</span>` : ""}</td><td>${dash(r.distance)}</td><td>${esc(goingLabel(r)) || "—"}</td><td>${esc(classLabel(r)) || "—"}</td>
           <td><b>${posLabel(r)}</b>${r.starters ? `<span class="mini">/${esc(r.starters)}</span>` : ""}</td><td>${pirTxt(r) || "—"}</td><td>${marginTxt(r)}</td>${rtgTd(r)}${raceWOCell(r)}<td>${barTxt(r)}</td><td>${dash(r.weight)}</td>
-          <td>${personLink("jockey", r.jockey)}</td><td>${dash(r.starting_odds)}</td><td>${timeCell(r)}</td>${avgs ? vsAverage(r, avgs) : `<td class="mini">…</td>`}
+          <td>${personLink("jockey", r.jockey)}</td>${spCell(r)}<td>${timeCell(r)}${l600Txt(r)}</td>${avgs ? vsAverage(r, avgs) : `<td class="mini">…</td>`}
           <td>${p ? fmtDelta(num(r.weight), num(p.weight), "") : "—"}</td><td>${p ? fmtDelta(dist(r), dist(p), "") : "—"}</td>
           <td>${p && classLabel(p) !== classLabel(r) ? esc(classLabel(p) + " → " + classLabel(r)) : "—"}</td></tr>`
           + ((c) => c ? `<tr class="stewrow"><td></td><td colspan="20">🗒 <b>Stewards:</b> ${esc(c)}</td></tr>` : "")(stew[r.date + "|" + String(r.track).toUpperCase() + "|" + r.race]);
@@ -3621,6 +3645,7 @@
     }
     $$("[data-scope]").forEach((b) => b.onclick = () => { $$("[data-scope]").forEach((x) => x.classList.toggle("active", x === b)); scope = b.dataset.scope; renderForm(); });
     renderForm();
+    loadPrices([...new Set(runs.map((r) => r.horse_key))]).then(() => { if (runs.some(priceOf)) renderForm(); });
 
     // Stats tab: records by distance band, going, track, jockey
     const band = (r) => { const x = dist(r); return !x ? "?" : x <= 1100 ? "Up to 1100m" : x <= 1300 ? "1101–1300m" : x <= 1600 ? "1301–1600m" : x <= 2000 ? "1601–2000m" : x <= 2400 ? "2001–2400m" : "2401m+"; };
