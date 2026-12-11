@@ -1975,8 +1975,18 @@
     const v = Math.max(35, Math.min(85, Math.round(58 + 1.3 * L)));
     return { mark: v, last: v, best: v, n: 0, trial: { L: Math.round(L * 10) / 10, how, where: `${/jump/i.test(f.race_name || "") ? "jump-out" : "trial"} at ${track(f.track, f).name} ${fmtDate(f.date)}`, pos: p } };
   }
+  // a 2yo race where most of the field hasn't raced: ratings would be mostly trial guesses, so none are shown for it
+  function fewRaced(runs, history) {
+    const live = runs.filter((r) => !isScr(r)); if (live.length < 2) return false;
+    const r0 = live[0], txt = `${r0.class || ""} ${r0.race_name || ""}`;
+    const two = /\b2\s*-?\s*y\s*-?\s*o\b|\b2yo\b|two.?year/i.test(txt) || live.every((r) => parseInt(r.horse_age, 10) === 2);
+    if (!two) return false;
+    const unraced = live.filter((r) => !((history || {})[r.horse_key] || []).some((h) => h.date < (r.date || "9999") && pos(h))).length;
+    return unraced > live.length / 2;
+  }
   function fieldRatings(runs, history) {
     const out = {};
+    if (fewRaced(runs, history)) { Object.defineProperty(out, "few", { value: true, enumerable: false }); return out; }
     runs.filter((r) => !isScr(r)).forEach((r) => { const m = markOf(history[r.horse_key], r.date) || trialMark(r); if (!m) return;
       const w = carried(r); out[r.horse_key] = { ...m, adj: m.mark - (w ? 2 * (w - 58) : 0) }; });
     const order = Object.entries(out).sort((a, b) => b[1].adj - a[1].adj);
@@ -1985,6 +1995,7 @@
   }
   function rtgFieldCell(r, F, loaded) {
     if (isScr(r)) return "<td></td>";
+    if (F.few) return `<td class="mini" title="Not rated: a 2yo race where more than half the field hasn't raced yet">—</td>`;
     const x = F[r.horse_key], off = officialOf(r.horse_key, r.date);
     const offLine = off ? `<div class="mini offrtg" title="Official handicap rating (Racing Australia)${off.date === r.date ? " in today's field" : ", as at " + fmtDate(off.date)}">Official ${off.v}</div>` : "";
     if (!x) return `<td class="mini" title="${loaded ? "No rated run in the last 12 months (first starter, or none in Australia)" : "Loading ratings…"}">${loaded ? "—" : "…"}${offLine}</td>`;
