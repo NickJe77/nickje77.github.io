@@ -388,9 +388,15 @@
       if (ba && bb && ba !== bb) return false;
       if (ba && !bb && homeOf(B) !== ba) return false;
       if (bb && !ba && homeOf(A) !== bb) return false;
+      // no suffix either side: each is a home-bred horse in its own country, so two horses (Crimson Flame at Greyville
+      // and Crimson Flame at Warrnambool). An import would carry "(SAF)" here. Hong Kong, Singapore and Macau print
+      // names without suffixes, so a horse that moved there can still join up
+      const NOSFX = new Set(["HK", "HKG", "SIN", "SGP", "MAC", "MAL", "MYS"]);
+      if (!ba && !bb && !NOSFX.has(homeOf(A)) && !NOSFX.has(homeOf(B))) return false;
       const [a0, a1] = span2(A), [b0, b1] = span2(B), first = a0 <= b0 ? [a1, b0] : [b1, a0], gap = days(first[0], first[1]);
       const fa = foaled(A), fb = foaled(B);
-      return gap >= -14 && gap <= 730 && !(fa && fb && Math.abs(fa - fb) > 1);
+      // moving country takes time: quarantine at both ends, so 4+ weeks between the last run there and the first here
+      return gap >= 28 && gap <= 730 && !(fa && fb && Math.abs(fa - fb) > 1);
     };
     // an overseas trip: a horse that goes away for a race or a few (a Hong Kong horse to Japan or Dubai, an Australian
     // horse to Hong Kong for December) and comes home again. Away, its trainer is often written differently ("K Mann" in
