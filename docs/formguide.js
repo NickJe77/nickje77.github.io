@@ -385,6 +385,8 @@
     //  2. a horse that has won can't then run in a maiden (won at Saga in January, a maiden at Mornington in November)
     const isMaiden = (r) => /maiden|\bmdn\b/i.test(`${r.class || ""} ${r.race_name || ""}`);
     const consistent = (A, B) => {
+      const ia = new Set(A.runs.map(breedId).filter(Boolean)), ib = new Set(B.runs.map(breedId).filter(Boolean));
+      if (ia.size && ib.size && ![...ia].some((x) => ib.has(x))) return false;          // 3. different sire and dam
       for (const a of A.runs) for (const b of B.runs) {
         const ca = countryOf(a), cb = countryOf(b);
         if (ca !== cb && Math.abs(days(a.date, b.date)) < 14) return false;
@@ -466,8 +468,20 @@
     return out;
   }
   // the runs that belong to the same horse as "ref" (a run or a field entry)
+  // a horse's breeding: sire and dam (suffixes, case and punctuation left out). Name + sire + dam is one horse, always
+  const breedId = (r) => { const t = (v) => String(v || "").toLowerCase().replace(/\([^)]*\)/g, "").replace(/[^a-z0-9]/g, "");
+    const s = t(r && r.sire), d = t(r && r.dam); return s && d ? s + "|" + d : ""; };
   function sameHorse(runs, ref) {
     if (!runs || !runs.length || !ref) return runs || [];
+    // breeding first: when we know whose foal this runner is, any run by a horse with a different sire and dam is another
+    // horse, whatever the name, trainer or dates say. Runs with no breeding go on to the checks below
+    const refId = breedId(ref) || (() => { const rg0 = regionOf(ref), own = runs.filter((r) => regionOf(r) === rg0 && breedId(r) && trainerKeys(r.trainer).some((k) => trainerKeys(ref.trainer).includes(k)));
+      return own.length ? breedId(own[0]) : ""; })();
+    if (refId) {
+      const mine = runs.filter((r) => breedId(r) === refId), rest = runs.filter((r) => !breedId(r));
+      if (!rest.length) return mine;
+      runs = [...mine, ...rest].sort((a, b) => b.date.localeCompare(a.date));
+    }
     const gs = horseGroups(runs);
     const tk = new Set(trainerKeys(ref.trainer)), rg = regionOf(ref), when = ref.date || todayISO();
     // same trainer: initial + surname is enough at home, but overseas it must be the full name, or any "J Williams"
