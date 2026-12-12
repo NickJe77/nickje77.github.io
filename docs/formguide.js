@@ -2614,7 +2614,7 @@
             ${F.map((x) => `<tr><td><b class="lswyes">+${x.L.toFixed(1)}L</b></td><td class="name"><a href="${horseURL(x.horse, x)}"><b>${esc(x.horse)}</b></a>${star(x.horse_key)}</td><td class="name">${runTxt(x)}</td><td>${esc(x.distance || "")}m</td><td>${gs(x)}</td><td>${cls(x)}</td><td>${fin(x)}</td>
               <td title="Average winner here: ${x.avg ? Math.floor(x.avg / 60) + ":" + (x.avg % 60).toFixed(2).padStart(5, "0") : "?"} from ${x.avgN} races">${esc(runTime(x.finish_time))}</td><td>${dash(x.starting_odds)}</td><td>${nextTxt(x.horse_key)}</td></tr>`).join("")}</tbody></table></div>`
             : empty("No quick times this month" + (st === "ALL" ? "." : " in " + st + ".")))}
-          ${region !== "aus" ? "" : sec("rv-trials", "Trials & jump-outs: best of the month", `every trial and jump-out in the last 30 days, venue by venue · against the average trial winner there · ⚡ = ${FAST_MIN}+ lengths quicker`, (() => {
+          ${region !== "aus" ? "" : sec("rv-trials", "Trials & jump-outs: best of the month", `every trial and jump-out in the last 30 days (${(R.trialRows || 0).toLocaleString()} runners read, ${TR.length.toLocaleString()} timed and close to the winner, ${trialFast.length.toLocaleString()} with an average to compare)${R.trialNote ? " · " + esc(R.trialNote) : ""} · venue by venue · ⚡ = ${FAST_MIN}+ lengths quicker than the average trial winner there`, (() => {
             const T = trialFast.filter(inSt); if (!T.length) return empty("No timed trials or jump-outs this month" + (st === "ALL" ? "." : " in " + st + "."));
             const byV = {}; T.forEach((x) => (byV[x.track] ||= []).push(x));
             const vs = Object.entries(byV).sort((a, b) => track(a[0]).name.localeCompare(track(b[0]).name));
