@@ -76,6 +76,8 @@
   const TRACKS = window.TRACKS || {};
   const AU = new Set(["NSW", "VIC", "QLD", "WA", "SA", "TAS", "NT", "ACT"]);
   const TYPE_ORDER = ["Metro", "Provincial", "Country", "Picnic", "International", ""];
+  // picnic meetings are left out of the Month Review (they're bet on course)
+  const isPicnic = (code, r) => track(code, r).type === "Picnic";
   // track names -> codes, so venue names from the fields feed ("Pakenham") find your entry (PAKM)
   const nameKey = (n) => String(n || "").toLowerCase().replace(/\(.*?\)/g, "").replace(/[^a-z0-9]/g, "");
   const BY_NAME = {};
@@ -1876,15 +1878,26 @@
       const avgFor = async (table, recs) => { const trs = [...new Set(recs.map((x) => String(x.track).toUpperCase()))]; if (!trs.length) return {};
         return Object.assign({}, ...(await Promise.all(Array.from({ length: Math.ceil(trs.length / 60) }, (_, i) =>
           get(`/api/avgtimes?${table === "trials" ? "table=trials&" : ""}tracks=${encodeURIComponent(trs.slice(i * 60, i * 60 + 60).join(","))}`).catch(() => ({})))))); };
-      const [AR, AT] = await Promise.all([avgFor("runs", L.filter(([, v]) => v.kind === "run").map(([, v]) => v)), avgFor("trials", L.filter(([, v]) => v.kind === "trial").map(([, v]) => v))]);
-      L.forEach(([k, v]) => {
-        const B = bestAvg(v, v.kind === "trial" ? AT : AR, v.kind === "run"), t = timeSecs(v.time);
+      const trialsOf = L.flatMap(([, v]) => [v.kind === "trial" ? v : null, v.trial || null]).filter(Boolean);
+      const [AR, AT] = await Promise.all([avgFor("runs", L.filter(([, v]) => v.kind === "run").map(([, v]) => v)), avgFor("trials", trialsOf)]);
+      const rate = (v) => {
+        // a trial runner without its own time: the winner's time plus its margin (0.17s a length), as on the trials page
+        let t = timeSecs(v.time);
+        if (t === null && v.kind === "trial") { const w = timeSecs(v.winner_time), m = parseFloat(String(v.margin || "").replace(/[^\d.]/g, ""));
+          if (w !== null && parseInt(v.position, 10) > 1 && m >= 0 && m <= 4) { t = Math.round((w + m * SECS_PER_LENGTH) * 100) / 100; v.est = true; } }
+        const B = bestAvg(v, v.kind === "trial" ? AT : AR, v.kind === "run");
         v.L = B.a && B.a.n >= 3 && t !== null ? Math.round((B.a.avg - t) / SECS_PER_LENGTH * 10) / 10 : null;
         v.avg = B.a ? B.a.avg : null; v.avgN = B.a ? B.a.n : 0;
         v.flagged = v.L !== null && v.L >= FAST_MIN;
         // the winner's figure, for a horse with no time of its own (trials often only time the winner)
         const wt = timeSecs(v.winner_time || (parseInt(v.position, 10) === 1 ? v.time : ""));
         v.LW = B.a && B.a.n >= 3 && wt !== null ? Math.round((B.a.avg - wt) / SECS_PER_LENGTH * 10) / 10 : null;
+        return v;
+      };
+      L.forEach(([k, v]) => {
+        rate(v);
+        // a quick trial or jump-out since its last start shows instead (it's the newer run); the race stays on it as .run
+        if (v.trial) { const tv = rate(v.trial); if (tv.flagged) { tv.run = v; delete v.trial; v = tv; } }
         FAST[d + "|" + k] = v;
       });
     }).catch(() => {});
@@ -1898,7 +1911,7 @@
       .sort((a, b) => a.r.race - b.r.race || (parseInt(a.r.number || a.r.horse_number) || 99) - (parseInt(b.r.number || b.r.horse_number) || 99));
     $("#fastbtn")?.remove(); $("#fastpanel")?.remove();
     const anchor = $(where.anchor); if (!anchor) return;
-    anchor.insertAdjacentHTML(where.pos || "afterend", ` <button id="fastbtn" class="btn fastbtn${hits.length ? "" : " none"}" type="button" title="Runners here whose last start (or trial) was run 3+ lengths quicker than the average, win or lose">⏱ Fast Times (${hits.length})</button>`);
+    anchor.insertAdjacentHTML(where.pos || "afterend", ` <button id="fastbtn" class="btn fastbtn${hits.length ? "" : " none"}" type="button" title="Runners here whose last start, or trial / jump-out since, was run 3+ lengths quicker than the average, win or lose">⏱ Fast Times (${hits.length})</button>`);
     const fin = (r) => { const p = parseInt(r.position, 10); return p > 0 ? `<b class="${p === 1 ? "pos" : ""}">${p === 1 ? "Won" : p + ["th", "st", "nd", "rd"][(p % 100 > 10 && p % 100 < 14) || p % 10 > 3 ? 0 : p % 10]}</b>${r.starting_odds ? ` <span class="mini">${esc(String(r.starting_odds).startsWith("$") ? r.starting_odds : "$" + r.starting_odds)}</span>` : ""}` : ""; };
     $("#fastbtn").onclick = () => {
       const open = $("#fastpanel"); if (open) { open.remove(); return; }
@@ -1908,11 +1921,11 @@
         ${hits.map(({ r, f }) => `<tr><td><a href="javascript:void 0" data-race="${r.race}">R${r.race}</a></td><td>${esc(r.number || r.horse_number || "")}</td>
           <td class="name"><a href="${horseURL(r.horse, r)}"><b>${esc(r.horse)}</b></a></td>
           <td class="name">${f.kind === "trial" ? `<span class="fasttag t">${/jump/i.test(f.race_name || "") ? "Jump-out" : "Trial"}</span>` : `<span class="fasttag">Race</span>`} <b class="pos">+${f.L.toFixed(1)}L</b> <span class="mini">vs average</span>
-            · <b>${fastFin(f)}</b> @ ${parseInt(f.distance, 10)}m · ${esc(f.time)}${f.cls || f.going ? ` <span class="mini">(${esc([f.cls, f.going].filter(Boolean).join(", "))})</span>` : ""}${f.fastest ? ` <span class="fasttag best">fastest race of the day</span>` : ""}
+            · <b>${fastFin(f)}</b> @ ${parseInt(f.distance, 10)}m · ${esc(fTime(f))}${f.cls || f.going ? ` <span class="mini">(${esc([f.cls, f.going].filter(Boolean).join(", "))})</span>` : ""}${f.fastest ? ` <span class="fasttag best">fastest race of the day</span>` : ""}
             ${(f.others || []).length ? `<div class="mini fastothers">${f.others.map((o) => `${f.kind === "trial" ? "Heat " + o.race : "R" + o.race}${o.cls ? " " + esc(o.cls) : ""}${o.going ? ` <span class="fastgo">${esc(o.going)}</span>` : ""} ${esc(o.time)}${o.vs !== null ? ` <span class="${o.vs > 0 ? "neg" : "pos"}">${o.vs > 0 ? "+" : "−"}${Math.abs(o.vs).toFixed(2)}</span>` : ""}`).join(" · ")}</div>` : ""}</td>
           <td class="name">${esc(track(f.track, f).name)} <span class="mini">${fmtDate(f.date)}</span></td>${ran ? `<td>${fin(r)}</td>` : ""}</tr>`).join("")}</tbody></table></div>`
         : `<p class="pad">No runners here had their last start or trial in the fastest time over the trip.</p>`}
-        <p class="note pad">Each runner's last start (or, for a horse without a race in 2 years, its last trial or jump-out) where its own time was ${FAST_MIN}+ lengths quicker than the average winning time for that track, distance, going and class, whether it won or not. Under each: the other winners over the trip that day, with class, track rating, time and the gap to its race. The track can change through the day, so check the ratings match before comparing times.</p></section>`;
+        <p class="note pad">Each runner's last start, or its trial or jump-out since then (for a first-up horse, or one without a race in 2 years, its last trial or jump-out) where its own time was ${FAST_MIN}+ lengths quicker than the average winning time for that track, distance, going and class, whether it won or not. Under each: the other winners over the trip that day, with class, track rating, time and the gap to its race. The track can change through the day, so check the ratings match before comparing times.</p></section>`;
       const host = $(where.after); host.insertAdjacentHTML("afterend", html);
       $(".fastx").onclick = () => $("#fastpanel")?.remove();
       $$("#fastpanel [data-race]").forEach((a) => a.onclick = () => goRace(+a.dataset.race));
@@ -1923,9 +1936,11 @@
   // "Won", or "2nd to Power Of Time 0.3L"
   const fastFin = (f) => { const p = parseInt(f.position, 10); if (p === 1) return "Won";
     return `${p}${["th", "st", "nd", "rd"][(p % 100 > 10 && p % 100 < 14) || p % 10 > 3 ? 0 : p % 10]}${f.winner ? " to " + esc(f.winner) : ""}${f.margin ? " " + esc(mgn(f.margin)) + "L" : ""}`; };
+  // a fast run's time: its own, or "≈" the winner's plus its margin for a trial runner that wasn't timed
+  const fTime = (f) => f.time || (f.est && f.winner_time ? `≈${(timeSecs(f.winner_time) + (parseFloat(String(f.margin || "").replace(/[^\d.]/g, "")) || 0) * SECS_PER_LENGTH).toFixed(2)}s (winner ${f.winner_time})` : "");
   const fastIcon = (r) => { const f = FAST[r.date + "|" + r.horse_key]; if (!f || !f.flagged) return "";
     const where = `${track(f.track, f).name} ${fmtDate(f.date)}`, what = f.kind === "trial" ? (/jump/i.test(f.race_name || "") ? "jump-out" : "trial") : "start";
-    return ` <span class="fastic" title="${esc(`Fast last ${what}: +${f.L.toFixed(1)}L quicker than the average winning time there – ${fastFin(f).replace(/<[^>]+>/g, "")} at ${where}, ${parseInt(f.distance, 10)}m in ${f.time}${f.going ? " (" + f.going + ")" : ""}`)}">⏱️${f.kind === "trial" ? "<small>T</small>" : ""}</span>`; };
+    return ` <span class="fastic" title="${esc(`Fast last ${what}: +${f.L.toFixed(1)}L quicker than the average winning time there – ${fastFin(f).replace(/<[^>]+>/g, "")} at ${where}, ${parseInt(f.distance, 10)}m in ${fTime(f)}${f.going ? " (" + f.going + ")" : ""}`)}">⏱️${f.kind === "trial" ? "<small>T</small>" : ""}</span>`; };
 
   // Sporting Almanac ratings: a number for every Australian flat run (1 point = 0.5kg, about the benchmark scale)
   const RATE = {}, rateAsked = {}, OFFICIAL = {};
@@ -2532,6 +2547,9 @@
     $$("#rvtabs button").forEach((b) => b.onclick = () => { region = b.dataset.g; st = "ALL"; show(); });
 
     async function drawReview(box, R) {
+      { const pic = (x) => x && isPicnic(x.track, x);
+        R = { ...R, timed: (R.timed || []).filter((x) => !pic(x)), hot: (R.hot || []).filter((x) => !pic(x)), top: (R.top || []).filter((x) => !pic(x)),
+          luck: (R.luck || []).filter((x) => !pic(x)), next: Object.fromEntries(Object.entries(R.next || {}).filter(([, n]) => !pic(n))) }; }
       // quick times: each timed run against the average winning time there (same figure as the form tables)
       const trs = [...new Set((R.timed || []).map((x) => String(x.track).toUpperCase()))];
       const A = Object.assign({}, ...(await Promise.all(Array.from({ length: Math.ceil(trs.length / 60) }, (_, i) =>
