@@ -9,6 +9,7 @@
   // ------------------------------------------------------------ small helpers
   const $ = (s, el = document) => el.querySelector(s);
   const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+  const mgn = (v) => String(v ?? "").trim().replace(/\s*L$/i, "");   // "21L" from a source that writes the L itself
   const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const qs = (k) => new URLSearchParams(location.search).get(k) || "";
   const DAY = 86400000;
@@ -891,7 +892,7 @@
       // in a result the 2nd's margin already says how far it won: the winner's cell stays empty (the time is above the race)
       if (all && all.some((x) => pos(x) === 2)) return `<span class="mini" title="${w ? `Won by ${esc(w)} lengths` : "The winner"}">—</span>`;
       return w ? `<span class="winby" title="Won by ${esc(w)} lengths">${esc(w)}L</span>` : "—"; }
-    return !p || !m ? "—" : r.margin + "L"; };
+    return !p || !m ? "—" : mgn(r.margin) + "L"; };
 
   // ------------------------------------------------------------ above a race: where winners settle here, and winners out of the race
   const SETTLE = ["Leader", "On Pace", "Midfield", "Off Pace", "Backmarker"];
@@ -1047,7 +1048,7 @@
         return `<tr><td><a href="trials.html?date=${t.date}&track=${encodeURIComponent(t.track)}" title="All the trials at this venue that day">${fmtDate(t.date)}</a></td><td>${esc(track(t.track, t).name)}</td>
           <td class="name">${esc(raceName(t.race_name) || kind(t))}${/tri?a?l|trl|jump/i.test(t.race_name || "") ? "" : ` <span class="mini">${kind(t)}</span>`}</td><td>${dash(t.distance)}</td><td>${esc(goingLabel(t)) || "—"}</td>
           <td><b>${p ? posLabel(t) : dash(t.position)}</b>${t.starters ? `<span class="mini">/${esc(t.starters)}</span>` : ""}</td>
-          <td>${won ? "—" : t.margin ? esc(t.margin) + "L" : "—"}</td><td>${runTime(t.finish_time) !== "—" ? (/time_estimated/.test(t.extra || "") ? `<span title="Worked out from the winner's time and the margin (0.17s a length)">≈${runTime(t.finish_time)}</span>` : runTime(t.finish_time)) : (t.top || [])[0] && runTime(t.top[0].finish_time) !== "—" ? `<span class="mini" title="Winner's time">${runTime(t.top[0].finish_time)} (w)</span>` : "—"}</td>${vsAverage(t, avgs, "trials")}
+          <td>${won ? "—" : t.margin ? esc(mgn(t.margin)) + "L" : "—"}</td><td>${runTime(t.finish_time) !== "—" ? (/time_estimated/.test(t.extra || "") ? `<span title="Worked out from the winner's time and the margin (0.17s a length)">≈${runTime(t.finish_time)}</span>` : runTime(t.finish_time)) : (t.top || [])[0] && runTime(t.top[0].finish_time) !== "—" ? `<span class="mini" title="Winner's time">${runTime(t.top[0].finish_time)} (w)</span>` : "—"}</td>${vsAverage(t, avgs, "trials")}
           <td>${personLink("jockey", t.jockey)}</td><td class="name">${topTxt(t) || "—"}</td></tr>`; }).join("")}</tbody></table></div>
       <p class="mini">Average = lengths faster (green) or slower (red) than the average trial winner at that track, distance and going (trials only, never mixed with race times). Trials and jump-outs never count in the horse's record, stats or speed figures. ≈ = worked out from the winner's time and the margin, where the horse's own time wasn't recorded.</p>`;
   }
@@ -1921,7 +1922,7 @@
   const pirTxt = (h) => { const a = parseInt(h.pos_800, 10), b = parseInt(h.pos_400, 10); return a > 0 || b > 0 ? `${a > 0 ? a : "–"}-${b > 0 ? b : "–"}` : ""; };
   // "Won", or "2nd to Power Of Time 0.3L"
   const fastFin = (f) => { const p = parseInt(f.position, 10); if (p === 1) return "Won";
-    return `${p}${["th", "st", "nd", "rd"][(p % 100 > 10 && p % 100 < 14) || p % 10 > 3 ? 0 : p % 10]}${f.winner ? " to " + esc(f.winner) : ""}${f.margin ? " " + esc(f.margin) + "L" : ""}`; };
+    return `${p}${["th", "st", "nd", "rd"][(p % 100 > 10 && p % 100 < 14) || p % 10 > 3 ? 0 : p % 10]}${f.winner ? " to " + esc(f.winner) : ""}${f.margin ? " " + esc(mgn(f.margin)) + "L" : ""}`; };
   const fastIcon = (r) => { const f = FAST[r.date + "|" + r.horse_key]; if (!f || !f.flagged) return "";
     const where = `${track(f.track, f).name} ${fmtDate(f.date)}`, what = f.kind === "trial" ? (/jump/i.test(f.race_name || "") ? "jump-out" : "trial") : "start";
     return ` <span class="fastic" title="${esc(`Fast last ${what}: +${f.L.toFixed(1)}L quicker than the average winning time there – ${fastFin(f).replace(/<[^>]+>/g, "")} at ${where}, ${parseInt(f.distance, 10)}m in ${f.time}${f.going ? " (" + f.going + ")" : ""}`)}">⏱️${f.kind === "trial" ? "<small>T</small>" : ""}</span>`; };
@@ -2257,7 +2258,7 @@
           ${H.map((r) => { const p = pos(r);
             return `<tr class="${p === 1 ? "winner" : ""}"><td><b>${p ? posLabel(r) : dash(r.position)}</b></td>
               <td class="name">${r.silk ? `<img class="silk" src="${esc(r.silk)}" alt="" loading="lazy">` : ""}<a href="${horseURL(r.horse)}">${esc(r.horse)}</a>${ageSex(r)}${tStar(r.horse)}${wonSince.has(r) ? ` <span class="pill wonsince" title="Won ${wonSince.get(r).n} race${wonSince.get(r).n > 1 ? "s" : ""} since">W since</span>` : ""}</td>
-              <td>${p === 1 ? "—" : r.margin ? esc(r.margin) + "L" : "—"}</td>
+              <td>${p === 1 ? "—" : r.margin ? esc(mgn(r.margin)) + "L" : "—"}</td>
               <td>${runTime(r.finish_time) === "—" ? "—" : /time_estimated/.test(r.extra || "") ? `<span title="Worked out from the winner's time and the margin (0.17s a length)">≈${runTime(r.finish_time)}</span>` : runTime(r.finish_time)}</td>
               ${vsAverage(r, avgs, "trials")}<td>${personLink("jockey", r.jockey)}</td><td>${personLink("trainer", r.trainer)}</td></tr>`; }).join("")}
           </tbody></table></div></section>`; }).join("") +
@@ -3830,8 +3831,8 @@
         ${met.length ? `<p class="pad" style="padding-bottom:0"><b>${ahead[0] > ahead[1] ? nm[0] : ahead[1] > ahead[0] ? nm[1] : "Neither"}</b> ${ahead[0] === ahead[1] ? `— they're ${ahead[0]}–${ahead[1]}` : `finished ahead ${Math.max(...ahead)} of ${met.length} time${met.length === 1 ? "" : "s"}`}.</p>
           <div class="tablewrap"><table><thead><tr><th>Date</th><th>Track</th><th class="name">Race</th><th>Dist</th><th>Going</th><th>${nm[0]}</th><th>${nm[1]}</th></tr></thead><tbody>
           ${met.map(([a, b]) => `<tr><td>${fmtDate(a.date)}</td><td>${esc(track(a.track, a).name)}</td><td class="name"><a href="${raceURL(a)}">${esc(raceName(a.race_name)) || "Race " + a.race}</a></td><td>${dash(a.distance)}</td><td>${esc(goingLabel(a)) || "—"}</td>
-            <td class="${pos(a) && pos(b) && pos(a) < pos(b) ? "better" : ""}"><b>${posLabel(a)}</b>${a.margin && pos(a) !== 1 ? ` <span class="mini">${esc(a.margin)}L</span>` : ""}</td>
-            <td class="${pos(a) && pos(b) && pos(b) < pos(a) ? "better" : ""}"><b>${posLabel(b)}</b>${b.margin && pos(b) !== 1 ? ` <span class="mini">${esc(b.margin)}L</span>` : ""}</td></tr>`).join("")}</tbody></table></div>`
+            <td class="${pos(a) && pos(b) && pos(a) < pos(b) ? "better" : ""}"><b>${posLabel(a)}</b>${a.margin && pos(a) !== 1 ? ` <span class="mini">${esc(mgn(a.margin))}L</span>` : ""}</td>
+            <td class="${pos(a) && pos(b) && pos(b) < pos(a) ? "better" : ""}"><b>${posLabel(b)}</b>${b.margin && pos(b) !== 1 ? ` <span class="mini">${esc(mgn(b.margin))}L</span>` : ""}</td></tr>`).join("")}</tbody></table></div>`
           : `<p class="pad note">These two haven't raced against each other.</p>`}</section>`;
     }
   }
