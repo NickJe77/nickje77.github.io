@@ -2591,10 +2591,25 @@
         const T = (R.top || []).filter(inSt).slice(0, 50), L = (R.luck || []).filter(inSt).slice(0, 50);
         box.innerHTML = `<p class="sub">${esc(fmtDate(R.since))} to ${esc(fmtDate(R.until))} · ${(R.races || 0).toLocaleString()} races, ${(R.runs || 0).toLocaleString()} runners</p>
           ${stBar}
-          <nav class="rvjump mini"><a href="#rv-watch">Ones to watch (${W.length})</a> · <a href="#rv-fast">Quick times (${fast.filter(inSt).length})</a> · ${region === "aus" ? `<a href="#rv-trials">Trials & jump-outs</a> · ` : ""}<a href="#rv-hot">Races producing winners</a> · <a href="#rv-top">Best rated runs</a> · <a href="#rv-luck">Hard luck</a></nav>
-          ${sec("rv-watch", "Ones to watch", `horses below that are entered to run · one line per reason · fastest first · * = on two or more lists${st === "ALL" ? "" : ` · running in ${st} next or from a ${st} run`}`, W.length ? `<div class="tablewrap"><table><thead><tr><th class="name">Horse</th><th class="name">Why</th><th class="name">Where</th><th>Runs next</th></tr></thead><tbody>
-            ${W.map((w) => `<tr><td class="name"><a href="${horseURL(w.horse)}"><b>${esc(w.horse)}</b></a>${star(w.k)}</td><td class="name">${w.why}</td><td class="name">${w.where}</td><td>${nextTxt(w.k)}</td></tr>`).join("")}</tbody></table></div>`
-            : empty(st === "ALL" ? "None of this month's horses below are in a field yet. Fields usually go up 2–4 days out." : `None for ${st} yet. Fields usually go up 2–4 days out.`))}
+          <nav class="rvjump mini"><a href="#rv-watch">Coming up (${new Set(W.map((w) => w.k)).size} horses)</a> · <a href="#rv-fast">Quick times (${fast.filter(inSt).length})</a> · ${region === "aus" ? `<a href="#rv-trials">Trials & jump-outs</a> · ` : ""}<a href="#rv-hot">Races producing winners</a> · <a href="#rv-top">Best rated runs</a> · <a href="#rv-luck">Hard luck</a></nav>
+          ${sec("rv-watch", "Coming up: horses from this month's lists", `every meeting ahead with a horse from the lists below, state by state · click a venue for its runners · one line per reason · * = on two or more lists`, (() => {
+            if (!W.length) return empty(st === "ALL" ? "None of this month's horses are in a field yet. Fields usually go up 2–4 days out." : `None for ${st} yet. Fields usually go up 2–4 days out.`);
+            // meetings ahead (date + track), soonest first; Australian meetings under their state
+            const meets = {};
+            W.forEach((w) => { const n = w.n, key = n.date + "|" + n.track; (meets[key] ||= { n, rows: [], first: n.start_time || "" }).rows.push(w);
+              if (n.start_time && (!meets[key].first || n.start_time < meets[key].first)) meets[key].first = n.start_time; });
+            const ML = Object.values(meets).sort((a, b) => a.n.date.localeCompare(b.n.date) || String(a.first).localeCompare(String(b.first)));
+            const stOf = (m) => region === "aus" ? (track(m.n.track).state || "Other") : "";
+            const ORDER = ["VIC", "NSW", "QLD", "SA", "WA", "TAS", "ACT", "NT"];
+            const groups = {}; ML.forEach((m) => (groups[stOf(m)] ||= []).push(m));
+            const gk = Object.keys(groups).sort((a, b) => (ORDER.indexOf(a) + 1 || 99) - (ORDER.indexOf(b) + 1 || 99) || a.localeCompare(b));
+            const meetBox = (m) => { const horses = new Set(m.rows.map((w) => w.k)).size, q = new Set(m.rows.filter((w) => /⏱|⚡/.test(w.why)).map((w) => w.k)).size;
+              const rows = [...m.rows].sort((a, b) => (num(a.n.race) || 99) - (num(b.n.race) || 99) || (num(a.n.number) || 99) - (num(b.n.number) || 99) || a.horse.localeCompare(b.horse) || a.kind - b.kind);
+              return `<details class="tvenue"><summary><b>${esc((m.n.venue || track(m.n.track).name).toUpperCase())}</b> <span class="mini">${esc(fmtDate(m.n.date))} · ${horses} horse${horses === 1 ? "" : "s"}${q ? ` · <b class="lswyes">${q} quick</b>` : ""}</span></summary>
+                <div class="tablewrap"><table><thead><tr><th>Race</th><th>No.</th><th class="name">Horse</th><th class="name">Why</th><th class="name">Where</th></tr></thead><tbody>
+                ${rows.map((w, i) => { const again = i && rows[i - 1].k === w.k;     // a horse's second reason: race, number and name once only
+                  return `<tr class="${again ? "again" : "first"}">${again ? `<td></td><td></td><td></td>` : `<td><a href="${raceURL(w.n)}">R${w.n.race}</a>${w.n.start_time ? ` <span class="mini">${esc(fmtTime(w.n.start_time))}</span>` : ""}</td><td>${w.n.number ? `<b>${esc(w.n.number)}</b>` : "—"}</td><td class="name"><a href="${horseURL(w.horse)}"><b>${esc(w.horse)}</b></a>${star(w.k)}</td>`}<td class="name">${w.why}</td><td class="name">${w.where}</td></tr>`; }).join("")}</tbody></table></div></details>`; };
+            return `<div class="tvenues">${gk.map((g) => `${g ? `<h3 class="rvstate">${esc(g)}</h3>` : ""}${groups[g].map(meetBox).join("")}`).join("")}</div>`; })())}
           ${sec("rv-fast", "Quick times", `ran ${FAST_MIN}+ lengths quicker than the average winner of that class at the track, distance and going (win or lose)`, F.length ? `<div class="tablewrap"><table><thead><tr><th>vs average</th><th class="name">Horse</th><th class="name">Race</th><th>Dist</th><th>Going</th><th>Class</th><th>Finish</th><th>Time</th><th>SP</th><th>Runs next</th></tr></thead><tbody>
             ${F.map((x) => `<tr><td><b class="lswyes">+${x.L.toFixed(1)}L</b></td><td class="name"><a href="${horseURL(x.horse, x)}"><b>${esc(x.horse)}</b></a>${star(x.horse_key)}</td><td class="name">${runTxt(x)}</td><td>${esc(x.distance || "")}m</td><td>${gs(x)}</td><td>${cls(x)}</td><td>${fin(x)}</td>
               <td title="Average winner here: ${x.avg ? Math.floor(x.avg / 60) + ":" + (x.avg % 60).toFixed(2).padStart(5, "0") : "?"} from ${x.avgN} races">${esc(runTime(x.finish_time))}</td><td>${dash(x.starting_odds)}</td><td>${nextTxt(x.horse_key)}</td></tr>`).join("")}</tbody></table></div>`
