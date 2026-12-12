@@ -2928,7 +2928,7 @@
     const fin = (p, f) => !p ? "—" : p === 1 ? `<span class="rwin">1st</span>` : `${p}${["th", "st", "nd", "rd"][(p % 100 > 10 && p % 100 < 14) || p % 10 > 3 ? 0 : p % 10]}<span class="mini">/${f}</span>`;
     async function load() {
       loading(box);
-      let d; try { d = await get(`/api/ratings-record?days=${days}`); } catch (e) { return fail(box, e); }
+      let d; try { d = await get(`/api/ratings-record?days=${days}&v=3`); } catch (e) { return fail(box, e); }
       const o = d.overall;
       if (!o.races) { box.innerHTML = `<section class="panel pad">The record is still being built. Check back shortly.</section>`; return; }
       box.innerHTML = `<section class="panel rhero">
