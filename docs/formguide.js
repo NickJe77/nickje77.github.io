@@ -522,12 +522,11 @@
     if (gap > 550) return [];
     return g.runs;
   }
-  // after scratchings the barriers move in: drew 3 with 1 and 2 scratched -> jumps from 1. Only for races still to be
-  // run; the drawn barrier is kept in barrier_drawn (not shown)
+  // after scratchings the barriers move in: drew 3 with 1 and 2 scratched -> jumps from 1. Done for results too (the
+  // results list the drawn barrier: 24 drawn with 4 out still says 24); the drawn barrier is kept in barrier_drawn (not shown)
   const adjustBarriers = (card) => {
     const byRace = {}; (card.runs || []).forEach((r) => (byRace[r.race] ||= []).push(r));
     Object.values(byRace).forEach((runs) => {
-      if (runs.some((r) => parseInt(r.position, 10) > 0)) return;                  // already run
       const live = runs.filter((r) => !isScr(r) && parseInt(r.barrier, 10) > 0);
       live.forEach((r) => {
         if (r.barrier_drawn == null) r.barrier_drawn = r.barrier;
