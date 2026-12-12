@@ -2546,7 +2546,10 @@
       const ttrs = [...new Set(TR.map((x) => String(x.track).toUpperCase()))];
       const AT = Object.assign({}, ...(await Promise.all(Array.from({ length: Math.ceil(ttrs.length / 60) }, (_, i) =>
         get(`/api/avgtimes?table=trials&tracks=${encodeURIComponent(ttrs.slice(i * 60, i * 60 + 60).join(","))}`).catch(() => ({}))))));
-      TR.forEach((x) => { const B = bestAvg(x, AT, false); x.L = B.a && B.a.n >= 3 ? Math.round((B.a.avg - x.t) / SECS_PER_LENGTH * 10) / 10 : null; x.avg = B.a ? B.a.avg : null; x.avgN = B.a ? B.a.n : 0; });
+      // the worker sends each one's lengths against the average trial winner there (a[14]); the page's own sum is the fallback
+      TR.forEach((x, i) => { const a = (R.trials || [])[i];
+        if (a && a.length > 14 && a[14] !== null) { x.L = a[14]; x.avgN = a[15]; x.avg = a[16]; return; }
+        const B = bestAvg(x, AT, false); x.L = B.a && B.a.n >= 3 ? Math.round((B.a.avg - x.t) / SECS_PER_LENGTH * 10) / 10 : null; x.avg = B.a ? B.a.avg : null; x.avgN = B.a ? B.a.n : 0; });
       const trialFast = TR.filter((x) => x.L !== null).sort((a, b) => b.L - a.L);
       const NEXT = R.next || {};
       const nextTxt = (k) => { const n = NEXT[k]; if (!n) return `<span class="mini">—</span>`;
