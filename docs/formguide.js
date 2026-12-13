@@ -1734,7 +1734,18 @@
     const title = `Opening ${pmoney(o)}${fl.length > 2 ? " · then " + fl.slice(1, -1).map(money).join(", ") : ""} · SP ${pmoney(sp)}`;
     return `<td class="spfl ${firm ? "firm" : drift ? "drift" : ""}" title="${esc(title)}"><span class="mini">${pmoney(o)} →</span> <b>${pmoney(sp)}</b>${firm ? " ▼" : drift ? " ▲" : ""}</td>`;
   }
-  const l600Txt = (h) => { const p = priceOf(h); return p && p[1] ? `<span class="mini" title="The winner's last 600m in that race (Racing Australia)"> · L600 ${Number(p[1]).toFixed(2)}</span>` : ""; };
+  // France Galop tracking (Longines / McLloyd) on a French run: its own last 600m, with every 200m split on hover
+  const fgOf = (h) => { const v = h && (h.fg || (/"fg_track"/.test(h.extra || "") ? h.extra : null)); if (!v) return null;
+    if (typeof v === "object") return v; try { const x = JSON.parse(v); return x.fg_track ? x : null; } catch (e) { return null; } };
+  const fgTxt = (h) => { const x = fgOf(h); if (!x || !x.l600) return "";
+    const secs = (x.secs || []).map(([to, t]) => `${to === "ARR" ? "finish" : to + "m"} ${Number(t).toFixed(2)}`).join(", ");
+    const pos = (x.fg_pos || []).map(([to, p]) => p).join("-");
+    const last = (x.secs || []).slice(-1)[0];
+    const tip = [`Own last 600m ${Number(x.l600).toFixed(2)}`, last ? `last 200m ${Number(last[1]).toFixed(2)}` : "", x.vmax ? `top speed ${Number(x.vmax).toFixed(1)} km/h` : "",
+      x.ground ? `covered ${x.ground > 0 ? x.ground.toFixed(1) + "m more" : (-x.ground).toFixed(1) + "m less"} ground than the winner` : "",
+      secs ? `200m splits: ${secs}` : "", pos ? `positions every 200m: ${pos}` : "", "France Galop tracking (Longines)"].filter(Boolean).join(" · ");
+    return `<span class="mini fgsec" title="${esc(tip)}"> · L600 <b>${Number(x.l600).toFixed(2)}</b>${x.ground ? ` · ${x.ground > 0 ? "+" : "−"}${Math.abs(x.ground).toFixed(1)}m` : ""}</span>`; };
+  const l600Txt = (h) => { if (fgOf(h)) return fgTxt(h); const p = priceOf(h); return p && p[1] ? `<span class="mini" title="The winner's last 600m in that race (Racing Australia)"> · L600 ${Number(p[1]).toFixed(2)}</span>` : ""; };
   // ---- click a horse in the field: its form drops down under the row
   const DROP = new Map();
   function horseDrop(r, prior) {
