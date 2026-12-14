@@ -1753,9 +1753,12 @@
     const s = horseStats(prior, r), last = prior.slice(0, 10);
     const chip = (label, rec) => `<span class="hdchip"><small>${label}</small> ${rec && rec.n ? rec.text : "–"}</span>`;
     const goings = GOINGS.map((g) => ({ g, rec: record(prior.filter((h) => going(h) === g)) })).filter((x) => x.rec.n || x.g === going(r));
+    // a race already run: its form is as it stood going into that race, so say so (later runs aren't in it)
+    const past = r.date && r.date < todayISO();
     return `<div class="hdrop">
+      ${past ? `<div class="mini hdasat">Form going into this race (${fmtDate(r.date)}). Runs since then are on the horse's page.</div>` : ""}
       <div class="hdchips">${chip("Career", s.career)}${chip("Track", s.track)}${chip("Dist", s.dist)}${chip("Trk/Dist", s.trackDist)}
-        ${goings.map((x) => chip(x.g + (x.g === going(r) ? " (today)" : ""), x.rec)).join("")}
+        ${goings.map((x) => chip(x.g + (x.g === going(r) ? (past ? " (this race)" : " (today)") : ""), x.rec)).join("")}
         ${chip("1st up", s.firstUp)}${chip("2nd up", s.secondUp)}${chip("3rd up", s.thirdUp)}${r.jockey ? chip(esc(pname(r.jockey)) + " on it", s.jockey) : ""}</div>
       ${last.length ? `<div class="tablewrap"><table class="hdform"><thead><tr><th>Date</th><th class="name">Track</th><th>Dist</th><th>Going</th><th>Class</th><th>Finish</th><th>Margin</th><th title="Sporting Almanac rating for the run">Rtg</th><th>Bar</th><th>Wt</th><th class="name">Jockey</th><th>Settled</th><th title="Positions in running: at the 800m, then the 400m">PIR</th><th>SP</th><th>Time</th></tr></thead><tbody>
         ${last.map((h) => `<tr class="${pos(h) === 1 ? "win" : ""}"><td><a href="${raceURL(h)}">${esc(fmtDate(h.date))}</a></td><td class="name">${esc(track(h.track, h).name)}${h.aka ? ` <span class="akatag" title="Raced under its other name">as ${esc(h.aka)}</span>` : ""}</td><td>${dash(h.distance)}</td>
@@ -4056,7 +4059,7 @@
           const last3 = prior.slice(0, 5).map((h) => { const e = exOf(h), other = pos(h) === 1 ? e.second : e.first, cm = (e.stewards || {})[r.horse_key];
             return `<tr><td class="${["", "p1", "p2", "p3"][pos(h)] || ""}"><b>${posLabel(h)}</b>${h.starters ? "/" + esc(h.starters) : ""}</td><td>${esc(track(h.track, h).name)}</td><td>${fmtDate(h.date)}</td><td>${dash(h.distance)}m</td>
             <td>${esc(goingLabel(h)) || "—"}</td><td>${esc(classLabel(h) || "")}</td><td>${woOf(h, r.horse)}</td><td>${h.barrier ? "b" + esc(h.barrier) : ""}</td><td>${h.weight ? esc(h.weight) + "kg" : ""}</td><td>${esc(shortJ(h.jockey))}</td><td class="rb84">${settledAt(h)}</td><td>${dash(h.starting_odds)}</td>
-            <td class="rbwho">${other ? `${pos(h) === 1 ? "2nd " : "1st "}${esc(other.horse)}${other.weight ? " " + esc(other.weight) : ""}` : ""}</td><td>${timeCell(h)}</td><td>${marginTxt(pos(h) === 1 && e.second ? { ...h, win_margin: e.second.margin } : h)}</td><td title="Lengths faster (+) or slower (−) than the average winner of this class here">${figTxt(lengthsVsAvg(h, avgs))}</td></tr>`
+            <td class="rbwho">${other ? `${pos(h) === 1 ? "2nd " : "1st "}${esc(other.horse)}${other.weight ? " " + esc(other.weight) : ""}` : ""}</td><td>${timeCell(pos(h) !== 1 && e.first && e.first.time ? { ...h, finish_time: e.first.time } : h)}</td><td>${marginTxt(pos(h) === 1 && e.second ? { ...h, win_margin: e.second.margin } : h)}</td><td title="Lengths faster (+) or slower (−) than the average winner of this class here">${figTxt(lengthsVsAvg(h, avgs))}</td></tr>`
               + (cm ? `<tr class="rbstew"><td></td><td colspan="15">🗒 ${esc(cm)}</td></tr>` : ""); }).join("");
           const f5 = prior.slice(0, 5).map((h) => lengthsVsAvg(h, avgs)).filter((x) => x !== null), fig = f5.length ? Math.round(f5.reduce((a, b) => a + b, 0) / f5.length * 10) / 10 : null;
           return `<div class="rbrunner"><div class="rbtop"><span class="rbnum">${esc(r.number || "")}</span>${silk(r)}
