@@ -1598,6 +1598,38 @@
   }
   let lswBusy = false;
   const LSW_CACHE = {};
+  // ---- live through the day: every 2 minutes the day's results are checked; when a race has been run anywhere, every
+  // Form Out figure on the page is worked out again (a horse that won R1 counts straight away), and a page for today's
+  // meeting is redrawn when one of its own races comes in, so its times and results fill in as the day goes
+  function shiftDate(d, n) { return new Date(Date.parse(d + "T00:00:00Z") + n * 864e5).toISOString().slice(0, 10); }
+  const LIVE = { ver: String(Math.floor(Date.now() / 6e5)), sig: "", on: false };
+  function liveWatch(t, d, redraw) {
+    if (LIVE.on) { LIVE.redraw = redraw; LIVE.t = t; LIVE.d = d; return; }
+    Object.assign(LIVE, { on: true, redraw, t, d });
+    if (d === todayISO() && $("h1") && !$("#livenote")) $("h1").insertAdjacentHTML("beforeend", ` <span id="livenote" class="livenote" title="Results, times and Form Out update by themselves every 2 minutes">● Live</span>`);
+    const tick = async () => {
+      if (document.hidden) return;
+      let data; try { data = await get(`/api/latest-results?date=${todayISO()}&m=${Math.floor(Date.now() / 6e4)}`); } catch (e) { return; }
+      const races = (data && data.races) || [], sig = races.map((x) => x.track + "|" + x.race + "|" + (x.placed[0] || {}).horse).sort().join(",");
+      if (!LIVE.sig) { LIVE.sig = sig; return; }                  // the first look: what's already in
+      // a redraw held back while a horse's form was open: done once it's closed
+      if (sig === LIVE.sig) { if (LIVE.pending && LIVE.redraw && !document.querySelector("tr.hdroprow")) { LIVE.pending = false; const y = window.scrollY; await LIVE.redraw(); window.scrollTo(0, y); } return; }
+      const before = new Set(LIVE.sig.split(",")), fresh = races.filter((x) => !before.has(x.track + "|" + x.race + "|" + (x.placed[0] || {}).horse));
+      LIVE.sig = sig; LIVE.ver = String(Date.now());
+      // this meeting's own race came in: redraw (keeping the place on the page); otherwise just the Form Out figures
+      const mine = LIVE.d === todayISO() && fresh.some((x) => sameTrackCodes(LIVE.t, {}).map((c) => String(c).toUpperCase()).includes(String(x.track).toUpperCase()));
+      if (mine && LIVE.redraw) {
+        if (document.querySelector("tr.hdroprow")) LIVE.pending = true;           // someone's reading a horse's form: not now
+        else { LIVE.pending = false; const y = window.scrollY; await LIVE.redraw(); window.scrollTo(0, y); }
+      }
+      for (const k of Object.keys(LSW_CACHE)) delete LSW_CACHE[k];
+      $$("td.lsw").forEach((c) => { delete c.dataset.done; });
+      fillLSW();
+      const note = $("#livenote"); if (note) note.textContent = `Live · updated ${new Date().toLocaleTimeString("en-AU", { hour: "numeric", minute: "2-digit" })}`;
+    };
+    tick(); setInterval(tick, 120000);
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) tick(); });
+  }
   async function fillLSW() {
     if (lswBusy) return; lswBusy = true;
     await new Promise((res) => setTimeout(res, 50));
@@ -1609,7 +1641,7 @@
       for (let i = 0; i < need.length; i += 40) {
         const part = need.slice(i, i + 40), races = part.map((k) => { const [t, d, rc] = k.split("|"); return [t, d, Number(rc)]; });
         let R = {};
-        try { R = await get(`/api/last-start-winners?races=${encodeURIComponent(JSON.stringify(races))}&before=${before}`); } catch (e) {}
+        try { R = await get(`/api/last-start-winners?races=${encodeURIComponent(JSON.stringify(races))}&before=${before}&v=${LIVE.ver}`); } catch (e) {}
         part.forEach((k) => LSW_CACHE[before + "|" + k] = R[k] || null);
       }
       {
@@ -3326,6 +3358,7 @@
   }
   pages["meeting"] = async function () {
     const t = qs("track"), d = qs("date");
+    if (t && d && d >= shiftDate(todayISO(), -1)) liveWatch(t, d, () => pages["meeting"]());
     if (!t || !d) { $("#main").innerHTML = `<p class="sub">Choose a meeting from the <a href="form-guide.html">Form Guide</a>.</p>`; return; }
     $("#datecrumb").href = "form-guide.html?date=" + d;
     loading($("#runners"));
@@ -3467,6 +3500,7 @@
 
   pages["race"] = async function () {
     const t = qs("track"), d = qs("date"), n = Number(qs("race")) || 1;
+    if (t && d && d >= shiftDate(todayISO(), -1)) liveWatch(t, d, () => pages["race"]());
     if (!t || !d) { $("#main").innerHTML = `<p class="sub">Choose a race from the <a href="form-guide.html">Form Guide</a>.</p>`; return; }
     $("#meetinglink").href = meetingURL(t, d);
     $("#rn").textContent = n; $("#comparelink").href = `comparison.html?track=${encodeURIComponent(t)}&date=${d}&race=${n}`;
@@ -3571,6 +3605,7 @@
     return `<div class="breedline">${b.sire ? `By <b>${esc(b.sire)}</b>` : ""}${b.dam ? `${b.sire ? " out of " : "Dam "}<b>${esc(b.dam)}</b>` : ""}${c ? ` <span class="mini">· bred in ${esc(COUNTRY[c] || c)}</span>` : ""}</div>`;
   }
   pages["horse"] = async function () {
+    liveWatch("", "", null);
     const name = qs("horse");
     horseSearch($("#hsearch"), $("#hsuggest"), (h) => location.href = horseURL(h));
     if (!name) {
@@ -3996,7 +4031,7 @@
     const exOf = (h) => EX[`${String(h.track).toUpperCase()}|${h.date}|${h.race}`] || {};
     const woKeys = [...new Set(wanted.map((x) => `${String(x[0]).toUpperCase()}|${x[1]}|${x[2]}`))];
     const WO = Object.assign({}, ...(await Promise.all(Array.from({ length: Math.ceil(woKeys.length / 40) }, (_, i) =>
-      get(`/api/last-start-winners?races=${encodeURIComponent(JSON.stringify(woKeys.slice(i * 40, i * 40 + 40).map((k) => { const [a, b, c] = k.split("|"); return [a, b, Number(c)]; })))}&before=${d}`).catch(() => ({}))))));
+      get(`/api/last-start-winners?races=${encodeURIComponent(JSON.stringify(woKeys.slice(i * 40, i * 40 + 40).map((k) => { const [a, b, c] = k.split("|"); return [a, b, Number(c)]; })))}&before=${d >= todayISO() ? shiftDate(todayISO(), 1) : d}&v=${Date.now()}`).catch(() => ({}))))));
     const woOf = (h, self) => { const x = WO[`${String(h.track).toUpperCase()}|${h.date}|${h.race}`]; if (!x) return "";
       const n = (x.winners || []).filter((w) => nameKey(w.horse || "") !== nameKey(self)).length; return `<span class="${n ? "rbwo" : "mini"}">${n}wo</span>`; };
     // where it settled, the same way as on the site: position at the 1200m in races of 1400m+, otherwise at the 800m
