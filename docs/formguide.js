@@ -1837,6 +1837,7 @@
     box.innerHTML = `<p class="mini">Loading winning times…</p>`;
     box.innerHTML = await mtHTML(h, runs.length > 1);
   }
+  const MT_REG = [];     // runs whose time cells can pop up their meeting's winning times (the Racebook)
   // hover a time in the dropdown's form: that meeting's winning times pop up beside it
   (function mtHover() {
     let pop = null, cur = null;
@@ -1845,8 +1846,10 @@
       const td = e.target.closest && e.target.closest("td.mtpick");
       if (!td) { if (cur && !(e.target.closest && e.target.closest(".mtpop"))) hide(); return; }
       if (td === cur) return;
-      const box = td.closest(".hdrop") && td.closest(".hdrop").querySelector(".mtimes"); if (!box) return;
-      const h = mtRuns(box)[Number(td.dataset.i)]; if (!h) return;
+      let h = null;
+      if (td.dataset.reg) h = MT_REG[Number(td.dataset.reg)];                 // the Racebook's form
+      else { const box = td.closest(".hdrop") && td.closest(".hdrop").querySelector(".mtimes"); if (!box) return; h = mtRuns(box)[Number(td.dataset.i)]; }
+      if (!h) return;
       cur = td;
       if (!pop) { pop = document.createElement("div"); pop.className = "lswpop mtpop"; document.body.appendChild(pop); pop.addEventListener("mouseleave", hide); }
       pop.innerHTML = `<p class="mini">Loading winning times…</p>`; pop.style.display = "block";
@@ -4059,13 +4062,16 @@
       body: JSON.stringify({ keys: [...new Set(card.runs.map((r) => r.horse_key))], before: d }) })).json(); } catch (e) {}
     const trialRow = (t) => { const jo = /jump/i.test(t.race_name || ""), p = parseInt(t.position, 10), other = p === 1 ? t.second : t.first;
       return `<tr class="rbtrial"><td class="${["", "p1", "p2", "p3"][p] || ""}"><b>T ${esc(posLabel(t) || t.position || "")}</b>${t.starters ? "/" + esc(t.starters) : ""}</td><td>${esc(track(t.track, t).name)}</td><td>${fmtDate(t.date)}</td><td>${dash(t.distance)}m</td>
-        <td>${esc(goingLabel(t)) || "—"}</td><td><i>${jo ? "Jump-out" : "Trial"}</i></td><td></td><td>${t.barrier && t.barrier !== "0" ? "b" + esc(t.barrier) : ""}</td><td></td><td>${esc(shortJ(t.jockey))}</td><td class="rb84"></td><td></td>
+        <td>${esc(goingLabel(t)) || "—"}</td><td><i>${jo ? "Jump-out" : "Trial"}</i></td><td></td><td></td><td>${t.barrier && t.barrier !== "0" ? "b" + esc(t.barrier) : ""}</td><td></td><td>${esc(shortJ(t.jockey))}</td><td class="rb84"></td><td></td>
         <td class="rbwho">${other ? `${p === 1 ? "2nd " : "1st "}${esc(other.horse)}` : ""}</td><td>${p !== 1 && t.first && t.first.time ? timeCell({ ...t, finish_time: t.first.time }) : timeCell(t)}</td><td>${p === 1 ? (t.second && t.second.margin ? esc(mgn(t.second.margin)) + "L" : "") : t.margin ? esc(mgn(t.margin)) + "L" : ""}</td><td></td></tr>`; };
     const woKeys = [...new Set(wanted.map((x) => `${String(x[0]).toUpperCase()}|${x[1]}|${x[2]}`))];
     const WO = {};
     const woPart = (i) => get(`/api/last-start-winners?races=${encodeURIComponent(JSON.stringify(woKeys.slice(i * 40, i * 40 + 40).map((k) => { const [a, b, c] = k.split("|"); return [a, b, Number(c)]; })))}&before=${d >= todayISO() ? shiftDate(todayISO(), 1) : d}&v=${LIVE.ver}`).catch(() => ({}));
     for (let i = 0; i < Math.ceil(woKeys.length / 40); i += 4)
       Object.assign(WO, ...(await Promise.all([i, i + 1, i + 2, i + 3].filter((x) => x < Math.ceil(woKeys.length / 40)).map(woPart))));
+    MT_REG.length = 0;
+    // a race's prize money, short: $50K, $1.2M
+    const prizeK = (v) => { const n = num(String(v || "").replace(/[$,]/g, "")); return !n ? "" : n >= 1e6 ? "$" + (n / 1e6).toFixed(n >= 1e7 ? 0 : 1) + "M" : "$" + Math.round(n / 1000) + "K"; };
     // the same Winners Out card as on the form pages, on hover or tap (screen only)
     const woBefore = d >= todayISO() ? shiftDate(todayISO(), 1) : d;
     for (const k of woKeys) LSW_CACHE[woBefore + "|" + k] = WO[k] || null;
@@ -4096,12 +4102,13 @@
       <table class="rbkeyt rbkeycols"><thead><tr><th>Column</th><th>Example</th><th>What it means</th></tr></thead><tbody>
         ${[["Finish", "3/12", "Finishing position / number of starters"], ["Track", "Flemington", "Where it ran"], ["Date", "14 Nov", "Date of the race"],
            ["Distance", "1200m", "Race distance"], ["Going", "Good 4", "Track rating"], ["Class", "BM70", "Class or grade of the race"],
+           ["Prize", "$50K", "Total prize money of the race: a $50K maiden is usually a stronger race than a $16K one"],
            ["Form out", "2wo", "How many other horses from that race have won since (before this meeting)"],
            ["Barrier", "b5", "Barrier it jumped from"], ["Weight", "58kg", "Weight it carried"], ["Jockey", "J Kah", "Jockey that day (first initial)"],
            ["Settled", "Midfield", "Where it settled in the running: Leader, On Pace (front quarter), Midfield, Off Pace or Backmarker (last fifth). Taken at the 1200m in races of 1400m or more, otherwise at the 800m. Blank = not recorded"], ["SP", "$4.60", "Starting price"],
            ["T", "T 2nd/8", "A barrier trial or jump-out (shaded rows), in date order among the race starts: its place, the heat's winner, winning time and margin"],
            ["1st / 2nd", "1st Fast Lad 57", "The winner and its weight, or if this horse won, the runner-up"],
-           ["Time", "1:09.85", "Winning time of the race"], ["Margin", "1.5L", "Lengths behind the winner (or the winning margin if it won)"],
+           ["Time", "1:09.85", "Winning time of the race (on screen, hover or tap it for every winning time at that meeting)"], ["Margin", "1.5L", "Lengths behind the winner (or the winning margin if it won)"],
            ["Speed", "+1.2L", "Lengths faster (+) or slower (−) than the average winner of that class at that track, distance and going"],
            ["🗒", "", "Stewards' comment on the horse in that race, when there was one"]]
            .map((x) => `<tr><td><b>${x[0]}</b></td><td class="mini">${esc(x[1])}</td><td>${x[2]}</td></tr>`).join("")}
@@ -4139,9 +4146,9 @@
           const rows = [...shown.map((h) => ({ h })), ...tr.map((t) => ({ t }))].sort((a, b) => String((b.h || b.t).date).localeCompare(String((a.h || a.t).date)));
           const last3 = rows.map(({ h, t }) => { if (t) return trialRow(t); const e = exOf(h), other = pos(h) === 1 ? e.second : e.first, cm = (e.stewards || {})[r.horse_key];
             return `<tr><td class="${["", "p1", "p2", "p3"][pos(h)] || ""}"><b>${posLabel(h)}</b>${h.starters ? "/" + esc(h.starters) : ""}</td><td>${esc(track(h.track, h).name)}</td><td>${fmtDate(h.date)}</td><td>${dash(h.distance)}m</td>
-            <td>${esc(goingLabel(h)) || "—"}</td><td>${esc(classLabel(h) || "")}</td>${woTd(h, r.horse)}<td>${h.barrier ? "b" + esc(h.barrier) : ""}</td><td>${h.weight ? esc(h.weight) + "kg" : ""}</td><td>${esc(shortJ(h.jockey))}</td><td class="rb84">${settledAt(h)}</td><td>${dash(h.starting_odds)}</td>
-            <td class="rbwho">${other ? `${pos(h) === 1 ? "2nd " : "1st "}${esc(other.horse)}${other.weight ? " " + esc(other.weight) : ""}` : ""}</td><td>${timeCell(pos(h) !== 1 && e.first && e.first.time ? { ...h, finish_time: e.first.time } : h)}</td><td>${marginTxt(pos(h) === 1 && e.second ? { ...h, win_margin: e.second.margin } : h)}</td><td title="Lengths faster (+) or slower (−) than the average winner of this class here">${figTxt(lengthsVsAvg(h, avgs))}</td></tr>`
-              + (cm ? `<tr class="rbstew"><td></td><td colspan="15">🗒 ${esc(cm)}</td></tr>` : ""); }).join("");
+            <td>${esc(goingLabel(h)) || "—"}</td><td>${esc(classLabel(h) || "")}</td><td class="rbprize">${prizeK(h.prize_money)}</td>${woTd(h, r.horse)}<td>${h.barrier ? "b" + esc(h.barrier) : ""}</td><td>${h.weight ? esc(h.weight) + "kg" : ""}</td><td>${esc(shortJ(h.jockey))}</td><td class="rb84">${settledAt(h)}</td><td>${dash(h.starting_odds)}</td>
+            <td class="rbwho">${other ? `${pos(h) === 1 ? "2nd " : "1st "}${esc(other.horse)}${other.weight ? " " + esc(other.weight) : ""}` : ""}</td><td class="mtpick rbmt" data-reg="${MT_REG.push([h.track, h.date, num(h.distance), Number(h.race), posLabel(h) || ""]) - 1}" title="Hover or tap: every winning time at that meeting">${timeCell(pos(h) !== 1 && e.first && e.first.time ? { ...h, finish_time: e.first.time } : h)}</td><td>${marginTxt(pos(h) === 1 && e.second ? { ...h, win_margin: e.second.margin } : h)}</td><td title="Lengths faster (+) or slower (−) than the average winner of this class here">${figTxt(lengthsVsAvg(h, avgs))}</td></tr>`
+              + (cm ? `<tr class="rbstew"><td></td><td colspan="16">🗒 ${esc(cm)}</td></tr>` : ""); }).join("");
           const f5 = prior.slice(0, 5).map((h) => lengthsVsAvg(h, avgs)).filter((x) => x !== null), fig = f5.length ? Math.round(f5.reduce((a, b) => a + b, 0) / f5.length * 10) / 10 : null;
           return `<div class="rbrunner"><div class="rbtop"><span class="rbnum">${esc(r.number || "")}</span>${silk(r)}
               <div class="rbname"><b>${esc(r.horse)}</b>${Number(r.emergency) === 1 ? ' <span class="pill">EM</span>' : ""}<div class="mini">Barrier ${barTxt(r)} · ${wt(r)}kg · ${esc(shortJ(r.jockey) || "—")} · Trainer: ${esc(pname(r.trainer) || "—")}</div>${firstAusNote(firstInAus(r, prior))}</div>
