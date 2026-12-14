@@ -339,7 +339,18 @@
     const keys = Object.keys(units), parent = Object.fromEntries(keys.map((k) => [k, k]));
     const bred = Object.fromEntries(keys.map((k) => [k, k.split("|")[2]]));      // per group: its suffix, if any run has one
     const find = (k) => parent[k] === k ? k : (parent[k] = find(parent[k]));
-    const join = (a, b) => { a = find(a); b = find(b); if (a === b || (bred[a] && bred[b] && bred[a] !== bred[b])) return false; parent[b] = a; bred[a] ||= bred[b]; return true; };
+    // what each group knows that can prove two horses: its breeding (sire|dam), when it first won, its maiden runs.
+    // Two groups are never joined - by trainer, by stable change or anything else - when the breeding differs, or one
+    // had won before the other ran in a maiden (Chancellor: a four-time winner in England, a maiden here)
+    const info = Object.fromEntries(keys.map((k) => { const rs = units[k];
+      const w = rs.filter((r) => pos(r) === 1).map((r) => r.date).sort()[0] || null;
+      return [k, { br: new Set(rs.map(breedId).filter(Boolean)), won: w, mdn: rs.filter((r) => /maiden|\bmdn\b/i.test(`${r.class || ""} ${r.race_name || ""}`)).map((r) => r.date) }]; }));
+    const clash = (x, y) => (x.br.size && y.br.size && ![...x.br].some((v) => y.br.has(v)))
+      || (x.won && y.mdn.some((d) => d > x.won)) || (y.won && x.mdn.some((d) => d > y.won));
+    const join = (a, b) => { a = find(a); b = find(b); if (a === b || (bred[a] && bred[b] && bred[a] !== bred[b]) || clash(info[a], info[b])) return false;
+      parent[b] = a; bred[a] ||= bred[b];
+      const A = info[a], B = info[b]; B.br.forEach((v) => A.br.add(v)); A.won = [A.won, B.won].filter(Boolean).sort()[0] || null; A.mdn.push(...B.mdn);
+      return true; };
     // the same trainer (or partner) anywhere = the same horse (an Irish raider in Melbourne)
     const byTrainer = {};
     keys.forEach((k) => units[k].forEach((r) => trainerKeys(r.trainer).forEach((t) => (byTrainer[t] ||= new Set()).add(k))));
