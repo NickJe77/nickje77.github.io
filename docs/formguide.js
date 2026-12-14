@@ -1603,9 +1603,9 @@
   // meeting is redrawn when one of its own races comes in, so its times and results fill in as the day goes
   function shiftDate(d, n) { return new Date(Date.parse(d + "T00:00:00Z") + n * 864e5).toISOString().slice(0, 10); }
   const LIVE = { ver: String(Math.floor(Date.now() / 6e5)), sig: "", on: false };
-  function liveWatch(t, d, redraw) {
-    if (LIVE.on) { LIVE.redraw = redraw; LIVE.t = t; LIVE.d = d; return; }
-    Object.assign(LIVE, { on: true, redraw, t, d });
+  function liveWatch(t, d, redraw, any = false) {
+    if (LIVE.on) { LIVE.redraw = redraw; LIVE.t = t; LIVE.d = d; LIVE.any = any; return; }
+    Object.assign(LIVE, { on: true, redraw, t, d, any });
     if (d === todayISO() && $("h1") && !$("#livenote")) $("h1").insertAdjacentHTML("beforeend", ` <span id="livenote" class="livenote" title="Results, times and Form Out update by themselves every 2 minutes">● Live</span>`);
     const tick = async () => {
       if (document.hidden) return;
@@ -1617,7 +1617,7 @@
       const before = new Set(LIVE.sig.split(",")), fresh = races.filter((x) => !before.has(x.track + "|" + x.race + "|" + (x.placed[0] || {}).horse));
       LIVE.sig = sig; LIVE.ver = String(Date.now());
       // this meeting's own race came in: redraw (keeping the place on the page); otherwise just the Form Out figures
-      const mine = LIVE.d === todayISO() && fresh.some((x) => sameTrackCodes(LIVE.t, {}).map((c) => String(c).toUpperCase()).includes(String(x.track).toUpperCase()));
+      const mine = LIVE.d === todayISO() && LIVE.any || LIVE.d === todayISO() && fresh.some((x) => sameTrackCodes(LIVE.t, {}).map((c) => String(c).toUpperCase()).includes(String(x.track).toUpperCase()));
       if (mine && LIVE.redraw) {
         if (document.querySelector("tr.hdroprow")) LIVE.pending = true;           // someone's reading a horse's form: not now
         else { LIVE.pending = false; const y = window.scrollY; await LIVE.redraw(); window.scrollTo(0, y); }
@@ -4003,6 +4003,8 @@
 
   pages["racebook"] = async function () {
     const t = qs("track"), d = qs("date"), only = Number(qs("race")) || 0, out = $("#racebook");
+    // today's racebook keeps itself up to date: redrawn whenever a race is run anywhere (Form Out can change) or at this meeting
+    if (t && d && d >= todayISO()) liveWatch(t, d, () => pages["racebook"](), true);
     $("#rbback").href = meetingURL(t, d);
     if (!loggedIn()) {
       out.innerHTML = `<div class="panel pad" style="max-width:560px"><h2>Racebooks are for members</h2>
@@ -4042,7 +4044,8 @@
     const figTxt = (L) => { if (L === null) return ""; const k = Math.min(1, Math.abs(L) / 8), a = (0.12 + 0.38 * k).toFixed(2);
       return `<span class="fpill ${L > 0 ? "fplus" : L < 0 ? "fminus" : ""}" style="background:${L > 0 ? `rgba(22,163,74,${a})` : L < 0 ? `rgba(220,38,38,${a})` : "#eef0f3"}">${L > 0 ? "+" : L < 0 ? "−" : ""}${Math.abs(L).toFixed(1)}L</span>`; };
     const rec = (x) => x && x.n ? x.text : "—";
-    const head = `<div class="rbhead"><span>THE <b>SPORTING</b> ALMANAC</span><span>${esc(tr.name)} · ${esc(fmtDate(d, true))}</span></div>`;
+    const stamp = new Date().toLocaleTimeString("en-AU", { hour: "numeric", minute: "2-digit" });
+    const head = `<div class="rbhead"><span>THE <b>SPORTING</b> ALMANAC</span><span>${esc(tr.name)} · ${esc(fmtDate(d, true))} · updated ${esc(stamp)}</span></div>`;
     const key = `<section class="rbrace rbkey">${head}<h2>How to read this racebook</h2>
       <h3>The field table</h3>
       <table class="rbkeyt"><tbody>
