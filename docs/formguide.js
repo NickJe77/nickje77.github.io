@@ -135,7 +135,33 @@
     return t.startsWith("good") ? "Good" : t.startsWith("soft") ? "Soft" : t.startsWith("heavy") ? "Heavy" : t.startsWith("synth") ? "Synthetic" : t.startsWith("firm") ? "Firm" : (r.track_condition || ""); };
   const goingLabel = (r) => [going(r), r.track_condition_numeric && r.track_condition_numeric !== "0" ? r.track_condition_numeric : ""].filter(Boolean).join(" ");
   const grade = (r) => r.race_grade || "";
+  // the age the race is for, when it's restricted to one age: "3YO" for 3-Y-O (not 3-Y-O & Up), "2YO", "4YO"
+  function ageTag(r) {
+    const t = `${r.class || ""}, ${r.race_name || ""}`;
+    const m = t.match(/\b([2-5])\s*-?\s*Y(?:R|EAR)?S?\s*-?\s*O(?:LDS?)?\b(?!\s*(?:&|\+|and|plus)\s*(?:UP|OLDER|O\b))(?!\s*\+)/i)
+      || t.match(/\b(two|three|four)\s*-?\s*year\s*-?\s*olds?\b(?!\s*(?:&|and)\s*(?:up|older))/i);
+    if (!m) return "";
+    const n = { two: 2, three: 3, four: 4 }[String(m[1]).toLowerCase()] || m[1];
+    return n + "YO";
+  }
+  // the grade found in a race's name: "Ladbrokes BM58 Handicap" -> BM58, "Class 2 Handicap" -> CL2, "Rating 0-64" -> RTG 0-64
+  function gradeFromName(nm) {
+    nm = String(nm || "");
+    let m;
+    if ((m = nm.match(/\b(?:BM|Benchmark)\s*(\d+)/i))) return "BM" + m[1];
+    if ((m = nm.match(/\b(?:Class|CL)\s*(\d)\b/i))) return "Class " + m[1];
+    if ((m = nm.match(/\b(?:Rating|RTG|Rated)\s*(\d+(?:\s*-\s*\d+)?)/i))) return "RTG " + m[1].replace(/\s+/g, "");
+    if (/\bmaiden|\bmdn\b/i.test(nm)) return "Maiden";
+    if (/\brestricted\b/i.test(nm)) return "Restricted";
+    return "";
+  }
   function classLabel(r) {
+    const age = ageTag(r), base = classBase(r);
+    // a plain "Handicap" (or Open, Plate …) says nothing of the grade: take it from the race's name where it's there
+    const main = !base || /^(h'?ca?p|handicap|open|quality|stakes|plate|special conditions|novice|highweight|sw|set weights)$/i.test(base) ? gradeFromName(r.race_name) || base : base;
+    return age && !/\dYO|\d-Y-O/i.test(main) ? `${age} ${main}`.trim() : main;
+  }
+  function classBase(r) {
     if (r.race_grade) return r.race_grade;
     const c = String(r.class || "").split(",").map((x) => x.trim()).filter(Boolean);
     // the part that says how good the race is, not who can run in it (3-Y-O & Up, F&M, Apprentices…)
@@ -4151,7 +4177,7 @@
           const rows = [...shown.map((h) => ({ h })), ...tr.map((t) => ({ t }))].sort((a, b) => String((b.h || b.t).date).localeCompare(String((a.h || a.t).date)));
           const last3 = rows.map(({ h, t }) => { if (t) return trialRow(t); const e = exOf(h), other = pos(h) === 1 ? e.second : e.first, cm = (e.stewards || {})[r.horse_key];
             return `<tr><td class="${["", "p1", "p2", "p3"][pos(h)] || ""}"><b>${posLabel(h)}</b>${h.starters ? "/" + esc(h.starters) : ""}</td><td>${esc(track(h.track, h).name)}</td><td>${fmtDate(h.date)}</td><td>${dash(h.distance)}m</td>
-            <td>${esc(goingLabel(h)) || "—"}</td><td>${esc(classLabel(h) || "")}</td><td class="rbprize">${prizeK(h.prize_money)}</td>${woTd(h, r.horse)}<td>${h.barrier ? "b" + esc(h.barrier) : ""}</td><td>${h.weight ? esc(h.weight) + "kg" : ""}</td><td>${esc(shortJ(h.jockey))}</td><td class="rb84">${settledAt(h)}</td><td>${dash(h.starting_odds)}</td>
+            <td>${esc(goingLabel(h)) || "—"}</td><td>${esc(classLabel(h) || "")}</td><td class="rbprize">${prizeK(h.race_prize)}</td>${woTd(h, r.horse)}<td>${h.barrier ? "b" + esc(h.barrier) : ""}</td><td>${h.weight ? esc(h.weight) + "kg" : ""}</td><td>${esc(shortJ(h.jockey))}</td><td class="rb84">${settledAt(h)}</td><td>${dash(h.starting_odds)}</td>
             <td class="rbwho">${other ? `${pos(h) === 1 ? "2nd " : "1st "}${esc(other.horse)}${other.weight ? " " + esc(other.weight) : ""}` : ""}</td><td class="mtpick rbmt" data-reg="${MT_REG.push([h.track, h.date, num(h.distance), Number(h.race), posLabel(h) || ""]) - 1}" title="Hover or tap: every winning time at that meeting">${timeCell(pos(h) !== 1 && e.first && e.first.time ? { ...h, finish_time: e.first.time } : h)}</td><td>${marginTxt(pos(h) === 1 && e.second ? { ...h, win_margin: e.second.margin } : h)}</td><td title="Lengths faster (+) or slower (−) than the average winner of this class here">${figTxt(lengthsVsAvg(h, avgs))}</td></tr>`
               + (cm ? `<tr class="rbstew"><td></td><td colspan="16">🗒 ${esc(cm)}</td></tr>` : ""); }).join("");
           const f5 = prior.slice(0, 5).map((h) => lengthsVsAvg(h, avgs)).filter((x) => x !== null), fig = f5.length ? Math.round(f5.reduce((a, b) => a + b, 0) / f5.length * 10) / 10 : null;
