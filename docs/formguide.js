@@ -4056,6 +4056,9 @@
       try { Object.assign(EX, await (await fetch(API + "/api/run-extras", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ runs: wanted.slice(i, i + 700) }) })).json()); } catch (e) {}
     }
     const exOf = (h) => EX[`${String(h.track).toUpperCase()}|${h.date}|${h.race}`] || {};
+    // the race page's flags too: ⏱ quick last start (or trial / jump-out), and the stewards' health flags (🩸 ❤️ 🦵 …)
+    const live = card.runs.filter((r) => !isScr(r));
+    await Promise.all([loadFast(d, live).catch(() => {}), loadVet(d, live).catch(() => {})]);
     // barrier trials and jump-outs, shown in the form in date order among the race starts
     let TRI = {};
     if ($("#rbtri") && $("#rbtri").value !== "no") try { TRI = await (await fetch(API + "/api/trials-many", { method: "POST", headers: { "content-type": "application/json" },
@@ -4102,6 +4105,8 @@
       <table class="rbkeyt rbkeycols"><thead><tr><th>Column</th><th>Example</th><th>What it means</th></tr></thead><tbody>
         ${[["Finish", "3/12", "Finishing position / number of starters"], ["Track", "Flemington", "Where it ran"], ["Date", "14 Nov", "Date of the race"],
            ["Distance", "1200m", "Race distance"], ["Going", "Good 4", "Track rating"], ["Class", "BM70", "Class or grade of the race"],
+           ["⏱", "Moon Dart ⏱", "Ran 3+ lengths quicker than the average winning time there at its last start (⏱T: in a trial or jump-out since). On screen, hover it for the details"],
+           ["🩸 ❤️ 🦵", "", "Health flags from the stewards' reports: bled, heart irregularity, lame, breathing, must trial, heat stress, lost a plate"],
            ["Prize", "$50K", "Total prize money of the race: a $50K maiden is usually a stronger race than a $16K one"],
            ["Form out", "2wo", "How many other horses from that race have won since (before this meeting)"],
            ["Barrier", "b5", "Barrier it jumped from"], ["Weight", "58kg", "Weight it carried"], ["Jockey", "J Kah", "Jockey that day (first initial)"],
@@ -4151,7 +4156,7 @@
               + (cm ? `<tr class="rbstew"><td></td><td colspan="16">🗒 ${esc(cm)}</td></tr>` : ""); }).join("");
           const f5 = prior.slice(0, 5).map((h) => lengthsVsAvg(h, avgs)).filter((x) => x !== null), fig = f5.length ? Math.round(f5.reduce((a, b) => a + b, 0) / f5.length * 10) / 10 : null;
           return `<div class="rbrunner"><div class="rbtop"><span class="rbnum">${esc(r.number || "")}</span>${silk(r)}
-              <div class="rbname"><b>${esc(r.horse)}</b>${Number(r.emergency) === 1 ? ' <span class="pill">EM</span>' : ""}<div class="mini">Barrier ${barTxt(r)} · ${wt(r)}kg · ${esc(shortJ(r.jockey) || "—")} · Trainer: ${esc(pname(r.trainer) || "—")}</div>${firstAusNote(firstInAus(r, prior))}</div>
+              <div class="rbname"><b>${esc(r.horse)}</b>${fastIcon(r)}${Number(r.emergency) === 1 ? ' <span class="pill">EM</span>' : ""}${((c) => c ? `<span class="vetchips rbvet">${c}</span>` : "")(vetChips(r, prior))}<div class="mini">Barrier ${barTxt(r)} · ${wt(r)}kg · ${esc(shortJ(r.jockey) || "—")} · Trainer: ${esc(pname(r.trainer) || "—")}</div>${firstAusNote(firstInAus(r, prior))}</div>
               <div class="rbcareer"><div><span class="mini">Career</span> <b>${s.career.text}</b></div><div><span class="mini">Last 10</span> <b>${s.last10 || "—"}</b></div>${fig === null ? "" : `<div><span class="mini">Speed (${f5.length} run${f5.length === 1 ? "" : "s"})</span> <b>${figTxt(fig)}</b></div>`}</div></div>
             <div class="rbstats">Track ${rec(s.track)} · Dist ${rec(s.dist)} · Trk/Dist ${rec(s.trackDist)} · Good ${gd("Good")} · Soft ${gd("Soft")} · Heavy ${gd("Heavy")} · 1st up ${rec(s.firstUp)} · 2nd up ${rec(s.secondUp)} · 3rd up ${rec(s.thirdUp)} · ${s.daysSince === null ? "First starter" : s.daysSince + " days since run"}${((w) => w ? ` · ${days(w.date, d)} days since win` : prior.length ? " · no wins yet" : "")(prior.find((h) => pos(h) === 1))}${r.gear ? ` · <b>Gear:</b> ${esc(r.gear)}` : ""}</div>
             ${last3 ? `<table class="rblast">${last3}</table>` : `<p class="mini" style="margin:2px 0 0">No race starts or trials yet.</p>`}</div>`;
