@@ -1715,19 +1715,20 @@
     const spTxt = (v) => { const n = parseFloat(String(v || "").replace(/[^0-9.]/g, "")); return n > 1 ? "$" + (n >= 10 ? Math.round(n) : n.toFixed(2)) : ""; };
     const ord = (p) => { const n = parseInt(p, 10); return n > 0 ? n + (["th", "st", "nd", "rd"][(n % 100 > 10 && n % 100 < 14) || n % 10 > 3 ? 0 : n % 10]) : "—"; };
     const cells = (r) => `<td class="${parseInt(r.position, 10) === 1 ? "pos" : ""}"><b>${parseInt(r.position, 10) === 1 ? "Won" : ord(r.position)}</b>${r.field ? `<span>/${r.field}</span>` : ""}</td>
-      <td>${parseInt(r.position, 10) === 1 ? "" : r.margin ? esc(String(r.margin).replace(/L$/i, "")) + "L" : ""}</td><td>${esc(r.track ? track(r.track).name : "")}</td>
-      <td>${r.distance ? parseInt(r.distance, 10) + "m" : ""}</td><td>${esc(longClass(r.cls) || "")}</td><td>${kTxt(r.prize, r.track)}</td><td>${spTxt(r.sp)}</td><td><span>${r.date ? fmtDate(r.date) : ""}</span></td>`;
+      <td>${parseInt(r.position, 10) === 1 ? "" : r.margin ? esc(String(r.margin).replace(/L$/i, "")) + "L" : ""}</td><td>${r.track && r.date && r.race ? `<a href="${raceURL(r)}" title="Open that race">${esc(track(r.track).name)}</a>` : esc(r.track ? track(r.track).name : "")}</td>
+      <td>${r.distance ? parseInt(r.distance, 10) + "m" : ""}</td><td>${esc(longClass(r.cls) || "")}</td><td>${kTxt(r.prize, r.track)}</td><td>${spTxt(r.sp)}</td><td><span>${r.date && r.track && r.race ? `<a href="${raceURL(r)}" title="Open that race">${fmtDate(r.date)}</a>` : r.date ? fmtDate(r.date) : ""}</span></td>`;
     // winners first (their first win since), then everyone else by how they went next time; not run since at the end
-    const rows = w.map((h) => ({ horse: h.horse, ran: h.position, run: { position: "1", track: h.track, distance: h.distance, cls: h.cls, prize: h.prize, sp: h.sp, field: h.field, date: h.first_win }, wins: h.wins }));
+    const rows = w.map((h) => ({ horse: h.horse, ran: h.position, run: { position: "1", track: h.track, race: h.race, distance: h.distance, cls: h.cls, prize: h.prize, sp: h.sp, field: h.field, date: h.first_win }, wins: h.wins }));
     const rest = (x.field || []).filter((h) => !me(h.horse) && !won.has(nameKey(h.horse)))
       .sort((a, b) => (a.next ? parseInt(a.next.position, 10) || 99 : 999) - (b.next ? parseInt(b.next.position, 10) || 99 : 999) || (parseInt(a.position, 10) || 99) - (parseInt(b.position, 10) || 99));
     const line = (r, run, extra) => `<tr><td class="n"><b>${esc(r.horse)}</b> <span>(${esc(ord(r.ran ?? r.position))})</span>${extra || ""}</td>${run ? cells(run) : `<td colspan="8"><span>yet to run again</span></td>`}</tr>`;
-    return `<div class="lswsec first">${w.length ? `<b>${w.length} winner${w.length === 1 ? "" : "s"} out</b> of ${x.starters}` : `<b>No winners out yet</b> from ${x.starters}`}</div>
+    const [kt, kd, kr] = String(c.dataset.k || "").split("|");
+    return `<div class="lswsec first">${w.length ? `<b>${w.length} winner${w.length === 1 ? "" : "s"} out</b> of ${x.starters}` : `<b>No winners out yet</b> from ${x.starters}`}${kt && kd && kr ? ` · <a href="${raceURL({ track: kt, date: kd, race: Number(kr) })}">open this race →</a>` : ""}</div>
       <table class="lswtab"><thead><tr><th class="n">Horse <span>(ran)</span></th><th>Next</th><th>Mgn</th><th>Venue</th><th>Dist</th><th>Class</th><th>Prize</th><th>SP</th><th>Date</th></tr></thead><tbody>
       ${rows.map((r) => line(r, r.run, r.wins > 1 ? ` <span class="pos">· ${r.wins} wins since</span>` : "")).join("")}
       ${rows.length && rest.length ? `<tr class="lswsep"><td colspan="9"></td></tr>` : ""}
       ${rest.map((h) => line(h, h.next)).join("")}</tbody></table>
-      <div class="lswfoot">Winners show their first win since; everyone else their next run.</div>`;
+      <div class="lswfoot">Winners show their first win since; everyone else their next run. Click a venue or date to open that race.</div>`;
   }
   (function lswHover() {
     let pop = null, cur = null;
@@ -4042,7 +4043,7 @@
     out.innerHTML = nums.map((n, i) => {
       const runs = [...races[n]].sort((a, b) => isScr(a) - isScr(b) || (num(a.number) || num(a.barrier) || 99) - (num(b.number) || num(b.barrier) || 99)), r0 = runs[0];
       return `<section class="skrace">${i === 0 ? head : ""}
-        <div class="rbracehead"><div class="rbno">R${n}</div><div><h2>${esc(raceName(r0.race_name) || "Race " + n)}</h2>
+        <div class="rbracehead"><a class="rblink rbno" href="${raceURL({ track: t, date: d, race: n })}" title="Open this race in the form guide">R${n}</a><div><h2><a class="rblink" href="${raceURL({ track: t, date: d, race: n })}" title="Open this race in the form guide">${esc(raceName(r0.race_name) || "Race " + n)}</a></h2>
           <div class="mini">${[r0.start_time ? fmtTime(r0.start_time) : "", num(r0.distance) ? num(r0.distance) + "m" : "", runs.filter((r) => !isScr(r)).length + " runners"].filter(Boolean).join(" · ")}</div></div></div>
         <div class="skgrid">${runs.map((r) => `<div class="skcard${isScr(r) ? " scr" : ""}">
           <div class="skimg">${r.silk ? `<img src="${esc(r.silk)}" alt="">` : `<span class="silk none big"></span>`}</div>
@@ -4231,13 +4232,13 @@
           const tr = (TRI[r.horse_key] || []).filter((t) => t.date >= from);
           const rows = [...shown.map((h) => ({ h })), ...tr.map((t) => ({ t }))].sort((a, b) => String((b.h || b.t).date).localeCompare(String((a.h || a.t).date)));
           const last3 = rows.map(({ h, t }) => { if (t) return trialRow(t); const e = exOf(h), other = pos(h) === 1 ? e.second : e.first, cm = (e.stewards || {})[r.horse_key];
-            return `<tr><td class="${["", "p1", "p2", "p3"][pos(h)] || ""}"><b>${posLabel(h)}</b>${h.starters ? "/" + esc(h.starters) : ""}</td><td>${esc(track(h.track, h).name)}</td><td>${fmtDate(h.date)}</td><td>${dash(h.distance)}m</td>
+            return `<tr><td class="${["", "p1", "p2", "p3"][pos(h)] || ""}"><b>${posLabel(h)}</b>${h.starters ? "/" + esc(h.starters) : ""}</td><td><a class="rblink" href="${raceURL(h)}" title="Open that race">${esc(track(h.track, h).name)}</a></td><td><a class="rblink" href="${raceURL(h)}" title="Open that race">${fmtDate(h.date)}</a></td><td>${dash(h.distance)}m</td>
             <td>${esc(goingLabel(h)) || "—"}</td><td class="${LVL(h) != null && LVL(r) != null && LVL(h) > LVL(r) + 1 ? "rbup" : ""}" title="${LVL(h) != null && LVL(r) != null && LVL(h) > LVL(r) + 1 ? "A stronger class than today's" : ""}">${esc(classLabel(h) || "")}</td><td class="rbprize ${prizeN(h.race_prize) && prizeN(r.prize_money) && prizeN(h.race_prize) > prizeN(r.prize_money) * 1.3 ? "rbup" : ""}">${prizeK(h.race_prize)}</td>${woTd(h, r.horse)}<td>${h.barrier ? "b" + esc(h.barrier) : ""}</td><td>${h.weight ? esc(h.weight) + "kg" : ""}</td><td>${esc(shortJ(h.jockey))}</td><td class="rb84">${settledAt(h)}</td><td>${dash(h.starting_odds)}</td>
             <td class="rbwho">${other ? `${pos(h) === 1 ? "2nd " : "1st "}${esc(other.horse)}${other.weight ? " " + esc(other.weight) : ""}` : ""}</td><td class="mtpick rbmt" data-reg="${MT_REG.push([h.track, h.date, num(h.distance), Number(h.race), posLabel(h) || ""]) - 1}" title="Hover or tap: every winning time at that meeting">${timeCell(pos(h) !== 1 && e.first && e.first.time ? { ...h, finish_time: e.first.time } : h)}</td><td>${marginTxt(pos(h) === 1 && e.second ? { ...h, win_margin: e.second.margin } : h)}</td><td title="Lengths faster (+) or slower (−) than the average winner of this class here">${figTxt(lengthsVsAvg(h, avgs))}</td></tr>`
               + (cm ? `<tr class="rbstew"><td></td><td colspan="16">🗒 ${esc(cm)}</td></tr>` : ""); }).join("");
           const f5 = prior.slice(0, 5).map((h) => lengthsVsAvg(h, avgs)).filter((x) => x !== null), fig = f5.length ? Math.round(f5.reduce((a, b) => a + b, 0) / f5.length * 10) / 10 : null;
           return `<div class="rbrunner"><div class="rbtop"><span class="rbnum">${esc(r.number || "")}</span>${silk(r)}
-              <div class="rbname"><b>${esc(r.horse)}</b>${fastIcon(r)}${Number(r.emergency) === 1 ? ' <span class="pill">EM</span>' : ""}${((c) => c ? `<span class="vetchips rbvet">${c}</span>` : "")(vetChips(r, prior))}<div class="mini">Barrier ${barTxt(r)} · ${wt(r)}kg · ${esc(shortJ(r.jockey) || "—")} · Trainer: ${esc(pname(r.trainer) || "—")}</div>${firstAusNote(firstInAus(r, prior))}</div>
+              <div class="rbname"><b><a class="rblink" href="${horseURL(r.horse, r)}" title="Open ${esc(r.horse)}'s page">${esc(r.horse)}</a></b>${fastIcon(r)}${Number(r.emergency) === 1 ? ' <span class="pill">EM</span>' : ""}${((c) => c ? `<span class="vetchips rbvet">${c}</span>` : "")(vetChips(r, prior))}<div class="mini">Barrier ${barTxt(r)} · ${wt(r)}kg · ${esc(shortJ(r.jockey) || "—")} · Trainer: ${esc(pname(r.trainer) || "—")}</div>${firstAusNote(firstInAus(r, prior))}</div>
               <div class="rbcareer"><div><span class="mini">Career</span> <b>${s.career.text}</b></div><div><span class="mini">Last 10</span> <b>${s.last10 || "—"}</b></div>${fig === null ? "" : `<div><span class="mini">Speed (${f5.length} run${f5.length === 1 ? "" : "s"})</span> <b>${figTxt(fig)}</b></div>`}</div></div>
             <div class="rbstats">Track ${rec(s.track)} · Dist ${rec(s.dist)} · Trk/Dist ${rec(s.trackDist)} · Good ${gd("Good")} · Soft ${gd("Soft")} · Heavy ${gd("Heavy")} · 1st up ${rec(s.firstUp)} · 2nd up ${rec(s.secondUp)} · 3rd up ${rec(s.thirdUp)} · 3rd up+ ${rec(s.thirdUpPlus)} · ${s.daysSince === null ? "First starter" : s.daysSince + " days since run"}${((w) => w ? ` · ${days(w.date, d)} days since win` : prior.length ? " · no wins yet" : "")(prior.find((h) => pos(h) === 1))}${r.gear ? ` · <b>Gear:</b> ${esc(r.gear)}` : ""}</div>
             <div class="rbextra">${jtLine(r)}${classChart(r, prior)}</div>
