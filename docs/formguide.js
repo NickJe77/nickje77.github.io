@@ -1817,9 +1817,22 @@
   const l600Txt = (h) => { if (fgOf(h)) return fgTxt(h); const p = priceOf(h); return p && p[1] ? `<span class="mini" title="The winner's last 600m in that race (Racing Australia)"> · L600 ${Number(p[1]).toFixed(2)}</span>` : ""; };
   // ---- click a horse in the field: its form drops down under the row
   const DROP = new Map();
+  // a horse's trials and jump-outs for its dropdown form (asked when the dropdown is first opened)
+  const DTRI = {};
+  // ⏱ on a trial or jump-out run 3+ lengths quicker than the average trial-winning time at that venue and distance
+  const triFast = (t) => t && t.L >= FAST_MIN ? ` <span class="fastic" title="${esc(`Fast ${/jump/i.test(t.race_name || "") ? "jump-out" : "trial"}: +${t.L.toFixed(1)}L quicker than the average trial-winning time at ${track(t.track, t).name} over ${parseInt(t.distance, 10)}m (${t.avgN} trials, ${t.avg}s)${t.est ? " · its time worked out from the winner's and its margin" : ""}`)}">⏱</span>` : "";
+  const dtriRow = (t) => { const jo = /jump/i.test(t.race_name || ""), p = parseInt(t.position, 10), other = p === 1 ? t.second : t.first;
+    const tm = p !== 1 && t.first && t.first.time ? t.first.time : t.finish_time;
+    return `<tr class="hdtrial" title="${jo ? "Jump-out" : "Barrier trial"}${other ? ` · ${p === 1 ? "2nd" : "won by"} ${esc(other.horse)}` : ""}"><td>${esc(fmtDate(t.date))}</td><td class="name">${esc(track(t.track, t).name)}</td><td>${dash(t.distance)}</td>
+      <td>${esc(goingLabel(t)) || "—"}</td><td><i>${jo ? "Jump-out" : "Trial"}</i></td><td><b>T ${esc(posLabel(t) || t.position || "")}</b>${t.starters ? `<span class="mini">/${esc(t.starters)}</span>` : ""}${triFast(t)}</td>
+      <td>${p === 1 ? "" : t.margin ? esc(mgn(t.margin)) + "L" : ""}</td><td></td><td>${t.barrier && t.barrier !== "0" ? esc(t.barrier) : ""}</td><td></td><td class="name">${esc(pname(t.jockey) || "")}</td><td></td><td></td><td></td>
+      <td>${tm ? `${runTime(tm)}${p !== 1 && other ? ` <span class="mini">(winner)</span>` : ""}` : ""}</td></tr>`; };
   function horseDrop(r, prior) {
     prior = prior || [];
     const s = horseStats(prior, r), last = prior.slice(0, 10);
+    // trials between (and since) the runs shown, faded, in date order; all of them if the whole record is shown
+    const tri = (DTRI[r.date + "|" + r.horse_key] || []).filter((t) => t.date >= (prior.length > 10 && last.length ? last[last.length - 1].date : "0000"));
+    const rowsOf = [...last.map((h) => ({ h })), ...tri.map((t) => ({ t }))].sort((a, b) => String((b.h || b.t).date).localeCompare(String((a.h || a.t).date)));
     const chip = (label, rec) => `<span class="hdchip"><small>${label}</small> ${rec && rec.n ? rec.text : "–"}</span>`;
     const goings = GOINGS.map((g) => ({ g, rec: record(prior.filter((h) => going(h) === g)) })).filter((x) => x.rec.n || x.g === going(r));
     // a race already run: its form is as it stood going into that race, so say so (later runs aren't in it)
@@ -1829,8 +1842,8 @@
       <div class="hdchips">${chip("Career", s.career)}${chip("Track", s.track)}${chip("Dist", s.dist)}${chip("Trk/Dist", s.trackDist)}
         ${goings.map((x) => chip(x.g + (x.g === going(r) ? (past ? " (this race)" : " (today)") : ""), x.rec)).join("")}
         ${chip("1st up", s.firstUp)}${chip("2nd up", s.secondUp)}${chip("3rd up", s.thirdUp)}${r.jockey ? chip(esc(pname(r.jockey)) + " on it", s.jockey) : ""}</div>
-      ${last.length ? `<div class="tablewrap"><table class="hdform"><thead><tr><th>Date</th><th class="name">Track</th><th>Dist</th><th>Going</th><th>Class</th><th>Finish</th><th>Margin</th><th title="Sporting Almanac rating for the run">Rtg</th><th>Bar</th><th>Wt</th><th class="name">Jockey</th><th>Settled</th><th title="Positions in running: at the 800m, then the 400m">PIR</th><th>SP</th><th>Time</th></tr></thead><tbody>
-        ${last.map((h) => `<tr class="${pos(h) === 1 ? "win" : ""}"><td><a href="${raceURL(h)}">${esc(fmtDate(h.date))}</a></td><td class="name">${esc(track(h.track, h).name)}${h.aka ? ` <span class="akatag" title="Raced under its other name">as ${esc(h.aka)}</span>` : ""}</td><td>${dash(h.distance)}</td>
+      ${rowsOf.length ? `<div class="tablewrap"><table class="hdform"><thead><tr><th>Date</th><th class="name">Track</th><th>Dist</th><th>Going</th><th>Class</th><th>Finish</th><th>Margin</th><th title="Sporting Almanac rating for the run">Rtg</th><th>Bar</th><th>Wt</th><th class="name">Jockey</th><th>Settled</th><th title="Positions in running: at the 800m, then the 400m">PIR</th><th>SP</th><th>Time</th></tr></thead><tbody>
+        ${rowsOf.map(({ h, t }) => t ? dtriRow(t) : `<tr class="${pos(h) === 1 ? "win" : ""}"><td><a href="${raceURL(h)}">${esc(fmtDate(h.date))}</a></td><td class="name">${esc(track(h.track, h).name)}${h.aka ? ` <span class="akatag" title="Raced under its other name">as ${esc(h.aka)}</span>` : ""}</td><td>${dash(h.distance)}</td>
           <td>${esc(goingLabel(h)) || "—"}</td><td>${esc(classLabel(h) || "")}</td><td><b>${posLabel(h)}</b>${h.starters ? `<span class="mini">/${esc(h.starters)}</span>` : ""}</td>
           <td>${marginTxt(h)}</td>${rtgTd(h)}<td>${dash(h.barrier)}</td><td>${dash(h.weight)}</td><td class="name">${esc(pname(h.jockey) || "—")}</td><td>${settledWord(h) || "—"}</td><td>${pirTxt(h) || "—"}</td>${spCell(h)}<td class="mtpick" data-i="${last.indexOf(h)}">${timeCell(h)}${l600Txt(h)}</td></tr>`).join("")}
       </tbody></table></div><div class="mtimes" data-mt="${esc(JSON.stringify(last.map((h) => [h.track, h.date, num(h.distance), h.race, posLabel(h) || ""])))}" data-sel="0"><p class="mini">Loading winning times…</p></div>` : `<p class="note">First starter — no race record yet.</p>`}${vetNotes(r)}
@@ -1847,6 +1860,12 @@
     row.innerHTML = `<td colspan="${tr.children.length}">${horseDrop(x.r, x.prior)}</td>`;
     tr.after(row); tr.classList.add("dropped");
     meetTimes(row.querySelector(".mtimes"));
+    // its trials and jump-outs arrive a moment later too
+    const tk = x.r.date + "|" + x.r.horse_key;
+    if (!(tk in DTRI)) { DTRI[tk] = [];
+      fetch(API + "/api/trials-many", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ keys: [x.r.horse_key], before: x.r.date }) })
+        .then((res) => res.json()).then((j) => { DTRI[tk] = j[x.r.horse_key] || [];
+          if (DTRI[tk].length && row.isConnected) { row.innerHTML = `<td colspan="${tr.children.length}">${horseDrop(x.r, x.prior)}</td>`; meetTimes(row.querySelector(".mtimes")); } }).catch(() => {}); }
     // prices arrive a moment later: redraw the dropdown once they're in
     const ks = [x.r.horse_key, ...x.prior.map((h) => h.horse_key)];
     if (ks.some((k) => k && !priceAsked[k])) loadPrices(ks).then(() => { if (row.isConnected && x.prior.some(priceOf)) { row.innerHTML = `<td colspan="${tr.children.length}">${horseDrop(x.r, x.prior)}</td>`; meetTimes(row.querySelector(".mtimes")); } });
@@ -4101,9 +4120,9 @@
     if ($("#rbtri") && $("#rbtri").value !== "no") try { TRI = await (await fetch(API + "/api/trials-many", { method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify({ keys: [...new Set(card.runs.map((r) => r.horse_key))], before: d }) })).json(); } catch (e) {}
     const trialRow = (t) => { const jo = /jump/i.test(t.race_name || ""), p = parseInt(t.position, 10), other = p === 1 ? t.second : t.first;
-      return `<tr class="rbtrial"><td class="${["", "p1", "p2", "p3"][p] || ""}"><b>T ${esc(posLabel(t) || t.position || "")}</b>${t.starters ? "/" + esc(t.starters) : ""}</td><td>${esc(track(t.track, t).name)}</td><td>${fmtDate(t.date)}</td><td>${dash(t.distance)}m</td>
+      return `<tr class="rbtrial"><td class="${["", "p1", "p2", "p3"][p] || ""}"><b>T ${esc(posLabel(t) || t.position || "")}</b>${t.starters ? "/" + esc(t.starters) : ""}${triFast(t)}</td><td>${esc(track(t.track, t).name)}</td><td>${fmtDate(t.date)}</td><td>${dash(t.distance)}m</td>
         <td>${esc(goingLabel(t)) || "—"}</td><td><i>${jo ? "Jump-out" : "Trial"}</i></td><td></td><td></td><td>${t.barrier && t.barrier !== "0" ? "b" + esc(t.barrier) : ""}</td><td></td><td>${esc(shortJ(t.jockey))}</td><td class="rb84"></td><td></td>
-        <td class="rbwho">${other ? `${p === 1 ? "2nd " : "1st "}${esc(other.horse)}` : ""}</td><td>${p !== 1 && t.first && t.first.time ? timeCell({ ...t, finish_time: t.first.time }) : timeCell(t)}</td><td>${p === 1 ? (t.second && t.second.margin ? esc(mgn(t.second.margin)) + "L" : "") : t.margin ? esc(mgn(t.margin)) + "L" : ""}</td><td></td></tr>`; };
+        <td class="rbwho">${other ? `${p === 1 ? "2nd " : "1st "}${esc(other.horse)}` : ""}</td><td>${p !== 1 && t.first && t.first.time ? timeCell({ ...t, finish_time: t.first.time }) : timeCell(t)}</td><td>${p === 1 ? (t.second && t.second.margin ? esc(mgn(t.second.margin)) + "L" : "") : t.margin ? esc(mgn(t.margin)) + "L" : ""}</td><td title="Lengths faster (+) or slower (−) than the average trial-winning time there">${t.L != null ? figTxt(t.L) : ""}</td></tr>`; };
     const woKeys = [...new Set(wanted.map((x) => `${String(x[0]).toUpperCase()}|${x[1]}|${x[2]}`))];
     const WO = {};
     const woPart = (i) => get(`/api/last-start-winners?races=${encodeURIComponent(JSON.stringify(woKeys.slice(i * 40, i * 40 + 40).map((k) => { const [a, b, c] = k.split("|"); return [a, b, Number(c)]; })))}&before=${d >= todayISO() ? shiftDate(todayISO(), 1) : d}&v=${LIVE.ver}`).catch(() => ({}));
