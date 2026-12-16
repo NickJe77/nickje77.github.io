@@ -678,8 +678,7 @@
     const asc = [...desc].reverse(), tag = new Map();
     asc.forEach((r, i) => {
       if (i === 0 || days(asc[i - 1].date, r.date) >= SPELL_DAYS) tag.set(r, 1);
-      else if (tag.get(asc[i - 1]) === 1) tag.set(r, 2);
-      else if (tag.get(asc[i - 1]) === 2) tag.set(r, 3);
+      else tag.set(r, (tag.get(asc[i - 1]) || 0) + 1);       // 2nd up, 3rd up, 4th up … for the whole preparation
     });
     return tag;
   }
