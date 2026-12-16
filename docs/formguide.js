@@ -3421,6 +3421,9 @@
       if (last && last.g === g) last.to = r.race; else segs.push({ g, from: r.race, to: r.race }); }
     const old = $("#goingchg"); if (old) old.remove();
     if (segs.length < 2) return;
+    // a rating that comes back after another (Good 4, Good 3, Good 4, Good 3 …) is the results disagreeing, not the track
+    // changing back and forth: no banner then
+    if (segs.some((x, i) => segs.slice(0, i - 1).some((y) => y.g === x.g))) return;
     const n = (g) => parseInt(String(g).replace(/\D+/g, " ").trim().split(" ").pop(), 10);
     el.insertAdjacentHTML("afterend", `<div id="goingchg" class="goingchg"><b>Track rating changed today:</b> ${segs.map((x, i) => {
       const dir = i === 0 ? "" : n(x.g) < n(segs[i - 1].g) ? "upgraded to " : n(x.g) > n(segs[i - 1].g) ? "downgraded to " : "changed to ";
@@ -3454,7 +3457,11 @@
     if (!up) {
       const ran = nums.filter((k) => !upR(k)), toCome = nums.filter((k) => upR(k));
       const comeGoings = new Set(toCome.map((k) => goingLabel(races[k][0])).filter(Boolean));
-      if (ran.length) goingChanges($("#meta"), [...ran, ...(comeGoings.size === 1 ? toCome : [])].map((k) => races[k][0]));
+      // each race's going is what most of its runners say (results from two sources can disagree on a race)
+      const raceGoing = (k) => { const c = {}; for (const r of races[k]) { const g = goingLabel(r); if (g) c[g] = (c[g] || 0) + 1; }
+        const g = Object.keys(c).sort((a, b) => c[b] - c[a])[0]; if (!g) return races[k][0]; const [w, nn] = [g.replace(/\s*\d+$/, ""), (g.match(/(\d+)$/) || [])[1] || ""];
+        return { ...races[k][0], track_condition: w, track_condition_numeric: nn }; };
+      if (ran.length) goingChanges($("#meta"), [...ran, ...(comeGoings.size === 1 ? toCome : [])].map(raceGoing));
     }
     if (up) { $("#m-first-box").classList.remove("hidden"); $("#m-first").textContent = fmtTime(card.runs.map((r) => r.start_time).filter(Boolean).sort()[0]) || "—"; }
     $("#m-going").textContent = goingLabel(card.runs[0] || {}) || "—";
