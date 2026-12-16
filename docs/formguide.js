@@ -151,6 +151,7 @@
     if ((m = nm.match(/\b(?:BM|Benchmark)\s*(\d+)/i))) return "BM" + m[1];
     if ((m = nm.match(/\b(?:Class|CL)\s*(\d)\b/i))) return "Class " + m[1];
     if ((m = nm.match(/\b(?:Rating|RTG|Rated)\s*(\d+(?:\s*-\s*\d+)?)/i))) return "RTG " + m[1].replace(/\s+/g, "");
+    if ((m = nm.match(/\b(?:RS)?(\d{1,3})\s*-\s*(\d{2,3})\b/)) && +m[1] <= 100 && +m[2] <= 130 && +m[2] > +m[1]) return `${m[1]}-${m[2]}`;
     if (/\bmaiden|\bmdn\b/i.test(nm)) return "Maiden";
     if (/\brestricted\b/i.test(nm)) return "Restricted";
     return "";
@@ -2165,7 +2166,7 @@
       <b>${x.est ? "≈" : ""}${fmt(x.t)}</b><div class="mini">${gs ? esc(gs) : ""}${BH.__n > 1 ? `${gs ? " · " : ""}${top ? "Best" : "+" + gap.toFixed(2) + "s"}` : ""}</div></td>`;
   }
   // days since its last run; a spell of 180+ days is highlighted
-  const daysTd = (n) => n === null || n === undefined ? "<td>1st</td>" : n >= 180 ? `<td class="spell" title="Resuming from a long spell: ${n} days since its last run">${n}</td>` : `<td>${n}</td>`;
+  const daysTd = (n) => n === null || n === undefined ? "<td>1st</td>" : n <= 7 ? `<td class="backup" title="Backing up: ${n} day${n === 1 ? "" : "s"} since its last run">${n}</td>` : n >= 180 ? `<td class="spell" title="Resuming from a long spell: ${n} days since its last run">${n}</td>` : `<td>${n}</td>`;
   function fieldRows(runs, history) {
     const b = book(), F = fieldRatings(runs, history), loaded = runs.every((r) => rateAsked[r.horse_key] === 1), BH = bestHere(runs, history);
     return (runs.length && !runs.some((r) => Number(r.barrier) > 0) ? `<tr class="nomrow"><td colspan="18"><b>Nominations</b> · this isn't the final field: barriers, weights and the final list come with acceptances, usually 2–4 days before the race.</td></tr>` : "")
@@ -3522,8 +3523,13 @@
     function showAll() {
       active = 0;
       const draw = () => { if (active !== 0) return;
-        $("#allraces").innerHTML = nums.map((k) => { const rs = races[k], r0 = rs[0], u = upR(k);
-          return `<div class="allrace"><div class="allhead"><a href="${raceURL(r0)}"><b>R${k}</b> ${esc(raceName(r0.race_name) || "")}</a>
+        // the fastest winning time at each distance run more than once today (gap to the next quickest over the same trip)
+        const best = {}, cnt = {};
+        for (const k of nums) { if (upR(k)) continue; const rs = races[k], w = rs.find((r) => pos(r) === 1), d0 = parseInt(rs[0].distance, 10), t0 = w && timeSecs(w.finish_time);
+          if (!d0 || !t0) continue; cnt[d0] = (cnt[d0] || 0) + 1; if (!best[d0] || t0 < best[d0].t) best[d0] = { k, t: t0, next: best[d0] ? best[d0].t : null }; else if (!best[d0].next || t0 < best[d0].next) best[d0].next = t0; }
+        const fastOf = (k) => { const d0 = parseInt(races[k][0].distance, 10), b = best[d0]; return b && b.k === k && cnt[d0] > 1 ? b : null; };
+        $("#allraces").innerHTML = nums.map((k) => { const rs = races[k], r0 = rs[0], u = upR(k), fb = fastOf(k);
+          return `<div class="allrace${fb ? " allfast" : ""}"><div class="allhead">${fb ? `<span class="fastbadge" title="Quickest of the ${cnt[parseInt(r0.distance, 10)]} races over ${parseInt(r0.distance, 10)}m today${fb.next ? `, ${((fb.next - fb.t) / SECS_PER_LENGTH).toFixed(1)}L clear of the next` : ""}">⏱ Fastest ${parseInt(r0.distance, 10)}m today</span> ` : ""}<a href="${raceURL(r0)}"><b>R${k}</b> ${esc(raceName(r0.race_name) || "")}</a>
             <span class="mini">${[u && r0.start_time && fmtTime(r0.start_time), r0.distance && r0.distance + "m", classLabel(r0), goingLabel(r0)].filter(Boolean).map(esc).join(" · ")}${u ? "" : allResLine(rs)}</span></div>
             <div class="tablewrap"><table><thead>${u ? FIELD_HEAD : RES_HEAD}</thead><tbody>${u ? fieldRows(rs, card.history) : resRows(rs)}</tbody></table></div></div>`; }).join("");
         bindStars($("#allraces"), draw); };
