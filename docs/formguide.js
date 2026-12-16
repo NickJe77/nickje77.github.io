@@ -1572,7 +1572,7 @@
   const mapKey = (r) => `${r.track}|${r.date}|${r.race}`;
 
   // upcoming field table (shared by meeting and race pages)
-  const FIELD_HEAD = `<tr class="fieldhead"><th>No.</th><th class="name">Horse</th><th title="Last 5 starts, most recent on the right (x = a spell, 0 = 10th or worse)">Last 5</th><th>Barrier</th><th>Weight</th><th title="Sporting Almanac rating: the average of its best two from its last four runs (past 12 months). 1 point = 0.5kg, so it reads like a benchmark: 64 is about a BM64 horse. Top / #2 / #3 rank the field after adjusting for the weight each carries today. Hover for more">Rating</th><th>Jockey</th><th>Trainer</th><th title="Form out of each runner's last start: winners from the horses that have run since (1 from 6 = six have run again, one won). Click to sort, most winners first; hover it for every runner's next run">Form Out</th><th title="Its starting price at its last start (after its opening price where we have the market: ▼ firmed, ▲ drifted). Click it to open that race">Last SP</th><th>Career</th><th>At Dist</th><th title="Each runner's fastest time at today's track and distance (its own time; ≈ worked out from the winner's time and its margin), with that day's track rating. The gap is to the quickest in this field. Times on different track ratings aren't like for like. Click to sort, fastest first">Best Here</th><th title="Its record in races of the same class as today's (e.g. BM56 races for a BM56)">This Class</th><th title="Record on each track rating it has raced on. Today's rating is first, in bold (F Firm, G Good, S Soft, H Heavy, Syn Synthetic)">Going</th><th>Days</th><th title="Your own rated price for each runner. Saved in this browser. The % under it is the chance that price means (100 ÷ price); the total is at the bottom">My Price</th><th>Blackbook</th></tr>`;
+  const FIELD_HEAD = `<tr class="fieldhead"><th>No.</th><th class="name">Horse</th><th title="Last 5 starts, most recent on the right (x = a spell, 0 = 10th or worse)">Last 5</th><th>Barrier</th><th>Weight</th><th title="Sporting Almanac rating: the average of its best two from its last four runs (past 12 months). 1 point = 0.5kg, so it reads like a benchmark: 64 is about a BM64 horse. Top / #2 / #3 rank the field after adjusting for the weight each carries today. Hover for more">Rating</th><th>Jockey</th><th>Trainer</th><th title="Form out of each runner's last start: winners from the horses that have run since (1 from 6 = six have run again, one won). Click to sort, most winners first; hover it for every runner's next run">Form Out</th><th title="Its starting price at its last start (after its opening price where we have the market: ▼ firmed, ▲ drifted). Click the heading to sort, shortest first; click a price to open that race">Last SP</th><th>Career</th><th>At Dist</th><th title="Each runner's fastest time at today's track and distance (its own time; ≈ worked out from the winner's time and its margin), with that day's track rating. The gap is to the quickest in this field. Times on different track ratings aren't like for like. Click to sort, fastest first">Best Here</th><th title="Its record in races of the same class as today's (e.g. BM56 races for a BM56)">This Class</th><th title="Record on each track rating it has raced on. Today's rating is first, in bold (F Firm, G Good, S Soft, H Heavy, Syn Synthetic)">Going</th><th>Days</th><th title="Your own rated price for each runner. Saved in this browser. The % under it is the chance that price means (100 ÷ price); the total is at the bottom">My Price</th><th>Blackbook</th></tr>`;
   // ---- "My Price": your own rated market. 100 ÷ price = the chance it means; all runners added up = your market %
   // (a bookmaker's market adds up to more than 100% - that's their margin; a fair market of your own is 100%)
   const MYP = "tsa-myprices";
@@ -1635,7 +1635,7 @@
     const n = fl.length ? fl[fl.length - 1] : num(l.starting_odds), op = fl.length > 1 ? fl[0] : null;
     const sp = n > 1 ? pmoney(n) : "—", move = op && n > 1 ? (n < op * 0.9 ? " ▼" : n > op * 1.1 ? " ▲" : "") : "";
     const fav = /F\s*$/i.test(String(l.starting_odds || ""));
-    return `<td class="lastsp ${move === " ▼" ? "firm" : move === " ▲" ? "drift" : ""}"><a href="${raceURL(l)}" title="${esc(`Last start: ${posLabel(l) || l.position || ""} at ${track(l.track, l).name}, ${fmtDate(l.date)}${op ? ` · opened ${pmoney(op)}` : ""} · click to open that race`)}">${op ? `<span class="mini">${pmoney(op)} →</span> ` : ""}<b>${sp}</b>${fav ? "F" : ""}${move}</a></td>`;
+    return `<td class="lastsp ${move === " ▼" ? "firm" : move === " ▲" ? "drift" : ""}"${n > 1 ? ` data-sp="${n}"` : ""}><a href="${raceURL(l)}" title="${esc(`Last start: ${posLabel(l) || l.position || ""} at ${track(l.track, l).name}, ${fmtDate(l.date)}${op ? ` · opened ${pmoney(op)}` : ""} · click to open that race`)}">${op ? `<span class="mini">${pmoney(op)} →</span> ` : ""}<b>${sp}</b>${fav ? "F" : ""}${move}</a></td>`;
   }
   // the same for any race in a horse's form: the other runners from that race that have won since
   function raceWOCell(r) {
@@ -4226,11 +4226,11 @@
           <p>${[r0.start_time && fmtTime(r0.start_time), r0.distance && r0.distance + "m", raceClassText(r0), num(r0.prize_money) ? money(r0.prize_money) : "", goingLabel(r0), r0.rail && "Rail " + r0.rail].filter((x) => x && x !== "—").map(esc).join(" · ")}</p></div></div>
         <div class="rbinfo"><div><b>Where winners settle at ${esc(tr.name)} ${dash(r0.distance)}m</b>${settleLine}</div>
           <div class="rbmap"><b>Speed map</b> <span class="mini">expected ${esc(pace.toLowerCase())} pace</span>${cols.map((list, c) => list.length ? `<div class="rbmaprow"><span class="rbcol c${c}">${COLS[c]}</span>${list.map((r) => `<span class="rbchip c${c}"><b>${esc(r.number || "?")}</b> ${esc(r.horse)}</span>`).join("")}</div>` : "").join("")}</div></div>
-        <table class="rbfield"><thead><tr><th>No.</th><th>Form</th><th class="name">Horse</th><th>Career</th><th class="name">Trainer</th><th class="name">Jockey</th><th>Bar</th><th>Wt</th><th>Days</th><th class="rbprice">My price</th></tr></thead><tbody>
+        <table class="rbfield"><thead><tr><th>No.</th><th>Form</th><th class="name">Horse</th><th>Career</th><th class="name">Trainer</th><th class="name">Jockey</th><th>Bar</th><th>Wt</th><th>Days</th><th class="sortth" title="Starting price at its last start (opening price first where we have the market). Click to sort, shortest first">Last SP</th><th class="rbprice">My price</th></tr></thead><tbody>
           ${sorted.map((r) => { const p = card.history[r.horse_key] || [], x = horseStats(p, r);
-            return isScr(r) ? `<tr class="scr"><td>${esc(r.number || "")}</td><td></td><td class="name"><s>${esc(r.horse)}</s></td><td colspan="7" class="mini">scratched</td></tr>`
+            return isScr(r) ? `<tr class="scr"><td>${esc(r.number || "")}</td><td></td><td class="name"><s>${esc(r.horse)}</s></td><td colspan="8" class="mini">scratched</td></tr>`
               : `<tr><td><b>${esc(r.number || "")}</b></td><td class="rbform">${x.last10 || "—"}</td><td class="name"><b>${esc(r.horse)}</b>${Number(r.emergency) === 1 ? " (EM)" : ""}${firstInAus(r, p) ? ' <span class="rbaus">1st in Aus</span>' : ""}</td><td>${x.career.text}</td>
-                 <td class="name">${esc(pname(r.trainer) || "—")}</td><td class="name">${esc(shortJ(r.jockey) || "—")}</td><td>${barTxt(r)}</td><td>${wt(r)}</td>${daysTd(x.daysSince)}<td class="rbprice"></td></tr>`; }).join("")}</tbody></table>
+                 <td class="name">${esc(pname(r.trainer) || "—")}</td><td class="name">${esc(shortJ(r.jockey) || "—")}</td><td>${barTxt(r)}</td><td>${wt(r)}</td>${daysTd(x.daysSince)}${lastSpCell(p)}<td class="rbprice"></td></tr>`; }).join("")}</tbody></table>
         ${live.some((r) => r.gear) ? `<p class="rbgear"><b>Gear changes:</b> ${live.filter((r) => r.gear).map((r) => `No. ${esc(r.number || "")} <b>${esc(r.horse)}</b>: ${esc(r.gear)}`).join(" · ")}</p>` : ""}
         ${sorted.map((r) => {
           const prior = card.history[r.horse_key] || [], s = horseStats(prior, r), scr = isScr(r);
@@ -4335,7 +4335,7 @@
   const RSORT = new WeakMap();
   // (Winners Out sorts the same way: most winners out of the last start first)
   const thKey = (th) => (th.firstChild && th.firstChild.nodeType === 3 ? th.firstChild.textContent : th.textContent).replace(/[▾▴\s]/g, "").toLowerCase();
-  const isRtgTh = (th) => th && th.tagName === "TH" && /^(rating|rtg|winnersout|formout|besthere)$/.test(thKey(th)) && !th.closest(".apptable");
+  const isRtgTh = (th) => th && th.tagName === "TH" && /^(rating|rtg|winnersout|formout|besthere|lastsp)$/.test(thKey(th)) && !th.closest(".apptable");
   let rsBusy = false;
   function rtgSort(table) {
     const st = RSORT.get(table), tb = table && table.tBodies[0]; if (!st || !tb) return;
@@ -4352,6 +4352,7 @@
     });
     const val = (g) => { const c = g[0].cells[st.col]; if (!c) return null;
       if (st.key === "besthere") return c.dataset.secs ? -Number(c.dataset.secs) : null;                       // fastest first
+      if (st.key === "lastsp") return c.dataset.sp ? -Number(c.dataset.sp) : null;                              // shortest price first
       if (st.key === "winnersout" || st.key === "formout") { if (c.dataset.ran === undefined) return null;   // "1st start", "—", still loading: last
         return Number(c.dataset.won || 0) + Number(c.dataset.ran) / 100; }                                      // most winners first, then most run since
       const m = c.textContent.match(/-?\d+(\.\d+)?/); return m ? Number(m[0]) : null; };
