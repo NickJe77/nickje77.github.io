@@ -4100,6 +4100,11 @@
       // trials and jump-outs in the form, or race starts only (remembered on this device)
       let tp = qs("trials"); try { tp = tp || localStorage.getItem("fg_rb_trials") || "yes"; } catch (e) { tp = tp || "yes"; }
       $("#rbruns").closest("label").insertAdjacentHTML("afterend", `<label class="mini rbruns">Trials / jump-outs <select id="rbtri"><option value="yes" ${tp !== "no" ? "selected" : ""}>Include</option><option value="no" ${tp === "no" ? "selected" : ""}>Leave out</option></select></label> `);
+      // the Winners Out and meeting-times pop-ups written out under each run, so they're in the printout / saved PDF
+      let pp = qs("pops"); try { pp = pp || localStorage.getItem("fg_rb_pops") || "no"; } catch (e) { pp = pp || "no"; }
+      $("#rbtri").closest("label").insertAdjacentHTML("afterend", `<label class="mini rbruns" title="Write the Winners Out and meeting-times details under each run, so they print">Pop-up details <select id="rbpops"><option value="no" ${pp !== "yes" ? "selected" : ""}>Screen only</option><option value="yes" ${pp === "yes" ? "selected" : ""}>Show &amp; print</option></select></label> `);
+      $("#rbpops").onchange = (ev) => { const v = ev.target.value; try { localStorage.setItem("fg_rb_pops", v); } catch (e) {}
+        const u = new URL(location.href); u.searchParams.set("pops", v); history.replaceState(null, "", u); $("#racebook").innerHTML = '<p class="note pad">Loading the racebook…</p>'; pages["racebook"](); };
       $("#rbtri").onchange = (ev) => { const v = ev.target.value; try { localStorage.setItem("fg_rb_trials", v); } catch (e) {}
         const u = new URL(location.href); u.searchParams.set("trials", v); history.replaceState(null, "", u); $("#racebook").innerHTML = '<p class="note pad">Loading the racebook…</p>'; pages["racebook"](); };
       $("#rbruns").onchange = (ev) => { const v = ev.target.value; try { localStorage.setItem("fg_rb_runs", v); } catch (e) {}
@@ -4179,6 +4184,20 @@
     MT_REG.length = 0;
     // a race's prize money, short: $50K, $1.2M
     const prizeK = (v) => { const n = num(String(v || "").replace(/[$,]/g, "")); return !n ? "" : n >= 1e6 ? "$" + (n / 1e6).toFixed(n >= 1e7 ? 0 : 1) + "M" : "$" + Math.round(n / 1000) + "K"; };
+    // the pop-ups written out (when "Pop-up details: Show & print" is picked): who has won out of the race, and every
+    // winning time at that meeting over the same distance
+    const popLine = (h, self) => {
+      if (!$("#rbpops") || $("#rbpops").value !== "yes") return "";
+      const x = WO[`${String(h.track).toUpperCase()}|${h.date}|${h.race}`]; if (!x) return "";
+      const wins = (x.winners || []).filter((w) => nameKey(w.horse) !== nameKey(self || ""));
+      const wTxt = wins.length ? wins.map((w) => `<b>${esc(w.horse)}</b> (${esc(posLabel({ position: w.position }) || w.position)} here) won ${esc(track(w.track).name)} ${w.first_win ? esc(fmtDate(w.first_win)) : ""}${w.cls ? " " + esc(w.cls) : ""}${w.distance ? " " + parseInt(w.distance, 10) + "m" : ""}${w.sp ? " $" + esc(String(w.sp).replace(/^\$/, "")) : ""}${w.wins > 1 ? ` (+${w.wins - 1} more)` : ""}`).join(" · ")
+        : "no winners out yet";
+      const mt = (x.meeting || []).filter((m) => m.time);
+      const fast = mt.reduce((a, m) => (timeSecs(m.time) || 1e9) < (timeSecs(a && a.time) || 1e9) ? m : a, null);
+      const mTxt = mt.length > 1 ? `<br><span class="mini">Winning times there over ${parseInt((x.race || {}).distance, 10) || ""}m:</span> ` + mt.map((m) =>
+        `${Number(m.race) === Number(h.race) ? "<b>" : ""}R${m.race} ${esc(m.cls || "")} ${esc(runTime(m.time))}${fast && m === fast ? " (fastest)" : ""}${Number(m.race) === Number(h.race) ? " ← its race</b>" : ""}`).join(" · ") : "";
+      return `<tr class="rbpopx"><td></td><td colspan="16"><span class="mini">Winners out (${wins.length} from ${x.starters || "?"}):</span> ${wTxt}${mTxt}</td></tr>`;
+    };
     // the same Winners Out card as on the form pages, on hover or tap (screen only)
     const woBefore = d >= todayISO() ? shiftDate(todayISO(), 1) : d;
     for (const k of woKeys) LSW_CACHE[woBefore + "|" + k] = WO[k] || null;
@@ -4257,7 +4276,7 @@
             return `<tr><td class="${["", "p1", "p2", "p3"][pos(h)] || ""}"><b>${posLabel(h)}</b>${h.starters ? "/" + esc(h.starters) : ""}</td><td><a class="rblink" href="${raceURL(h)}" title="Open that race">${esc(track(h.track, h).name)}</a></td><td><a class="rblink" href="${raceURL(h)}" title="Open that race">${fmtDate(h.date)}</a></td><td>${dash(h.distance)}m</td>
             <td>${esc(goingLabel(h)) || "—"}</td><td class="${LVL(h) != null && LVL(r) != null && LVL(h) > LVL(r) + 1 ? "rbup" : ""}" title="${LVL(h) != null && LVL(r) != null && LVL(h) > LVL(r) + 1 ? "A stronger class than today's" : ""}">${esc(classLabel(h) || "")}</td><td class="rbprize ${prizeN(h.race_prize) && prizeN(r.prize_money) && prizeN(h.race_prize) > prizeN(r.prize_money) * 1.3 ? "rbup" : ""}">${prizeK(h.race_prize)}</td>${woTd(h, r.horse)}<td>${h.barrier ? "b" + esc(h.barrier) : ""}</td><td>${h.weight ? esc(h.weight) + "kg" : ""}</td><td>${esc(shortJ(h.jockey))}</td><td class="rb84">${settledAt(h)}</td><td>${dash(h.starting_odds)}</td>
             <td class="rbwho">${other ? `${pos(h) === 1 ? "2nd " : "1st "}${esc(other.horse)}${other.weight ? " " + esc(other.weight) : ""}` : ""}</td><td class="mtpick rbmt" data-reg="${MT_REG.push([h.track, h.date, num(h.distance), Number(h.race), posLabel(h) || ""]) - 1}" title="Hover or tap: every winning time at that meeting">${timeCell(pos(h) !== 1 && e.first && e.first.time ? { ...h, finish_time: e.first.time } : h)}</td><td>${marginTxt(pos(h) === 1 && e.second ? { ...h, win_margin: e.second.margin } : h)}</td><td title="Lengths faster (+) or slower (−) than the average winner of this class here">${figTxt(lengthsVsAvg(h, avgs))}</td></tr>`
-              + (cm ? `<tr class="rbstew"><td></td><td colspan="16">🗒 ${esc(cm)}</td></tr>` : ""); }).join("");
+              + (cm ? `<tr class="rbstew"><td></td><td colspan="16">🗒 ${esc(cm)}</td></tr>` : "") + popLine(h, r.horse); }).join("");
           const f5 = prior.slice(0, 5).map((h) => lengthsVsAvg(h, avgs)).filter((x) => x !== null), fig = f5.length ? Math.round(f5.reduce((a, b) => a + b, 0) / f5.length * 10) / 10 : null;
           return `<div class="rbrunner"><div class="rbtop"><span class="rbnum">${esc(r.number || "")}</span>${silk(r)}
               <div class="rbname"><b><a class="rblink" href="${horseURL(r.horse, r)}" title="Open ${esc(r.horse)}'s page">${esc(r.horse)}</a></b>${fastIcon(r)}${Number(r.emergency) === 1 ? ' <span class="pill">EM</span>' : ""}${((c) => c ? `<span class="vetchips rbvet">${c}</span>` : "")(vetChips(r, prior))}<div class="mini">Barrier ${barTxt(r)} · ${wt(r)}kg · ${esc(shortJ(r.jockey) || "—")} · Trainer: ${esc(pname(r.trainer) || "—")}</div>${firstAusNote(firstInAus(r, prior))}</div>
