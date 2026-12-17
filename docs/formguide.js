@@ -3474,6 +3474,7 @@
     $("#m-going").textContent = goingLabel(card.runs[0] || {}) || "—";
     trackLeaders($("#leaders"), t, card.runs[0], card.runs);
     railHistory($("#railhist"), t, card.runs[0], d);
+    todaysBest($("#bestpanel"), nums, races, card.history, upR, t, d);
     weatherStrip($("#meta"), t, card.runs[0], d);
     let active = qs("race") === "0" ? 0 : Number(qs("race")) || nums[0];
     const ALLBTN = `<button class="allbtn" data-r="0" title="Every race on one page">All<small>races</small></button>`;
@@ -3737,10 +3738,8 @@
   // ---- the predictor: give each form factor a weight, and the field is ranked on them (settings kept in this browser)
   const PRED = "tsa-predictor";
   const PF = [["rating", "Our rating"], ["speed", "Best time here"], ["form", "Recent form"], ["trackdist", "Track & distance"], ["going", "Today's going"], ["class", "Today's class"], ["jt", "Jockey & trainer"], ["barrier", "Barrier"], ["fresh", "First up / fitness"], ["market", "Last start SP"], ["mine", "My rating"]];
-  async function predictorPanel(el, runs, history, jt) {
-    if (!el) return;
-    let W; try { W = JSON.parse(localStorage.getItem(PRED) || "null"); } catch (e) { W = null; }
-    W = { mine: 0, ...(W || { rating: 8, speed: 5, form: 5, trackdist: 3, going: 3, class: 3, jt: 3, barrier: 2, fresh: 2, market: 2 }) };
+  // each runner's factors, scaled 0-1 across the field (a runner missing a factor gets the middle)
+  function predPrep(runs, history, jt) {
     const live = runs.filter((r) => !isScr(r)), F = fieldRatings(runs, history), BH = bestHere(runs, history);
     const pct = (x) => x && x.n ? (x.w * 2 + plc(x)) / (3 * x.n) : null;
     const raw = (r) => { const pr = history[r.horse_key] || [], s = horseStats(pr, r), f = F[r.horse_key], bh = BH[r.horse_key], J = jt[r.race + "|" + r.number];
@@ -3752,9 +3751,17 @@
     // each factor scaled 0-1 across the field; a runner missing a factor gets the field's middle
     const norm = {}; for (const [k] of PF) { const vs = R.map((x) => x.v[k]).filter((x) => x != null); const lo = Math.min(...vs), hi = Math.max(...vs);
       norm[k] = (v) => v == null || !vs.length ? 0.5 : hi === lo ? 0.5 : (v - lo) / (hi - lo); }
+    return { R, norm };
+  }
+  function predScore(P, W) {
+    const tot = Object.values(W).reduce((a, b) => a + Number(b), 0) || 1;
+    return P.R.map((x) => ({ ...x, s: PF.reduce((a, [k]) => a + Number(W[k] || 0) * P.norm[k](x.v[k]), 0) / tot * 100 })).sort((a, b) => b.s - a.s);
+  }
+  async function predictorPanel(el, runs, history, jt) {
+    if (!el) return;
+    const W = predWeights(), P = predPrep(runs, history, jt);
     const draw = () => {
-      const tot = Object.values(W).reduce((a, b) => a + Number(b), 0) || 1;
-      const sc = R.map((x) => ({ ...x, s: PF.reduce((a, [k]) => a + Number(W[k]) * norm[k](x.v[k]), 0) / tot * 100 })).sort((a, b) => b.s - a.s);
+      const sc = predScore(P, W);
       el.innerHTML = `<div class="pad note">Set how much each factor counts (0 = ignore). The field is ranked on your settings, which are kept in this browser for every race.</div>
         <div class="predgrid"><div class="predsl">${PF.map(([k, l]) => `<label><span>${l}</span><input type="range" min="0" max="10" step="1" data-k="${k}" value="${W[k]}"><b>${W[k]}</b></label>`).join("")}
         <button class="btn" id="predreset">Reset</button></div>
@@ -3766,6 +3773,129 @@
       $("#predreset").onclick = () => { try { localStorage.removeItem(PRED); } catch (e) {} predictorPanel(el, runs, history, jt); };
     };
     draw();
+  }
+
+  // ============================================================ changes, prep and early speed (batch 2)
+  const classLvl = (h) => { const k = classKey(h); let m;
+    if (!k) return null;
+    if ((m = k.match(/^BM(\d+)/))) return +m[1];
+    if ((m = k.match(/^C(\d)$/))) return countryOf(h) === "AUS" ? [0, 50, 55, 60, 66, 72, 78][+m[1]] : null;
+    if ((m = k.match(/^R(\d+)-(\d+)/))) return +m[2];
+    return { MDN: 45, RST: 58, LR: 100, G3: 105, G2: 110, G1: 115 }[k] ?? null; };
+  // the gear changes worth counting: first time on, off, or back on again
+  const gearItems = (g) => String(g || "").split(/\s*[,;]\s*/).map((x) => x.trim()).filter((x) => /FIRST TIME|\bOFF\b|AGAIN|first run since/i.test(x));
+  const GEAR = {}, JSR = {};
+  const pc = (w, n) => n ? Math.round(w / n * 100) : 0;
+  const recMini = (x) => x && x.n ? `${x.n}: ${x.w}-${x.s}-${x.t}` : "none";
+  // one runner's prep: runs since its last spell, whether it trialled before resuming, and its record each way
+  function prepOf(r, prior, trials) {
+    const tr = (trials || []).filter((t) => t.date < r.date);
+    let k = 0; while (k < prior.length && (k === prior.length - 1 ? false : days(prior[k + 1].date, prior[k].date) < SPELL_DAYS)) k++;
+    const resumedFresh = !prior.length || days(prior[0].date, r.date) >= SPELL_DAYS;
+    const thisPrep = resumedFresh ? 0 : k + 1;                       // runs already this prep
+    const since = resumedFresh ? (prior[0] ? prior[0].date : "0000") : prior[k].date;
+    const fromDate = resumedFresh ? since : (prior[k + 1] ? prior[k + 1].date : "0000");
+    const prepTrials = tr.filter((t) => t.date > (resumedFresh ? since : fromDate) && t.date < (resumedFresh ? r.date : prior[k].date));
+    // every past resumption: trialled between the spell and the first-up run, or straight back
+    const withT = [], fresh = [];
+    for (let i = 0; i < prior.length; i++) { const p = prior[i], before = prior[i + 1];
+      if (before && days(before.date, p.date) < SPELL_DAYS) continue;
+      if (!before) { (tr.some((t) => t.date < p.date) ? withT : fresh).push(p); continue; }
+      (tr.some((t) => t.date > before.date && t.date < p.date) ? withT : fresh).push(p); }
+    const lastTrial = prepTrials[0] || null;
+    return { thisPrep, prepTrials, lastTrial, withT: record(withT), fresh: record(fresh) };
+  }
+  async function changesPanel(el, runs, history) {
+    if (!el) return;
+    const tok = el._tok = {}, live = runs.filter((r) => !isScr(r)), r0 = live[0] || runs[0];
+    let TRI = {};
+    const draw = () => { if (el._tok !== tok) return;
+      const ES = Object.fromEntries(live.map((r) => [r.horse_key, earlySpeed(r, history[r.horse_key] || [])]));
+      const esRank = live.filter((r) => ES[r.horse_key]).sort((a, b) => ES[a.horse_key].q - ES[b.horse_key].q);
+      const leader = esRank[0];
+      el.innerHTML = `<div class="pad note">What's different about each runner today: trip, class, gear and jockey changes, where it is in its preparation, and how quickly it usually begins.
+          ${leader ? `<br><b>Likely leader:</b> ${esc(leader.horse)}${esRank[1] && ES[esRank[1].horse_key].q - ES[leader.horse_key].q < 0.08 ? ` (with ${esc(esRank[1].horse)} close)` : ""}.` : ""}</div>
+        <div class="tablewrap"><table class="suittab chgtab"><thead><tr><th>No</th><th class="name">Horse</th><th>Early speed</th><th>Trip</th><th>Class</th><th class="name">Gear</th><th class="name">Jockey</th><th class="name">Prep</th></tr></thead><tbody>${
+          live.map((r) => { const pr = history[r.horse_key] || [], last = pr[0], es = ES[r.horse_key], rk = esRank.indexOf(r);
+            // trip: change from last start, and its record stepping up or down before
+            let trip = "<td class='mini'>–</td>";
+            if (last && dist(last) && dist(r)) { const dd = dist(r) - dist(last), up = pr.filter((h, i) => pr[i + 1] && dist(h) - dist(pr[i + 1]) >= 100), dn = pr.filter((h, i) => pr[i + 1] && dist(pr[i + 1]) - dist(h) >= 100);
+              const longest = Math.max(...pr.map((h) => dist(h) || 0)), recU = record(up), recD = record(dn), R = dd >= 100 ? recU : dd <= -100 ? recD : null;
+              trip = `<td class="suit ${Math.abs(dd) < 100 ? "s0" : recCls(R)}" data-v="${dd}" title="${esc(`Last start ${dist(last)}m${dd >= 100 ? `. Stepping up: ${recMini(recU)}` : dd <= -100 ? `. Coming back in trip: ${recMini(recD)}` : ""}. Longest run ${longest}m`)}">${Math.abs(dd) < 100 ? "same" : (dd > 0 ? "↑" : "↓") + Math.abs(dd) + "m"}${dist(r) > longest + 50 ? `<br><span class="mini">new trip</span>` : ""}${R && R.n ? `<br><span class="mini">${recMini(R)}</span>` : ""}</td>`; }
+            // class: today's level against last start
+            let cls = "<td class='mini'>–</td>";
+            if (last) { const a = classLvl(last), b = classLvl(r);
+              cls = a == null || b == null ? `<td class="mini" title="${esc(classLabel(last) + " → " + classLabel(r))}">${esc(shortCls(last))} → ${esc(shortCls(r))}</td>`
+                : `<td class="suit ${b < a - 2 ? "s3" : b > a + 2 ? "s1" : "s0"}" data-v="${b - a}" title="${esc(`Last start ${classLabel(last)}, today ${classLabel(r)}`)}">${b < a - 2 ? "↓ down" : b > a + 2 ? "↑ up" : "same"}${shortCls(last) !== shortCls(r) ? `<br><span class="mini">${esc(shortCls(last))} → ${esc(shortCls(r))}</span>` : ""}</td>`; }
+            // gear
+            const gi = gearItems(r.gear);
+            const gear = gi.length ? `<td class="name">${gi.map((g) => { const A = GEAR[g], T = GEAR[g + "|" + r.trainer];
+              const f = (x, who) => x && !x.error && x.n ? `${who} ${x.w}/${x.n} (${pc(x.w, x.n)}%)${x.roi != null ? ` ${x.roi >= 0 ? "+" : ""}${x.roi}%` : ""}` : "";
+              const txt = [f(A, "all"), f(T, "stable")].filter(Boolean).join(" · ");
+              return `<div><b>${esc(g)}</b><br><span class="mini">${A || T ? txt || "no history" : "…"}</span></div>`; }).join("")}</td>` : `<td class="mini">–</td>`;
+            // jockey
+            let jk = `<td class="mini">–</td>`;
+            if (r.jockey) { const prevJ = last && last.jockey, J = JSR[r.jockey], P = prevJ && JSR[prevJ];
+              const chose = live.filter((o) => o !== r && o.jockey !== r.jockey && (history[o.horse_key] || [])[0] && (history[o.horse_key] || [])[0].jockey === r.jockey);
+              const sr = (x) => x && x.n ? `${pc(x.w, x.n)}%` : "…";
+              if (prevJ && prevJ !== r.jockey) { const up = J && P && J.n >= 20 && P.n >= 20 ? pc(J.w, J.n) - pc(P.w, P.n) : null;
+                jk = `<td class="name suit ${up == null ? "s0" : up >= 4 ? "s3" : up <= -4 ? "s1" : "s0"}" data-v="${up ?? 0}" title="Win strike rates over the last 12 months">${up == null ? "Change" : up >= 4 ? "↑ Upgrade" : up <= -4 ? "↓ Downgrade" : "Change"}<br><span class="mini">${esc(prevJ)} ${sr(P)} → ${esc(r.jockey)} ${sr(J)}</span>${chose.length ? `<br><span class="mini"><b>Chose this</b> over ${chose.map((o) => esc(o.horse)).join(", ")}</span>` : ""}</td>`; }
+              else jk = `<td class="name mini">${prevJ ? "Same rider" : "–"}${chose.length ? `<br><b>Chose this</b> over ${chose.map((o) => esc(o.horse)).join(", ")}` : ""}</td>`; }
+            // prep
+            const P = prepOf(r, pr, TRI[r.horse_key]);
+            const prep = `<td class="name"><b>${P.thisPrep === 0 ? (pr.length ? "First up" : "Debut") : ordinal(P.thisPrep + 1) + " up"}</b>${P.prepTrials.length ? `<br><span class="mini">${P.prepTrials.length} trial${P.prepTrials.length === 1 ? "" : "s"} this prep, last ${fmtDate(P.lastTrial.date)} (${posLabel(P.lastTrial)})</span>` : P.thisPrep === 0 && pr.length ? `<br><span class="mini">no trial since its last run</span>` : ""}
+              ${pr.length ? `<br><span class="mini">First-up record: after a trial ${recMini(P.withT)} · straight back ${recMini(P.fresh)}</span>` : ""}</td>`;
+            const esTd = es ? `<td class="suit ${rk === 0 ? "s3" : es.q <= 0.3 ? "s2" : "s0"}" data-v="${(1 - es.q).toFixed(3)}" title="Where it settles from its last ${es.n} runs, allowing for barriers: 100 = always leads, 0 = always last">${Math.round((1 - es.q) * 100)}<br><span class="mini">${SETTLE_B[bucketOf(es.q)]}</span></td>` : `<td class="mini">–</td>`;
+            return `<tr><td>${esc(r.number || "")}</td><td class="name"><a href="${horseURL(r.horse, r)}">${esc(r.horse)}</a>${noteIcon(r)}</td>${esTd}${trip}${cls}${gear}${jk}${prep}</tr>`; }).join("")}</tbody></table></div>`;
+      $$("th", el).forEach((th, i) => { if (i < 2) return; th.style.cursor = "pointer"; th.onclick = () => {
+        const tb = $("tbody", el), rows = [...tb.rows], dir = th.dataset.dir === "d" ? 1 : -1; th.dataset.dir = dir === -1 ? "d" : "a";
+        rows.sort((a, b) => dir * ((parseFloat(a.cells[i].dataset.v) || -999) - (parseFloat(b.cells[i].dataset.v) || -999))).forEach((x) => tb.appendChild(x)); }; });
+    };
+    draw();
+    const items = live.flatMap((r) => gearItems(r.gear).map((g) => ({ gear: g, trainer: r.trainer }))).filter((x) => !(x.gear in GEAR && (x.gear + "|" + x.trainer) in GEAR));
+    const jn = [...new Set(live.flatMap((r) => [r.jockey, ((history[r.horse_key] || [])[0] || {}).jockey]).filter((x) => x && !JSR[x]))];
+    const gearLoad = async (tries = 0) => { if (!items.length) return; const j = await get(`/api/gear-stats?items=${encodeURIComponent(JSON.stringify(items))}`).catch(() => null);
+      Object.assign(GEAR, (j && j.stats) || {}); draw(); if (j && j.building && tries < 15) setTimeout(() => gearLoad(tries + 1), 300); };
+    await Promise.all([gearLoad(),
+      jn.length ? get(`/api/jockey-sr?names=${encodeURIComponent(JSON.stringify(jn))}`).then((j) => { Object.assign(JSR, j); jn.forEach((x) => JSR[x] ||= { n: 0, w: 0 }); draw(); }).catch(() => {}) : null,
+      fetch(API + "/api/trials-many", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ keys: live.map((r) => r.horse_key), before: r0.date }) })
+        .then((x) => x.json()).then((j) => { TRI = j || {}; draw(); }).catch(() => {})]);
+  }
+  const shortCls = (h) => { const k = classKey(h); return k ? k.replace(/^MDN$/, "Mdn").replace(/^RST$/, "Rst") : (classLabel(h) || "?").slice(0, 10); };
+
+  // ---- predictor scores, shared by the Predictor tab and the meeting's "Today's best"
+  const PRED_DEF = { rating: 8, speed: 5, form: 5, trackdist: 3, going: 3, class: 3, jt: 3, barrier: 2, fresh: 2, market: 2, mine: 0 };
+  const predWeights = () => { let W; try { W = JSON.parse(localStorage.getItem(PRED) || "null"); } catch (e) { W = null; } return { ...PRED_DEF, ...(W || {}) }; };
+
+  // ---- the meeting's best: our top-rated and the Predictor's pick in every race, and how the top-rated have gone today
+  async function todaysBest(el, nums, races, history, upR, t, d) {
+    if (!el) return;
+    const all = nums.flatMap((k) => races[k]), JT = {};
+    const draw = () => {
+      let n = 0, w = 0, pl = 0, st = 0, ret = 0;
+      const rows = nums.map((k) => { const rs = races[k], live = rs.filter((r) => !isScr(r)); if (!live.length) return "";
+        const F = fieldRatings(rs, history), top = live.filter((r) => F[r.horse_key]).sort((a, b) => F[b.horse_key].adj - F[a.horse_key].adj);
+        const t1 = top[0], gap = t1 && top[1] ? Math.round((F[t1.horse_key].adj - F[top[1].horse_key].adj) * 10) / 10 : null, u = upR(k);
+        let pick = null; if (u) try { pick = predScore(predPrep(rs, history, JT), predWeights())[0]; } catch (e) {}
+        let res = "";
+        if (!u && t1) { const p = pos(t1), sp = num(t1.starting_odds); n++; if (p === 1) w++; if (p && p <= 3) pl++; if (sp > 1) { st++; if (p === 1) ret += sp; }
+          res = `${p ? posLabel(t1) : "—"}${sp ? ` <span class="mini">$${sp.toFixed(2)}</span>` : ""}`; }
+        const nm = (r) => `<a href="${raceURL(r)}">${esc(r.number ? r.number + ". " : "")}${esc(r.horse)}</a>`;
+        return `<tr class="${!u && t1 && pos(t1) === 1 ? "win" : ""}"><td><a href="?track=${encodeURIComponent(t)}&date=${d}&race=${k}" data-best="${k}">R${k}</a></td><td>${u ? esc(fmtTime(rs[0].start_time)) : "<span class='mini'>run</span>"}</td>
+          <td class="name">${t1 ? `${nm(t1)} <span class="mini">${Math.round(F[t1.horse_key].adj)}${gap != null ? ` · clear by ${gap}` : ""}</span>` : "—"}</td>
+          <td class="name">${u ? (pick ? nm(pick.r) + (t1 && pick.r === t1 ? ` <span class="mini">same</span>` : "") : "—") : "<span class='mini'>—</span>"}</td><td>${u ? "" : res}</td></tr>`; }).join("");
+      const roi = st ? Math.round((ret - st) / st * 1000) / 10 : null;
+      el.classList.remove("hidden");
+      el.innerHTML = `<div class="rowbetween"><h3 style="margin:0">Today's best</h3><span class="mini">${n ? `Top-rated today: <b>${w} won</b>, ${pl} placed from ${n}${roi != null ? ` · $1 each at SP: <b class="${roi >= 0 ? "pos" : "neg"}">${roi >= 0 ? "+" : ""}${roi}%</b>` : ""}` : ""}<span id="best30"></span></span></div>
+        <div class="tablewrap"><table class="besttab"><thead><tr><th>Race</th><th>Time</th><th class="name">Top rated (at the weights)</th><th class="name">Predictor pick (your settings)</th><th>Result</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+      $$("[data-best]", el).forEach((a) => a.onclick = (ev) => { ev.preventDefault(); const b = $(`#racebuttons [data-r="${a.dataset.best}"]`); if (b) { b.click(); b.scrollIntoView({ behavior: "smooth", block: "center" }); } });
+      if (B30) $("#best30", el).innerHTML = n ? " · " + B30 : B30;
+    };
+    let B30 = "";
+    draw();
+    loadRatings(all.map((r) => r.horse_key)).then(draw);
+    get(`/api/jt-stats?track=${encodeURIComponent(t)}&date=${d}&v=3`).then((j) => { for (const x of j.runners || []) JT[x.race + "|" + x.number] = x; draw(); }).catch(() => {});
+    get(`/api/ratings-record?days=30&v=3`).then((x) => { const o = x && x.overall; if (o && o.races) { B30 = `Top-rated, last 30 days: ${o.win_pct}% won from ${o.races.toLocaleString()}${o.roi != null ? `, ${o.roi >= 0 ? "+" : ""}${o.roi}% at SP` : ""} · <a href="ratings.html">record</a>`; draw(); } }).catch(() => {});
   }
 
   // ---- the field as a spreadsheet (CSV), to sort and add to in Excel or Sheets
@@ -3782,14 +3912,18 @@
 
   // the raceday tools on the meeting page: shown for races still to run, hidden for results
   function raceTools(runs, history, t, d, n, up) {
-    ["suit", "h2h", "pred"].forEach((k) => { const b = $(`#meetingtabs [data-panel="${k}"]`); if (!b) return; b.classList.toggle("hidden", !up);
+    ["suit", "chg", "h2h", "pred"].forEach((k) => { const b = $(`#meetingtabs [data-panel="${k}"]`); if (!b) return; b.classList.toggle("hidden", !up);
       if (!up && b.classList.contains("active")) { const f = $('#meetingtabs [data-panel="form"]'); if (f) f.click(); } });
     const lk = $("#racelink"); let cb = $("#csvbtn");
+    if (lk && !lk.parentElement.classList.contains("rtbtns")) { const g = document.createElement("span"); g.className = "rtbtns"; lk.before(g); g.append(lk); }
     if (!cb && lk) { lk.insertAdjacentHTML("beforebegin", `<a href="#" id="csvbtn" class="btn" title="Download this field as a spreadsheet (CSV)">⬇ Spreadsheet</a> `); cb = $("#csvbtn"); }
     if (cb) { cb.classList.toggle("hidden", !up); cb.onclick = (ev) => { ev.preventDefault(); fieldCSV(runs, history, runs[0]); }; }
+    let bb = $("#betbtn"); if (!bb && lk) { lk.insertAdjacentHTML("beforebegin", `<a id="betbtn" class="btn" title="Add a bet on this race to My Bets">📒 Log a bet</a> `); bb = $("#betbtn"); }
+    if (bb) bb.href = `bets.html?track=${encodeURIComponent(t)}&date=${d}&race=${n}`;
     if (!up) return;
     suitabilityPanel($('[data-tabcontent="suit"]'), runs, history);
     fieldH2H($('[data-tabcontent="h2h"]'), runs, history);
+    changesPanel($('[data-tabcontent="chg"]'), runs, history);
     const el = $('[data-tabcontent="pred"]'), tok = el._tok = {};
     (async () => { const JT = {}; try { const j = await get(`/api/jt-stats?track=${encodeURIComponent(t)}&date=${d}&v=3`); for (const x of j.runners || []) JT[x.race + "|" + x.number] = x; } catch (e) {}
       if (el._tok === tok) predictorPanel(el, runs, history, JT); })();
@@ -3829,9 +3963,10 @@
       // the raceday tools: suitability grid, head to head, predictor, and the field as a spreadsheet
       suitabilityPanel($('[data-tabcontent="suit"]'), runs, card.history);
       fieldH2H($('[data-tabcontent="h2h"]'), runs, card.history);
+      changesPanel($('[data-tabcontent="chg"]'), runs, card.history);
       (async () => { const JT = {}; try { const j = await get(`/api/jt-stats?track=${encodeURIComponent(t)}&date=${d}&v=3`); for (const x of j.runners || []) JT[x.race + "|" + x.number] = x; } catch (e) {}
         predictorPanel($('[data-tabcontent="pred"]'), runs, card.history, JT); })();
-      if (!$("#csvbtn")) $("#comparelink").insertAdjacentHTML("afterend", ` <a href="#" id="csvbtn" class="btn" title="Download this field as a spreadsheet (CSV)">⬇ Spreadsheet</a>`);
+      if (!$("#csvbtn")) $("#comparelink").insertAdjacentHTML("afterend", ` <a href="#" id="csvbtn" class="btn" title="Download this field as a spreadsheet (CSV)">⬇ Spreadsheet</a> <a id="betbtn" class="btn" href="bets.html?track=${encodeURIComponent(t)}&date=${d}&race=${n}" title="Add a bet on this race to My Bets">📒 Log a bet</a>`);
       $("#csvbtn").onclick = (ev) => { ev.preventDefault(); fieldCSV(runs, card.history, r0); };
       tabs("#racetabs");
       return;
@@ -3863,7 +3998,7 @@
     raceHistory($('[data-tabcontent="history"]'), r0);
     jtTable($('[data-tabcontent="jt"]'), r0.track, d, n);
     stewardsPanel($('[data-tabcontent="stewards"]'), t, d, n, runs, false, card.history);
-    ["suit", "h2h", "pred"].forEach((k) => { const b = $(`#racetabs [data-panel="${k}"]`); if (b) b.remove(); }); // raceday tools: before the race only
+    ["suit", "chg", "h2h", "pred"].forEach((k) => { const b = $(`#racetabs [data-panel="${k}"]`); if (b) b.remove(); }); // raceday tools: before the race only
     tabs("#racetabs");
   };
 
@@ -4521,6 +4656,100 @@
   };
 
   // ---------------------------------------------- 6. Blackbook
+  // ============================================================ My Bets: a bet tracker (kept in this browser), settled from our results
+  const BETS = "tsa-bets";
+  const loadBets = () => { try { return JSON.parse(localStorage.getItem(BETS) || "[]"); } catch (e) { return []; } };
+  const saveBets = (b) => { try { localStorage.setItem(BETS, JSON.stringify(b)); } catch (e) {} };
+  const $m = (v) => (v < 0 ? "−$" : "$") + Math.abs(v).toFixed(2);
+  // what a bet returned: Win pays the win odds; Place pays the place odds (or a quarter of the win odds); E/W is half each
+  function betReturn(b) {
+    const r = b.result; if (!r) return null;
+    if (r.scr) return b.stake;
+    const wo = num(b.odds) || num(r.sp) || 0, po = num(b.podds) || (wo > 1 ? 1 + (wo - 1) / 4 : 0), placed = r.pos >= 1 && r.pos <= (r.starters && r.starters <= 7 ? 2 : 3);
+    if (b.type === "Win") return r.pos === 1 ? b.stake * wo : 0;
+    if (b.type === "Place") return placed ? b.stake * po : 0;
+    return (r.pos === 1 ? b.stake / 2 * wo : 0) + (placed ? b.stake / 2 * po : 0);
+  }
+  async function settleBets(bets) {
+    const open = bets.filter((b) => !b.result && b.date <= todayISO()), byRace = {};
+    open.forEach((b) => (byRace[`${b.track}|${b.date}|${b.race}`] ||= []).push(b));
+    let changed = false;
+    await Promise.all(Object.entries(byRace).map(async ([k, list]) => { const [t, d, n] = k.split("|");
+      try { const c = await get(`/api/card?track=${encodeURIComponent(t)}&date=${d}&race=${n}`); if (c.upcoming) return;
+        const starters = c.runs.filter((r) => !isScr(r)).length;
+        for (const b of list) { const r = c.runs.find((x) => x.horse_key === b.horse_key); if (!r) continue;
+          if (isScr(r)) { b.result = { scr: true }; changed = true; continue; }
+          const p = pos(r); if (!p && !r.position) continue;
+          b.result = { pos: p || 0, sp: num(r.starting_odds) || null, starters }; changed = true; }
+      } catch (e) {} }));
+    if (changed) saveBets(bets);
+    return changed;
+  }
+  pages["bets"] = async function () {
+    let bets = loadBets();
+    const P = { track: qs("track") || "", date: qs("date") || todayISO(), race: qs("race") || "" };
+    $("#betform").innerHTML = `<div class="betgrid">
+      <label>Date<input type="date" id="bdate" value="${esc(P.date)}"></label>
+      <label>Track<input id="btrack" list="btracks" placeholder="e.g. Flemington" value="${esc(P.track ? track(P.track).name : "")}"><datalist id="btracks">${Object.entries(TRACKS).filter(([, x]) => AU.has(x[1])).map(([c, x]) => `<option value="${esc(x[0])}">`).join("")}</datalist></label>
+      <label>Race<select id="brace">${Array.from({ length: 12 }, (_, i) => `<option${String(i + 1) === String(P.race) ? " selected" : ""}>${i + 1}</option>`).join("")}</select></label>
+      <label class="wide">Horse<select id="bhorse"><option value="">Pick the track and race…</option></select></label>
+      <label>Bet<select id="btype"><option>Win</option><option>Place</option><option value="EW">Each way</option></select></label>
+      <label>Stake $<input id="bstake" type="number" min="0" step="0.5" value="10"></label>
+      <label>Odds taken<input id="bodds" type="number" min="1" step="0.01" placeholder="blank = SP"></label>
+      <label>Place odds<input id="bpodds" type="number" min="1" step="0.01" placeholder="blank = ¼ win"></label>
+      <label class="wide">Note<input id="bnote" placeholder="optional"></label>
+      <button class="btn" id="badd">Add bet</button></div><div id="bmsg" class="mini"></div>`;
+    const codeOf = () => { const v = $("#btrack").value.trim(); if (!v) return ""; if (TRACKS[v.toUpperCase()]) return v.toUpperCase(); return byName(v, false) || ""; };
+    let field = [];
+    const loadField = async () => { const t = codeOf(), d = $("#bdate").value, n = $("#brace").value; field = [];
+      if (!t || !d) { $("#bhorse").innerHTML = `<option value="">Pick the track and race…</option>`; return; }
+      $("#bhorse").innerHTML = `<option value="">Loading…</option>`;
+      try { const c = await get(`/api/card?track=${encodeURIComponent(t)}&date=${d}&race=${n}`); field = (c.runs || []).filter((r) => !isScr(r)).sort((a, b) => (num(a.number) || 99) - (num(b.number) || 99)); } catch (e) {}
+      $("#bhorse").innerHTML = field.length ? field.map((r, i) => `<option value="${i}">${esc(r.number ? r.number + ". " : "")}${esc(r.horse)}</option>`).join("") : `<option value="">No field found for that race</option>`; };
+    ["#bdate", "#btrack", "#brace"].forEach((x) => $(x).onchange = loadField);
+    loadField();
+    $("#badd").onclick = () => { const r = field[$("#bhorse").value]; if (!r) { $("#bmsg").textContent = "Pick a horse first."; return; }
+      const stake = num($("#bstake").value); if (!(stake > 0)) { $("#bmsg").textContent = "Enter a stake."; return; }
+      bets.unshift({ id: Date.now().toString(36), date: r.date || $("#bdate").value, track: r.track, race: r.race, horse: r.horse, horse_key: r.horse_key, type: $("#btype").value, stake,
+        odds: num($("#bodds").value) || null, podds: num($("#bpodds").value) || null, note: $("#bnote").value.trim(), result: null });
+      saveBets(bets); $("#bmsg").textContent = `Added ${r.horse}.`; draw(); settleBets(bets).then((c) => c && draw()); };
+    const band = (o) => !o ? "SP" : o < 3 ? "Under $3" : o < 6 ? "$3–$6" : o < 11 ? "$6–$11" : o < 21 ? "$11–$21" : "$21+";
+    function group(title, keyOf) { const g = {};
+      for (const b of bets) { const ret = betReturn(b); if (ret === null || (b.result && b.result.scr)) continue; const k = keyOf(b), o = (g[k] ||= { n: 0, w: 0, st: 0, ret: 0 });
+        o.n++; o.st += b.stake; o.ret += ret; if (ret > b.stake) o.w++; }
+      const ks = Object.keys(g).sort((a, b) => g[b].st - g[a].st); if (!ks.length) return "";
+      return `<section class="panel"><div class="panelhead">${title}</div><div class="tablewrap"><table><thead><tr><th class="name">${title.replace(/^By /, "")}</th><th>Bets</th><th>Winners</th><th>Strike</th><th>Staked</th><th>Profit</th><th>ROI</th></tr></thead><tbody>${
+        ks.map((k) => { const o = g[k], pf = o.ret - o.st; return `<tr><td class="name">${esc(k)}</td><td>${o.n}</td><td>${o.w}</td><td>${pc(o.w, o.n)}%</td><td>${$m(o.st)}</td><td class="${pf >= 0 ? "pos" : "neg"}">${$m(pf)}</td><td class="${pf >= 0 ? "pos" : "neg"}">${o.st ? Math.round(pf / o.st * 100) : 0}%</td></tr>`; }).join("")}</tbody></table></div></section>`; }
+    function draw() {
+      const done = bets.filter((b) => b.result && !b.result.scr), st = done.reduce((a, b) => a + b.stake, 0), ret = done.reduce((a, b) => a + betReturn(b), 0), pf = ret - st;
+      const won = done.filter((b) => betReturn(b) > b.stake).length;
+      $("#betsum").innerHTML = `<div class="metric"><small>Bets settled</small><strong>${done.length}</strong></div><div class="metric"><small>Strike rate</small><strong>${pc(won, done.length)}%</strong></div>
+        <div class="metric"><small>Staked</small><strong>${$m(st)}</strong></div><div class="metric"><small>Profit</small><strong class="${pf >= 0 ? "pos" : "neg"}">${$m(pf)}</strong></div>
+        <div class="metric"><small>ROI</small><strong class="${pf >= 0 ? "pos" : "neg"}">${st ? (pf / st * 100).toFixed(1) : "0"}%</strong></div>`;
+      $("#betrows").innerHTML = bets.length ? bets.map((b) => { const r = b.result, R = betReturn(b);
+        const out = !r ? `<span class="mini">${b.date > todayISO() ? "to run" : "waiting for result"}</span>` : r.scr ? "Scratched (refund)" : `${r.pos ? posLabel({ position: String(r.pos) }) : "—"}${r.sp ? ` <span class="mini">SP $${r.sp.toFixed(2)}</span>` : ""}`;
+        return `<tr><td>${fmtDate(b.date)}</td><td class="name"><a href="${raceURL(b)}">${esc(track(b.track).name)} R${b.race}</a></td><td class="name"><a href="${horseURL(b.horse)}">${esc(b.horse)}</a>${b.note ? `<div class="mini">${esc(b.note)}</div>` : ""}</td>
+          <td>${b.type === "EW" ? "E/W" : b.type}</td><td>${$m(b.stake)}</td><td>${b.odds ? "$" + b.odds.toFixed(2) : "SP"}</td><td>${out}</td>
+          <td class="${R === null ? "" : R - b.stake >= 0 ? "pos" : "neg"}">${R === null ? "—" : $m(R - b.stake)}</td>
+          <td><select data-set="${b.id}" title="Settle it yourself"><option value="">auto</option><option value="1">Won</option><option value="2">Placed</option><option value="0">Lost</option><option value="s">Scratched</option></select> <button class="mini" data-del="${b.id}" title="Delete">✕</button></td></tr>`; }).join("")
+        : `<tr><td colspan="9" class="mini">No bets yet. Add one above, or use "📒 Log a bet" on any race.</td></tr>`;
+      $("#betgroups").innerHTML = group("By track", (b) => track(b.track).name) + group("By bet type", (b) => b.type === "EW" ? "Each way" : b.type) + group("By price", (b) => band(b.odds || (b.result && b.result.sp)))
+        + group("By month", (b) => new Date(b.date + "T00:00:00").toLocaleDateString("en-AU", { month: "long", year: "numeric" }));
+      $$("[data-del]").forEach((x) => x.onclick = () => { if (!confirmDel(x)) return; bets = bets.filter((b) => b.id !== x.dataset.del); saveBets(bets); draw(); });
+      $$("[data-set]").forEach((x) => x.onchange = () => { const b = bets.find((y) => y.id === x.dataset.set); if (!b) return; const v = x.value;
+        b.result = v === "" ? null : v === "s" ? { scr: true } : { pos: v === "1" ? 1 : v === "2" ? 2 : 0, sp: b.result && b.result.sp, manual: true }; saveBets(bets); draw(); if (v === "") settleBets(bets).then((c) => c && draw()); });
+    }
+    // a second click to delete, instead of a pop-up
+    const confirmDel = (x) => { if (x.dataset.sure) return true; x.dataset.sure = 1; x.textContent = "Delete?"; setTimeout(() => { delete x.dataset.sure; x.textContent = "✕"; }, 3000); return false; };
+    $("#betcsv").onclick = (ev) => { ev.preventDefault(); const q = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+      const csv = [["Date", "Track", "Race", "Horse", "Bet", "Stake", "Odds", "Place odds", "Finished", "SP", "Return", "Profit", "Note"],
+        ...bets.map((b) => { const R = betReturn(b); return [b.date, track(b.track).name, b.race, b.horse, b.type, b.stake, b.odds || "SP", b.podds || "", b.result ? (b.result.scr ? "Scr" : b.result.pos) : "", b.result && b.result.sp || "", R ?? "", R === null ? "" : (R - b.stake).toFixed(2), b.note]; })]
+        .map((x) => x.map(q).join(",")).join("\r\n");
+      const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob(["\ufeff" + csv], { type: "text/csv" })); a.download = `my-bets-${todayISO()}.csv`; document.body.appendChild(a); a.click(); a.remove(); };
+    draw();
+    if (await settleBets(bets)) draw();
+  };
+
   pages["blackbook"] = async function () {
     horseSearch($("#search"), $("#suggest"), (h) => { const b = book(); b[h] ??= { note: "", added: todayISO() }; saveBook(b); $("#search").value = ""; render(); });
 
