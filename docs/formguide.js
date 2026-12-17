@@ -3623,7 +3623,7 @@
     return (upTags(prior).get(last) || 1) + 1;
   }
   const ANG = {}, SIRE = {}, PARS = {};
-  const angName = { debut: "first starter", debut2: "2yo debut", firstUp: "first up", backUp: "backing up", newStable: "first start for the stable", classDrop: "dropping in class" };
+  const angleName = { debut: "first starter", debut2: "2yo debut", firstUp: "first up", backUp: "backing up", newStable: "first start for the stable", classDrop: "dropping in class" };
   function angleOf(r, prior) {
     const last = prior[0], ds = last ? days(last.date, r.date) : null, t = [];
     if (!last) { t.push(String(r.horse_age) === "2" ? "debut2" : "debut"); return t; }
