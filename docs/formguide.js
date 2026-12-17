@@ -2115,11 +2115,18 @@
     const unraced = live.filter((r) => !((history || {})[r.horse_key] || []).some((h) => h.date < (r.date || "9999") && pos(h))).length;
     return unraced > live.length / 2;
   }
+  // a horse still a maiden after 10 starts rarely wins: its rating comes down 3, then half a point for each start past 10 (up to 8)
+  function maidenPen(hist, date) {
+    const prior = (hist || []).filter((h) => (!date || h.date < date) && pos(h));
+    if (prior.length < 10 || prior.some((h) => pos(h) === 1)) return 0;
+    return Math.min(8, 3 + (prior.length - 10) * 0.5);
+  }
   function fieldRatings(runs, history) {
     const out = {};
     if (fewRaced(runs, history)) { Object.defineProperty(out, "few", { value: true, enumerable: false }); return out; }
     runs.filter((r) => !isScr(r)).forEach((r) => { const m = markOf(history[r.horse_key], r.date) || trialMark(r); if (!m) return;
-      const w = carried(r); out[r.horse_key] = { ...m, adj: m.mark - (w ? 2 * (w - 58) : 0) }; });
+      const w = carried(r), pen = maidenPen(history[r.horse_key], r.date);
+      out[r.horse_key] = { ...m, raw: m.mark, pen, mark: m.mark - pen, adj: m.mark - pen - (w ? 2 * (w - 58) : 0) }; });
     const order = Object.entries(out).sort((a, b) => b[1].adj - a[1].adj);
     order.forEach(([k, x], i) => { x.rank = i + 1; x.of = order.length; });
     return out;
@@ -2133,8 +2140,8 @@
     const w = carried(r);
     if (x.trial) return `<td class="rtgcell rtgtrial${x.rank === 1 ? " rtgbest" : ""}" title="Trial rating ${x.mark}: no rated race yet, so this comes from its last ${esc(x.trial.where)} (${posLabel({ position: x.trial.pos })}, ${x.trial.L > 0 ? "+" : ""}${x.trial.L}L against the average trial winner there, from ${esc(x.trial.how)}). A rough guide until it races.${w ? ` Adjusted for today's ${w}kg: ${Math.round(x.adj)}.` : ""}">
       <b>${x.mark}</b> <span class="rtgrank t">Trial</span>${x.rank <= 3 && x.of >= 3 ? ` <span class="rtgrank r${x.rank}">${x.rank === 1 ? "Top" : "#" + x.rank}</span>` : ""}${offLine}</td>`;
-    return `<td class="rtgcell${x.rank === 1 ? " rtgbest" : ""}" title="Rating ${x.mark}: the average of its best two from its last ${x.n} run${x.n === 1 ? "" : "s"} (last start ${x.last}, best this past year ${x.best}).${w ? ` Adjusted for today's ${w}kg: ${Math.round(x.adj)}, ${x.rank === 1 ? "the best in the race" : "ranked " + x.rank + " of " + x.of}.` : ""}">
-      <b>${x.mark}</b>${x.rank <= 3 && x.of >= 3 ? ` <span class="rtgrank r${x.rank}">${x.rank === 1 ? "Top" : "#" + x.rank}</span>` : ""}<div class="mini">last ${x.last}</div>${offLine}</td>`;
+    return `<td class="rtgcell${x.rank === 1 ? " rtgbest" : ""}" title="Rating ${x.mark}: the average of its best two from its last ${x.n} run${x.n === 1 ? "" : "s"} (last start ${x.last}, best this past year ${x.best}).${x.pen ? ` Includes −${x.pen} for still being a maiden after 10+ starts (rated ${x.raw} before that).` : ""}${w ? ` Adjusted for today's ${w}kg: ${Math.round(x.adj)}, ${x.rank === 1 ? "the best in the race" : "ranked " + x.rank + " of " + x.of}.` : ""}">
+      <b>${x.mark}</b>${x.rank <= 3 && x.of >= 3 ? ` <span class="rtgrank r${x.rank}">${x.rank === 1 ? "Top" : "#" + x.rank}</span>` : ""}<div class="mini">last ${x.last}${x.pen ? ` · <span title="Still a maiden after 10+ starts">mdn −${x.pen}</span>` : ""}</div>${offLine}</td>`;
   }
 
   // "Best Here": each runner's fastest time at today's track and distance (within 25m), from its form, and the gap to the
