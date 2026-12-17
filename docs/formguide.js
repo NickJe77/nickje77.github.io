@@ -3498,8 +3498,10 @@
         draw();
         speedMapEditor($('[data-tabcontent="speed"]'), runs, card.history, true, mapKey(r0));
         stewardsPanel($('[data-tabcontent="stewards"]'), t, d, n, runs, true, card.history).then(draw); loadDual(d).then(draw); loadFast(d, runs).then(draw); loadVet(d, runs).then(draw); loadRatings(runs.map((r) => r.horse_key)).then(draw); loadPrices(runs.map((r) => r.horse_key)).then(draw);
+        raceTools(runs, card.history, t, d, n, true);
         return;
       }
+      raceTools(runs, card.history, t, d, n, false);
       const drawRes = () => { if (active !== n) return; $("#runners").innerHTML = resRows(runs); };
       drawRes(); loadRatings(runs.map((r) => r.horse_key)).then(drawRes);
       speedMapEditor($('[data-tabcontent="speed"]'), runs, card.history, false, mapKey(r0));
@@ -3628,6 +3630,7 @@
   const personKeyOf = (v) => String(v || "").toLowerCase().replace(/[^a-z]/g, "");
   function angleTd(r, prior) {
     const A = ANG[r.trainer]; if (!A) return `<td class="mini" title="Loading the trainer's figures…">…</td>`;
+    if (A.error) return `<td class="mini" title="The trainer's figures couldn't be worked out just now">–</td>`;
     const ts = angleOf(r, prior).filter((k) => A[k] && A[k].n);
     const best = ts.sort((a, b) => A[b].n - A[a].n)[0], x = best ? A[best] : A.all;
     if (!x || !x.n) return `<td class="mini">–</td>`;
@@ -3641,12 +3644,12 @@
     const [n, w, lab] = first ? [S.fn, S.fw, "first starters"] : wet ? [S.wn, S.ww, "on Soft/Heavy"] : [S.dn, S.dw, `at ${dist(r0)}m ±200`];
     if (!n) return `<td class="mini" title="${esc(sr)}">–</td>`;
     const pc = Math.round(w / n * 100), all = Math.round(S.w / S.n * 100);
-    return `<td class="suit ${pc >= 14 ? "s3" : pc >= 9 ? "s2" : "s1"}" data-v="${pc}" title="${esc(`${sr}'s runners ${lab}: ${w} wins from ${n} (${pc}%); all runners ${all}% (last 5 years)`)}"><span class="mini">${esc(sr)}</span><br>${pc}% <span class="mini">${lab.split(" ")[0] === "at" ? "dist" : first ? "debut" : "wet"}</span></td>`;
+    return `<td class="suit ${n < 10 ? "s0" : pc >= 14 ? "s3" : pc >= 9 ? "s2" : "s1"}" data-v="${pc}" title="${esc(`${sr}'s runners ${lab}: ${w} wins from ${n} (${pc}%); all runners ${all}% (last 5 years)`)}"><span class="mini">${esc(sr)}</span><br>${pc}% <span class="mini">${lab.split(" ")[0] === "at" ? "dist" : first ? "debut" : "wet"} · ${w}/${n}</span></td>`;
   }
   // a run's time against the par (the average winning time) for its class at that track and distance: + quicker
   function parL(h) {
     const k = `${String(h.track).toUpperCase()}|${parseInt(h.distance, 10)}`, P = PARS[k]; if (!P) return null;
-    const c = parClass(h), par = P[c]; if (!par) return null;
+    const c = parClass(h), par = P[c + "|" + (/^(soft|heavy)/i.test(going(h) || "") ? "wet" : "dry")] || P[c]; if (!par) return null;
     const own = timeSecs(h.finish_time); if (!own) return null;
     return Math.round((par.avg - own) / SECS_PER_LENGTH * 10) / 10;
   }
@@ -3672,8 +3675,8 @@
   }
   async function suitabilityPanel(el, runs, history) {
     if (!el) return;
-    const live = runs.filter((r) => !isScr(r)), r0 = live[0] || runs[0];
-    const draw = () => {
+    const live = runs.filter((r) => !isScr(r)), r0 = live[0] || runs[0], tok = el._tok = {};
+    const draw = () => { if (el._tok !== tok) return;           // the meeting page moved on to another race
       const up = (r) => upNumber(history[r.horse_key] || [], r);
       el.innerHTML = `<div class="pad note">Each runner's record against today's conditions. <span class="suit s3">good</span> <span class="suit s2">placed</span> <span class="suit s1">poor</span> · click a heading to sort. Trainer angle: the stable's record (last 2 years) with this kind of runner, and its profit or loss at SP. vs Par: its last 3 timed runs against the average winning time for their class.</div>
       <div class="tablewrap"><table class="suittab"><thead><tr><th>No</th><th class="name">Horse</th><th>Career</th><th>Track</th><th>Dist</th><th>Trk/Dist</th><th>${esc(going(r0) || "Going")}</th><th>${esc(classLabel(r0) || "Class")}</th><th>Up</th><th>Barrier</th><th>Jockey on it</th><th>Trainer angle</th><th>Sire</th><th>vs Par</th><th>My rating</th></tr></thead><tbody>${
@@ -3690,8 +3693,12 @@
     const trs = [...new Set(live.map((r) => r.trainer).filter((x) => x && !ANG[x]))];
     const sires = [...new Set(live.map((r) => r.sire).filter((x) => x && !SIRE[x]))];
     const pairs = [...new Map(live.flatMap((r) => (history[r.horse_key] || []).slice(0, 5)).map((h) => [`${h.track}|${parseInt(h.distance, 10)}`, [h.track, parseInt(h.distance, 10)]])).values()];
-    const angles = async (tries = 0) => { if (!trs.length) return; const j = await get(`/api/trainer-angles?trainers=${encodeURIComponent(JSON.stringify(trs))}`).catch(() => ({}));
-      Object.assign(ANG, j.trainers || {}); draw(); if (j.building && tries < 8) setTimeout(() => angles(tries + 1), 1500); };
+    // built a couple of trainers per call (then cached for the day), so keep asking until the field's all done
+    const angles = async (tries = 0) => { const need = trs.filter((x) => !ANG[x]); if (!need.length) return;
+      const j = await get(`/api/trainer-angles?trainers=${encodeURIComponent(JSON.stringify(need))}`).catch(() => null);
+      Object.assign(ANG, (j && j.trainers) || {});
+      if (tries >= 25) need.forEach((x) => { ANG[x] ||= { error: "unavailable" }; });
+      draw(); if (need.some((x) => !ANG[x])) setTimeout(() => angles(tries + 1), j ? 400 : 3000); };
     await Promise.all([angles(),
       sires.length ? get(`/api/sire-stats?dist=${dist(r0) || 0}&sires=${encodeURIComponent(JSON.stringify(sires))}`).then((j) => { Object.assign(SIRE, j); sires.forEach((x) => { SIRE[x] ||= { n: 0 }; }); draw(); }).catch(() => {}) : null,
       pairs.length ? fetch(API + "/api/class-pars", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ pairs }) }).then((x) => x.json()).then((j) => { Object.assign(PARS, j); draw(); }).catch(() => {}) : null]);
@@ -3766,6 +3773,20 @@
     a.download = `${track(r0.track, r0).name} ${r0.date} R${r0.race}.csv`.replace(/[^\w .-]+/g, ""); document.body.appendChild(a); a.click(); a.remove();
   }
 
+  // the raceday tools on the meeting page: shown for races still to run, hidden for results
+  function raceTools(runs, history, t, d, n, up) {
+    ["suit", "h2h", "pred"].forEach((k) => { const b = $(`#meetingtabs [data-panel="${k}"]`); if (!b) return; b.classList.toggle("hidden", !up);
+      if (!up && b.classList.contains("active")) { const f = $('#meetingtabs [data-panel="form"]'); if (f) f.click(); } });
+    const lk = $("#racelink"); let cb = $("#csvbtn");
+    if (!cb && lk) { lk.insertAdjacentHTML("beforebegin", `<a href="#" id="csvbtn" class="btn" title="Download this field as a spreadsheet (CSV)">⬇ Spreadsheet</a> `); cb = $("#csvbtn"); }
+    if (cb) { cb.classList.toggle("hidden", !up); cb.onclick = (ev) => { ev.preventDefault(); fieldCSV(runs, history, runs[0]); }; }
+    if (!up) return;
+    suitabilityPanel($('[data-tabcontent="suit"]'), runs, history);
+    fieldH2H($('[data-tabcontent="h2h"]'), runs, history);
+    const el = $('[data-tabcontent="pred"]'), tok = el._tok = {};
+    (async () => { const JT = {}; try { const j = await get(`/api/jt-stats?track=${encodeURIComponent(t)}&date=${d}&v=3`); for (const x of j.runners || []) JT[x.race + "|" + x.number] = x; } catch (e) {}
+      if (el._tok === tok) predictorPanel(el, runs, history, JT); })();
+  }
   pages["race"] = async function () {
     const t = qs("track"), d = qs("date"), n = Number(qs("race")) || 1;
     if (t && d && d >= shiftDate(todayISO(), -1)) liveWatch(t, d, () => pages["race"]());
