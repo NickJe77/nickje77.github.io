@@ -3741,21 +3741,25 @@
   // each runner's factors, scaled 0-1 across the field (a runner missing a factor gets the middle)
   function predPrep(runs, history, jt) {
     const live = runs.filter((r) => !isScr(r)), F = fieldRatings(runs, history), BH = bestHere(runs, history);
-    const pct = (x) => x && x.n ? (x.w * 2 + plc(x)) / (3 * x.n) : null;
+    // a record, shrunk toward an ordinary one when there are only a few runs (1 from 1 isn't 100%)
+    const pct = (x) => x && x.n ? ((x.w * 2 + plc(x)) / 3 + 0.3 * 4) / (x.n + 4) : null;
     const raw = (r) => { const pr = history[r.horse_key] || [], s = horseStats(pr, r), f = F[r.horse_key], bh = BH[r.horse_key], J = jt[r.race + "|" + r.number];
       const last5 = pr.slice(0, 5).map((h) => pos(h)).filter(Boolean), fo = last5.length ? last5.reduce((a, p) => a + Math.max(0, 1 - (p - 1) / 8), 0) / last5.length : null;
       const up = upNumber(pr, r), upRec = up === 1 ? s.firstUp : up === 2 ? s.secondUp : s.thirdUpPlus, sp = pr[0] ? num(pr[0].starting_odds) : null;
       return { rating: f ? f.adj : null, speed: bh && BH.__min ? -(bh.t - BH.__min) : null, form: fo, trackdist: pct(s.trackDist) ?? pct(s.track) ?? pct(s.dist), going: pct(s.going), class: pct(s.cls),
         jt: J ? ((J.t50 && J.t50.r ? J.t50.w / J.t50.r : 0) + (J.j50 && J.j50.r ? J.j50.w / J.j50.r : 0)) / 2 : null, barrier: num(r.barrier) ? -num(r.barrier) : null, fresh: pct(upRec), market: sp > 1 ? -Math.log(sp) : null, mine: num((noteOf(r.horse_key) || {}).rating) }; };
     const R = live.map((r) => ({ r, v: raw(r) }));
-    // each factor scaled 0-1 across the field; a runner missing a factor gets the field's middle
-    const norm = {}; for (const [k] of PF) { const vs = R.map((x) => x.v[k]).filter((x) => x != null); const lo = Math.min(...vs), hi = Math.max(...vs);
-      norm[k] = (v) => v == null || !vs.length ? 0.5 : hi === lo ? 0.5 : (v - lo) / (hi - lo); }
+    // each factor as how far above or below the field's average a runner is (in spreads, capped at 2.5 either way), so a runner
+    // a little behind isn't pushed to the bottom; missing a factor = average. Factors with fewer than 3 runners known count for nothing.
+    const norm = {}; for (const [k] of PF) { const vs = R.map((x) => x.v[k]).filter((x) => x != null && isFinite(x));
+      const m = vs.reduce((a, b) => a + b, 0) / (vs.length || 1), sd = Math.sqrt(vs.reduce((a, b) => a + (b - m) ** 2, 0) / (vs.length || 1));
+      norm[k] = (v) => v == null || vs.length < 3 || !(sd > 1e-9) ? 0 : Math.max(-2.5, Math.min(2.5, (v - m) / sd)); }
     return { R, norm };
   }
   function predScore(P, W) {
     const tot = Object.values(W).reduce((a, b) => a + Number(b), 0) || 1;
-    return P.R.map((x) => ({ ...x, s: PF.reduce((a, [k]) => a + Number(W[k] || 0) * P.norm[k](x.v[k]), 0) / tot * 100 })).sort((a, b) => b.s - a.s);
+    return P.R.map((x) => { const s = PF.reduce((a, [k]) => a + Number(W[k] || 0) * P.norm[k](x.v[k]), 0) / tot;
+      return { ...x, s, disp: Math.max(0, Math.min(100, 50 + 25 * s)), why: PF.filter(([k]) => Number(W[k] || 0) > 0).map(([k, l]) => [l, P.norm[k](x.v[k])]) }; }).sort((a, b) => b.s - a.s);
   }
   async function predictorPanel(el, runs, history, jt) {
     if (!el) return;
@@ -3766,9 +3770,10 @@
         <div class="predgrid"><div class="predsl">${PF.map(([k, l]) => `<label><span>${l}</span><input type="range" min="0" max="10" step="1" data-k="${k}" value="${W[k]}"><b>${W[k]}</b></label>`).join("")}
         <button class="btn" id="predreset">Reset</button></div>
         <div class="tablewrap"><table><thead><tr><th>#</th><th class="name">Horse</th><th>Score</th><th>Price at score</th></tr></thead><tbody>${
-          (() => { const ex = sc.map((x) => Math.exp(x.s / 20)), z = ex.reduce((a, b) => a + b, 0);
-            return sc.map((x, i) => `<tr class="${i === 0 ? "win" : ""}"><td>${i + 1}</td><td class="name"><a href="${horseURL(x.r.horse, x.r)}">${esc(x.r.number ? x.r.number + ". " : "")}${esc(x.r.horse)}</a>${noteIcon(x.r)}</td><td><div class="predbar"><span style="width:${Math.max(2, x.s).toFixed(0)}%"></span></div> ${x.s.toFixed(0)}</td><td>${pmoney(z / ex[i])}</td></tr>`).join(""); })()}</tbody></table>
-        <div class="mini pad">Price at score: the field's scores turned into a market (100%), as a guide only.</div></div></div>`;
+          (() => { const ex = sc.map((x) => Math.exp(1.6 * x.s)), z = ex.reduce((a, b) => a + b, 0);
+            const tip = (x) => "Against the field (0 = average):\n" + x.why.map(([l, v]) => `${l}: ${v > 0.05 ? "+" : ""}${v.toFixed(1)}`).join("\n");
+            return sc.map((x, i) => `<tr class="${i === 0 ? "win" : ""}" title="${esc(tip(x))}"><td>${i + 1}</td><td class="name"><a href="${horseURL(x.r.horse, x.r)}">${esc(x.r.number ? x.r.number + ". " : "")}${esc(x.r.horse)}</a>${noteIcon(x.r)}</td><td><div class="predbar"><span style="width:${Math.max(2, x.disp).toFixed(0)}%"></span></div> ${x.disp.toFixed(0)}</td><td>${pmoney(z / ex[i])}</td></tr>`).join(""); })()}</tbody></table>
+        <div class="mini pad">Score: 50 = the field's average runner on your settings. Price at score: the scores turned into a market (100%), as a guide only. Hover a runner to see where it gains and loses.</div></div></div>`;
       $$("input[type=range]", el).forEach((i) => i.oninput = () => { W[i.dataset.k] = Number(i.value); try { localStorage.setItem(PRED, JSON.stringify(W)); } catch (e) {} draw(); });
       $("#predreset").onclick = () => { try { localStorage.removeItem(PRED); } catch (e) {} predictorPanel(el, runs, history, jt); };
     };
@@ -3864,7 +3869,7 @@
   const shortCls = (h) => { const k = classKey(h); return k ? k.replace(/^MDN$/, "Mdn").replace(/^RST$/, "Rst") : (classLabel(h) || "?").slice(0, 10); };
 
   // ---- predictor scores, shared by the Predictor tab and the meeting's "Today's best"
-  const PRED_DEF = { rating: 8, speed: 5, form: 5, trackdist: 3, going: 3, class: 3, jt: 3, barrier: 2, fresh: 2, market: 2, mine: 0 };
+  const PRED_DEF = { rating: 8, speed: 4, form: 5, trackdist: 3, going: 3, class: 3, jt: 3, barrier: 2, fresh: 2, market: 5, mine: 0 };
   const predWeights = () => { let W; try { W = JSON.parse(localStorage.getItem(PRED) || "null"); } catch (e) { W = null; } return { ...PRED_DEF, ...(W || {}) }; };
 
   // ---- the meeting's best: our top-rated and the Predictor's pick in every race, and how the top-rated have gone today
