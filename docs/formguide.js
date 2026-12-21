@@ -1851,7 +1851,7 @@
   const dtriRow = (t) => { const jo = /jump/i.test(t.race_name || ""), p = parseInt(t.position, 10), other = p === 1 ? t.second : t.first;
     const tm = p !== 1 && t.first && t.first.time ? t.first.time : t.finish_time;
     const wn = other && other.wins != null ? ` (${other.wins ? other.wins + " win" + (other.wins > 1 ? "s" : "") : "maiden"} at the time)` : "";
-    return `<tr class="hdtrial" title="${jo ? "Jump-out" : "Barrier trial"}${other ? ` · ${p === 1 ? "2nd" : "won by"} ${esc(other.horse)}${wn}` : ""}${t.heatRank ? ` · heat ${t.heatRank === 1 ? "fastest" : "ranked " + t.heatRank} of ${t.heats} over ${parseInt(t.distance, 10)}m that morning` : ""}"><td>${esc(fmtDate(t.date))}</td><td class="name">${esc(track(t.track, t).name)}</td><td>${dash(t.distance)}</td>
+    return `<tr class="hdtrial" title="${jo ? "Jump-out" : "Barrier trial"}${other ? ` · ${p === 1 ? "2nd" : "won by"} ${esc(other.horse)}${wn}` : ""}${t.heatRank ? ` · heat ${t.heatRank === 1 ? "fastest" : "ranked " + t.heatRank} of ${t.heats} over ${parseInt(t.distance, 10)}m that morning` : ""}"><td>${esc(fmtDate(t.date))}</td><td></td><td class="name">${esc(track(t.track, t).name)}</td><td>${dash(t.distance)}</td>
       <td>${esc(goingLabel(t)) || "—"}</td><td><i>${jo ? "Jump-out" : "Trial"}</i></td><td><b>T ${esc(posLabel(t) || t.position || "")}</b>${t.starters ? `<span class="mini">/${esc(t.starters)}</span>` : ""}${triFast(t)}${t.heatRank ? ` <span class="${t.heatRank === 1 ? "pos" : "mini"}" title="This heat's winning time ranked ${t.heatRank} of ${t.heats} heats over the distance that morning">R${t.heatRank}/${t.heats}</span>` : ""}${other && other.wins ? ` <span class="mini" title="${esc(other.horse)} had ${other.wins} win${other.wins > 1 ? "s" : ""} at the time">${p === 1 ? "2nd" : "wnr"} ${other.wins}w</span>` : ""}</td>
       <td>${p === 1 ? "" : t.margin ? esc(mgn(t.margin)) + "L" : ""}</td><td></td><td>${t.barrier && t.barrier !== "0" ? esc(t.barrier) : ""}</td><td></td><td class="name">${esc(pname(t.jockey) || "")}</td><td></td><td></td><td></td>
       <td>${tm ? `${runTime(tm)}${p !== 1 && other ? ` <span class="mini">(winner)</span>` : ""}` : ""}</td></tr>`; };
@@ -1870,8 +1870,8 @@
       <div class="hdchips">${chip("Career", s.career)}${chip("Track", s.track)}${chip("Dist", s.dist)}${chip("Trk/Dist", s.trackDist)}
         ${goings.map((x) => chip(x.g + (x.g === going(r) ? (past ? " (this race)" : " (today)") : ""), x.rec)).join("")}
         ${chip("1st up", s.firstUp)}${chip("2nd up", s.secondUp)}${chip("3rd up", s.thirdUp)}${r.jockey ? chip(esc(pname(r.jockey)) + " on it", s.jockey) : ""}</div>
-      ${rowsOf.length ? `<div class="tablewrap"><table class="hdform"><thead><tr><th>Date</th><th class="name">Track</th><th>Dist</th><th>Going</th><th>Class</th><th>Finish</th><th>Margin</th><th title="Sporting Almanac rating for the run">Rtg</th><th>Bar</th><th>Wt</th><th class="name">Jockey</th><th>Settled</th><th title="Positions in running: at the 800m, then the 400m">PIR</th><th>SP</th><th>Time</th></tr></thead><tbody>
-        ${rowsOf.map(({ h, t }) => t ? dtriRow(t) : `<tr class="${pos(h) === 1 ? "win" : ""}"><td><a href="${meetingURL(h.track, h.date)}" title="Every result at this meeting">${esc(fmtDate(h.date))}</a></td><td class="name">${esc(track(h.track, h).name)}${h.aka ? ` <span class="akatag" title="Raced under its other name">as ${esc(h.aka)}</span>` : ""}</td><td>${dash(h.distance)}</td>
+      ${rowsOf.length ? `<div class="tablewrap"><table class="hdform"><thead><tr><th>Date</th><th title="Days since its previous run: 28-59 freshened, 60+ first up, over 180 a long spell, 7 or fewer backing up">Days</th><th class="name">Track</th><th>Dist</th><th>Going</th><th>Class</th><th>Finish</th><th>Margin</th><th title="Sporting Almanac rating for the run">Rtg</th><th>Bar</th><th>Wt</th><th class="name">Jockey</th><th>Settled</th><th title="Positions in running: at the 800m, then the 400m">PIR</th><th>SP</th><th>Time</th></tr></thead><tbody>
+        ${rowsOf.map(({ h, t }) => t ? dtriRow(t) : `<tr class="${pos(h) === 1 ? "win" : ""}"><td><a href="${meetingURL(h.track, h.date)}" title="Every result at this meeting">${esc(fmtDate(h.date))}</a></td>${gapTd(prior[prior.indexOf(h) + 1] ? daysBetween(h.date, prior[prior.indexOf(h) + 1].date) : null)}<td class="name">${esc(track(h.track, h).name)}${h.aka ? ` <span class="akatag" title="Raced under its other name">as ${esc(h.aka)}</span>` : ""}</td><td>${dash(h.distance)}</td>
           <td>${esc(goingLabel(h)) || "—"}</td><td>${esc(classLabel(h) || "")}</td><td><a href="${raceURL(h)}" title="Open the race"><b>${posLabel(h)}</b>${h.starters ? `<span class="mini">/${esc(h.starters)}</span>` : ""}</a></td>
           <td>${marginTxt(h)}</td>${rtgTd(h)}<td>${dash(h.barrier)}</td><td>${dash(h.weight)}</td><td class="name">${esc(pname(h.jockey) || "—")}</td><td>${settledWord(h) || "—"}</td><td>${pirCell(h) || "—"}</td>${spCell(h)}<td class="mtpick" data-i="${last.indexOf(h)}">${goldTime(h, timeCell(h))}${l600Txt(h)}</td></tr>`).join("")}
       </tbody></table></div><div class="mtimes" data-mt="${esc(JSON.stringify(last.map((h) => [h.track, h.date, num(h.distance), h.race, posLabel(h) || ""])))}" data-sel="0"><p class="mini">Loading winning times…</p></div>` : `<p class="note">First starter — no race record yet.</p>`}${vetNotes(r)}
@@ -2077,6 +2077,11 @@
     };
   }
   // positions in running: where it was at the 800m and the 400m ("12-12" got back and stayed there, "1-1" led all the way)
+  // days between runs: backing up (7 or fewer), freshened (28-59), first up (60+), long spell (more than 180)
+  const gapKind = (n) => n <= 7 ? ["backup", "Backing up"] : n > 180 ? ["spell", "Long spell"] : n >= 60 ? ["firstup", "First up"] : n >= 28 ? ["fresh", "Freshened"] : null;
+  const daysBetween = (a, b) => (a && b) ? Math.round((Date.parse(a) - Date.parse(b)) / 864e5) : null;
+  const gapTd = (n, when) => { if (n === null || n === undefined || isNaN(n)) return `<td class="mini">1st</td>`;
+    const k = gapKind(n); return k ? `<td class="gap ${k[0]}" title="${k[1]}: ${n} days since its previous run${when === "today" ? "" : ""}">${n}<div class="gapl">${k[1]}</div></td>` : `<td class="gap" title="${n} days since its previous run">${n}</td>`; };
   const pirTxt = (h) => { const a = parseInt(h.pos_800, 10), b = parseInt(h.pos_400, 10), c = parseInt(h.pos_1200, 10);
     if (!(a > 0 || b > 0)) return "";
     return `${c > 0 && num(h.distance) >= 1600 ? c + "-" : ""}${a > 0 ? a : "–"}-${b > 0 ? b : "–"}`; };   // 1600m+: the 1200m too (1200-800-400)
@@ -2223,7 +2228,7 @@
       <b>${x.est ? "≈" : ""}${fmt(x.t)}</b><div class="mini">${gs ? esc(gs) : ""}${BH.__n > 1 ? `${gs ? " · " : ""}${top ? "Best" : "+" + gap.toFixed(2) + "s"}` : ""}</div></td>`;
   }
   // days since its last run; a spell of 180+ days is highlighted
-  const daysTd = (n) => n === null || n === undefined ? "<td>1st</td>" : n <= 7 ? `<td class="backup" title="Backing up: ${n} day${n === 1 ? "" : "s"} since its last run">${n}</td>` : n >= 180 ? `<td class="spell" title="Resuming from a long spell: ${n} days since its last run">${n}</td>` : `<td>${n}</td>`;
+  const daysTd = (n) => gapTd(n, "today");
   function fieldRows(runs, history) {
     const b = book(), F = fieldRatings(runs, history), loaded = runs.every((r) => rateAsked[r.horse_key] === 1), BH = bestHere(runs, history);
     return (runs.length && !runs.some((r) => Number(r.barrier) > 0) ? `<tr class="nomrow"><td colspan="18"><b>Nominations</b> · this isn't the final field: barriers, weights and the final list come with acceptances, usually 2–4 days before the race.</td></tr>` : "")
@@ -4317,7 +4322,7 @@
         el.innerHTML = tcAll() ? "" : `· <b>${st.length}: ${w}-${s2}-${s3}</b> on these tracks`; } }
       $("#formrows").innerHTML = shown.map((r) => {
         const i = runs.indexOf(r), p = runs[i + 1];
-        return `<tr class="${pos(r) === 1 ? "win" : ""}"><td><a href="${meetingURL(r.track, r.date)}" title="Every result at this meeting">${fmtDate(r.date)}</a></td><td><a href="${meetingURL(r.track, r.date)}">${esc(track(r.track).name)}</a></td>
+        return `<tr class="${pos(r) === 1 ? "win" : ""}"><td><a href="${meetingURL(r.track, r.date)}" title="Every result at this meeting">${fmtDate(r.date)}</a></td>${gapTd(p ? daysBetween(r.date, p.date) : null)}<td><a href="${meetingURL(r.track, r.date)}">${esc(track(r.track).name)}</a></td>
           <td class="name"><a href="${raceURL(r)}">${esc(raceName(r.race_name)) || "Race " + r.race}</a>${replayLink(r)}${r.aka ? ` <span class="akatag" title="Raced under its other name">as ${esc(r.aka)}</span>` : ""}</td><td>${dash(r.distance)}</td><td>${esc(goingLabel(r)) || "—"}</td><td>${esc(classLabel(r)) || "—"}</td>
           <td><a href="${raceURL(r)}" title="Open the race"><b>${posLabel(r)}</b>${r.starters ? `<span class="mini">/${esc(r.starters)}</span>` : ""}</a></td><td>${pirCell(r) || "—"}</td><td>${marginTxt(r)}</td>
           <td class="mthover" data-mt="${esc(JSON.stringify([r.track, r.date, num(r.distance), r.race, posLabel(r) || ""]))}">${goldTime(r, timeCell(r))}${l600Txt(r)}</td>${avgs ? vsAverage(r, avgs) : `<td class="mini">…</td>`}${spCell(r)}${raceWOCell(r)}${rtgTd(r)}<td>${barTxt(r)}</td><td>${dash(r.weight)}</td>
