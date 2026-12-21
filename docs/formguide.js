@@ -991,19 +991,21 @@
     const cell = (s, what) => {
       if (!s) return `<td class="jt none">—</td>`;
       const wp = Math.round(100 * s.w / s.r), pp = Math.round(100 * s.p / s.r), small = s.r < 5;
-      const cls = small ? "few" : wp >= 20 ? "hot" : wp >= 14 ? "warm" : wp < 6 ? "cold" : "";
+      const cls = (wp >= 20 ? "hot" : wp >= 14 ? "warm" : wp < 6 && !small ? "cold" : "") + (small ? " few" : "");
       return `<td class="jt ${cls}" title="${esc(what)}: ${s.w} win${s.w === 1 ? "" : "s"} and ${s.p} placing${s.p === 1 ? "" : "s"} from ${s.r} (${wp}% win, ${pp}% place)"><b>${s.w}/${s.r}</b><small>${wp}%</small></td>`;
     };
-    host.innerHTML = `<div class="tablewrap"><table class="jttable"><thead><tr><th>No.</th><th class="name">Horse</th><th class="name">Trainer</th>
+    const JTK = ["t50", "t150", "t12", "tTrk", "jt12", "jtTrk", "jh", "j50", "j150", "j12", "jTrk"];
+    const greens = (r) => JTK.filter((k) => r[k] && r[k].r && 100 * r[k].w / r[k].r >= 14).length;
+    host.innerHTML = `<div class="tablewrap"><table class="jttable"><thead><tr><th>No.</th><th class="name">Horse</th><th title="How many of the eleven figures are green (14%+ wins), small samples included">Greens</th><th class="name">Trainer</th>
         <th title="Trainer's last 50 runners">T 50</th><th title="Trainer's last 150 runners">T 150</th><th title="Trainer's last 12 months">T 12m</th><th title="Trainer at this track, last 12 months">T @ Trk</th>
         <th title="This jockey and trainer together, last 12 months, any track">J/T 12m</th><th title="This jockey and trainer together at this track, last 12 months">J/T @ Trk</th>
         <th class="name">Jockey</th><th title="This jockey on this horse, whole career">J/H</th><th title="Jockey's last 50 rides">J 50</th><th title="Jockey's last 150 rides">J 150</th><th title="Jockey's last 12 months">J 12m</th><th title="Jockey at this track, last 12 months">J @ Trk</th></tr></thead><tbody>
-      ${rs.map((r) => `<tr><td>${esc(r.number || "")}</td><td class="name"><a href="${horseURL(r.horse)}"><b>${esc(r.horse)}</b></a></td>
+      ${rs.map((r) => `<tr><td>${esc(r.number || "")}</td><td class="name"><a href="${horseURL(r.horse)}"><b>${esc(r.horse)}</b></a></td><td class="jtg${greens(r) >= 6 ? " hot" : greens(r) >= 3 ? " warm" : ""}"><b>${greens(r)}</b></td>
         <td class="name">${r.trainer ? personLink("trainer", r.trainer) : "—"}</td>${cell(r.t50, "Trainer's last 50")}${cell(r.t150, "Trainer's last 150")}${cell(r.t12, "Trainer, last 12 months")}${cell(r.tTrk, "Trainer at this track, 12 months")}
         ${cell(r.jt12, "Jockey & trainer together, 12 months")}${cell(r.jtTrk, "Jockey & trainer together at this track, 12 months")}
         <td class="name">${r.jockey ? personLink("jockey", r.jockey) : "—"}</td>${cell(r.jh, "Jockey on this horse")}${cell(r.j50, "Jockey's last 50")}${cell(r.j150, "Jockey's last 150")}${cell(r.j12, "Jockey, last 12 months")}${cell(r.jTrk, "Jockey at this track, 12 months")}</tr>`).join("")}
       </tbody></table></div>
-      <p class="note pad">Click any heading to sort: highest first, again for lowest, a third time for the usual order. Wins / runners, with the win % under it. Last 50 = current form, last 150 = the longer run, 12 months = the benchmark. Green = 14%+ wins, darker green = 20%+. Hover any figure for placings.</p>`;
+      <p class="note pad">Click any heading to sort: highest first, again for lowest, a third time for the usual order. Wins / runners, with the win % under it. Last 50 = current form, last 150 = the longer run, 12 months = the benchmark. Green = 14%+ wins, darker green = 20%+, whatever the sample: figures from fewer than 5 runners are in italics so you can judge them. Greens = how many green figures each runner has. Hover any figure for placings.</p>`;
   }
   // J & T Stats: click a heading to sort by it (win %, then wins; names A-Z)
   document.addEventListener("click", (e) => {
@@ -1129,6 +1131,8 @@
     const parts = [];
     if (w.now) { const [ic, tx] = WX(w.now.code); parts.push(`${ic} <b>${tx}</b> ${Math.round(w.now.temp)}° now${w.now.wind ? `, wind ${Math.round(w.now.wind)}km/h` : ""}`); }
     parts.push(`Rain <span class="${wet(w.rain24)}"><b>${mm(w.rain24)}</b> last 24h</span> · <span class="${wet(w.rain48)}"><b>${mm(w.rain48)}</b> last 48h</span>${w.upcoming ? "" : ' <span class="mini">(to 11am race day)</span>'}`);
+    if (w.racing) { const r = w.racing, nm = { N: "northerly", S: "southerly", E: "easterly", W: "westerly", NE: "north-easterly", NW: "north-westerly", SE: "south-easterly", SW: "south-westerly" }[r.from] || r.from;
+      parts.push(`Racing hours: <b>${r.wind}km/h ${esc(nm)}</b>${r.gust ? ` <span class="mini">(gusts ${r.gust})</span>` : ""}`); }
     if (w.day) { const [ic, tx] = WX(w.day.code);
       parts.push(`${w.upcoming ? "Race day forecast" : "Race day"}: ${ic} ${tx}, ${Math.round(w.day.max)}°${w.day.rain ? `, ${mm(Math.round(w.day.rain * 10) / 10)}` : ""}${w.upcoming && w.day.chance !== null && w.day.chance !== undefined ? ` (${w.day.chance}% chance)` : ""}${w.day.wind ? `, wind to ${Math.round(w.day.wind)}km/h` : ""}`); }
     after.insertAdjacentHTML("afterend", `<div class="wxstrip" title="Weather near ${esc(w.place || t.name)}. ${esc(w.credit || "")}">${parts.join(' <span class="wxsep">|</span> ')} <a class="mini wxcredit" href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a></div>`);
@@ -1878,11 +1882,12 @@
     if (!a || e.metaKey || e.ctrlKey || e.shiftKey) return;        // cmd/ctrl-click still opens the horse's page
     const tr = a.closest("tr"), x = DROP.get(a.dataset.drop); if (!tr || !x) return;
     e.preventDefault();
-    const open = tr.nextElementSibling && tr.nextElementSibling.classList.contains("hdroprow") ? tr.nextElementSibling : null;
+    const at = tr.nextElementSibling && tr.nextElementSibling.classList.contains("fieldstew") ? tr.nextElementSibling : tr;   // under its stewards' line
+    const open = at.nextElementSibling && at.nextElementSibling.classList.contains("hdroprow") ? at.nextElementSibling : null;
     if (open) { open.remove(); tr.classList.remove("dropped"); return; }
     const row = document.createElement("tr"); row.className = "hdroprow";
     row.innerHTML = `<td colspan="${tr.children.length}">${horseDrop(x.r, x.prior)}</td>`;
-    tr.after(row); tr.classList.add("dropped");
+    at.after(row); tr.classList.add("dropped");
     meetTimes(row.querySelector(".mtimes"));
     { const L = (x.prior || []).slice(0, 10); if (L.some((h) => !FASTRACE.has(fastKey(h)))) loadFastRaces(L).then(() => { if (row.isConnected && L.some((h) => FASTRACE.has(fastKey(h)))) { row.innerHTML = `<td colspan="${tr.children.length}">${horseDrop(x.r, x.prior)}</td>`; meetTimes(row.querySelector(".mtimes")); } }); }
     // its trials and jump-outs arrive a moment later too
@@ -1912,6 +1917,17 @@
       : `<p class="mini">No winning times recorded at ${esc(track(tk).name)} over ${dist}m that day.</p>`;
   }
   const mtRuns = (box) => { try { return JSON.parse(box.dataset.mt || "[]"); } catch (e) { return []; } };
+  { let tip = null, cur = null;
+    const hide = () => { if (tip) tip.remove(); tip = null; cur = null; };
+    const show = async (td) => { if (cur === td) return; hide(); cur = td; let h; try { h = JSON.parse(td.dataset.mt); } catch (e) { return; }
+      tip = document.createElement("div"); tip.className = "mttip"; tip.innerHTML = `<p class="mini">Loading the day's times…</p>`; document.body.appendChild(tip);
+      const place = () => { if (!tip) return; const b = td.getBoundingClientRect(), w = tip.offsetWidth, hh = tip.offsetHeight;
+        tip.style.left = Math.max(8, Math.min(window.innerWidth - w - 8, b.left + b.width / 2 - w / 2)) + "px";
+        tip.style.top = (b.bottom + hh + 8 < window.innerHeight ? b.bottom + 6 : Math.max(8, b.top - hh - 6)) + "px"; };
+      place(); const html = await mtHTML(h); if (cur !== td || !tip) return; tip.innerHTML = html; place(); };
+    document.addEventListener("mouseover", (e) => { const td = e.target.closest && e.target.closest("td.mthover"); if (td) show(td); else if (cur && !(e.target.closest && e.target.closest(".mttip"))) hide(); });
+    document.addEventListener("click", (e) => { const td = e.target.closest && e.target.closest("td.mthover"); if (td && !e.target.closest("a")) { cur === td ? hide() : show(td); } });
+    window.addEventListener("scroll", hide, { passive: true }); }
   async function meetTimes(box) {
     if (!box) return;
     const runs = mtRuns(box), h = runs[Number(box.dataset.sel) || 0]; if (!h) { box.innerHTML = ""; return; }
@@ -2061,7 +2077,9 @@
     };
   }
   // positions in running: where it was at the 800m and the 400m ("12-12" got back and stayed there, "1-1" led all the way)
-  const pirTxt = (h) => { const a = parseInt(h.pos_800, 10), b = parseInt(h.pos_400, 10); return a > 0 || b > 0 ? `${a > 0 ? a : "–"}-${b > 0 ? b : "–"}` : ""; };
+  const pirTxt = (h) => { const a = parseInt(h.pos_800, 10), b = parseInt(h.pos_400, 10), c = parseInt(h.pos_1200, 10);
+    if (!(a > 0 || b > 0)) return "";
+    return `${c > 0 && num(h.distance) >= 1600 ? c + "-" : ""}${a > 0 ? a : "–"}-${b > 0 ? b : "–"}`; };   // 1600m+: the 1200m too (1200-800-400)
   // on the pace: in the first four at both the 800m and the 400m - coloured so you can see how the race was run
   const onPace = (h) => { const a = parseInt(h.pos_800, 10), b = parseInt(h.pos_400, 10); return a >= 1 && a <= 4 && b >= 1 && b <= 4; };
   const pirCell = (h) => { const t = pirTxt(h); return !t ? "" : onPace(h) ? `<span class="onpace" title="On the pace: in the first four at the 800m and the 400m">${t}</span>` : t; };
@@ -2213,10 +2231,10 @@
       const s = horseStats(history[r.horse_key] || [], r), scr = isScr(r), dual = scr ? [] : dualOthers(r);
       return `<tr class="${dual.length ? "dualrow" : ""}" style="${scr ? "opacity:.45;text-decoration:line-through" : ""}"><td><b>${dash(r.number)}</b>${Number(r.emergency) === 1 ? ' <span class="pill">EM</span>' : ""}</td>
         <td class="name">${(DROP.set(r.race + "|" + r.horse_key, { r, prior: history[r.horse_key] || [] }), dropCell(r))}${noteIcon(r)}${fastIcon(r)}${wasLine(r)}${((c) => c ? `<div class="vetchips">${c}</div>` : "")(vetChips(r, history[r.horse_key]))}${firstAusNote(firstInAus(r, history[r.horse_key]))}${dual.length ? `<div class="mini dualnote"><b>Dual accepted</b> · also ${dual.map((x) =>
-          `<a href="${raceURL({ track: x.track, date: r.date, race: x.race })}">${esc(track(x.track).name)} R${x.race}</a>${x.start_time ? ` <span>${esc(fmtTime(x.start_time))}</span>` : ""}`).join(", ")}</div>` : ""}${r.gear ? `<div class="mini">Gear: ${esc(r.gear)}</div>` : ""}${stewLine(lastStew(r, history))}</td><td class="l5">${scr ? "" : s.last5 || "—"}</td><td>${barTxt(r)}</td><td>${wt(r)}</td>${rtgFieldCell(r, F, loaded)}
+          `<a href="${raceURL({ track: x.track, date: r.date, race: x.race })}">${esc(track(x.track).name)} R${x.race}</a>${x.start_time ? ` <span>${esc(fmtTime(x.start_time))}</span>` : ""}`).join(", ")}</div>` : ""}${r.gear ? `<div class="mini">Gear: ${esc(r.gear)}</div>` : ""}</td><td class="l5">${scr ? "" : s.last5 || "—"}</td><td>${barTxt(r)}</td><td>${wt(r)}</td>${rtgFieldCell(r, F, loaded)}
         <td>${personLink("jockey", r.jockey)}</td><td>${personLink("trainer", r.trainer)}${((st) => st && st.n < 3
           ? `<div class="mini newstable" title="Previously trained by ${esc(pname(st.from))}"><b>New stable</b> · ${ordStart(st.n + 1)} start<br>was ${esc(pname(st.from))}</div>` : "")(stableStint(r.trainer, history[r.horse_key]))}</td>${lswCell(history[r.horse_key] || [], r)}${lastSpCell(history[r.horse_key] || [])}<td>${s.career.text}</td><td>${s.dist.text}</td>${bestHereTd(r, BH)}<td title="${esc(classKey(r) ? "Record in " + classKey(r).replace(/^C(\d)$/, "Class $1").replace(/^R/, "Rating ").replace(/^MDN$/, "Maiden").replace(/^RST$/, "Restricted") + " races" : "Today's class isn't a graded level (Open, Handicap...)")}">${s.cls ? s.cls.text : "—"}</td><td class="gocell">${goingAll(history[r.horse_key], r)}</td>
-        ${daysTd(s.daysSince)}${mypCell(r, scr)}<td><button class="star ${b[r.horse] ? "on" : ""}" data-h="${esc(r.horse)}" title="Blackbook">${b[r.horse] ? "★" : "☆"}</button></td></tr>`;
+        ${daysTd(s.daysSince)}${mypCell(r, scr)}<td><button class="star ${b[r.horse] ? "on" : ""}" data-h="${esc(r.horse)}" title="Blackbook">${b[r.horse] ? "★" : "☆"}</button></td></tr>${scr ? "" : stewRow(lastStew(r, history), 17)}`;
     }).join("") + `<tr class="myprow"><td colspan="17" class="myptot"></td></tr>`
 
       + (setTimeout(() => $$("tr.myprow").forEach((x) => mypTotal(x.closest("tbody"))), 0), "");
@@ -3416,7 +3434,16 @@
   }
   const lastStew = (r, history) => { const s = STEW_LAST[r.horse_key], h0 = (history[r.horse_key] || [])[0];
     return s && h0 && s.date === h0.date && String(s.track).toUpperCase() === String(h0.track).toUpperCase() ? s : null; };
-  const stewLine = (s) => s ? `<div class="mini stew" title="Click to read it all">🗒 <b>Last start:</b> ${esc(s.comment)}</div>` : "";
+  // the stewards' words that matter, in three groups: an unlucky finish, a bad start, a horse that raced keenly
+  const STEW_KW = [
+    ["fin", "Unlucky", /\b(disappointed for (a |clear )?(narrow )?run(ning)?|blocked|held up|(raced|racing) in restricted room|restricted room|(had )?difficulty obtaining (completely )?clear running|(went to the (line|end of the race) )?(not|unable to be|could not be|without being|not able to be) (fully )?tested|unable to be tested|not (fully )?ridden out( to the finish)?|unable to (be )?(fully )?ridden out|unable to ride out( in (a|the) normal manner)?|(an )?inquiry (was )?adjourned|adjourned inquir(y|ies))\b/gi],
+    ["start", "Bad start", /\b((very |slightly )?slow (into stride|to begin)( \(\d+L\))?|bound(ed|ing)|knuckl(ed|ing)( badly)?|stumbl(ed|ing)|(nearly|almost) (lost|dislodged) (its |the |his |her )?rider|stood flat[- ]footed)\b/gi],
+    ["run", "Keen", /\b(pull(ed|ing) hard|over ?rac(e|ed|ing)|(commenced to )?rac(ed|ing) (very )?keenly|raced ungenerously|failed to settle)\b/gi]];
+  const stewTags = (t) => STEW_KW.filter(([, , re]) => { re.lastIndex = 0; return re.test(String(t || "")); }).map(([k, l]) => `<span class="stewtag st-${k}">${l}</span>`).join("");
+  const stewHi = (t) => { let h = esc(t || ""); for (const [k, , re] of STEW_KW) h = h.replace(re, (m) => `<mark class="stk st-${k}">${m}</mark>`); return h; };
+  const stewLine = (s) => s ? `<div class="mini stew" title="Click to read it all">🗒 <b>Last start:</b> ${stewTags(s.comment)} ${stewHi(s.comment)}</div>` : "";
+  // in the field the last-start comment runs along the bottom of the runner, full width, nothing to open
+  const stewRow = (s, cols) => s ? `<tr class="stewrow fieldstew"><td></td><td colspan="${cols}"><span class="mini">🗒 <b>Last start (${esc(fmtDate(s.date))}):</b></span> ${stewTags(s.comment)} ${stewHi(s.comment)}</td></tr>` : "";
   document.addEventListener("click", (e) => { const x = e.target.closest && e.target.closest(".stew"); if (x) x.classList.toggle("open"); });
   const stewNone = (t, d) => `<div class="pad note">${STEW_STATES.has(track(t).state) || !track(t).state
     ? `No stewards' report for this meeting yet. They're usually published the evening after racing and appear here soon after.`
@@ -3430,7 +3457,7 @@
         const s = STEW_LAST[r.horse_key], h0 = (history[r.horse_key] || [])[0];
         const last = s && h0 && s.date === h0.date;
         return `<tr><td><b>${dash(r.number)}</b></td><td class="name">${horseCell(r)}</td><td class="mini">${s ? `<a href="${raceURL(s)}">${fmtDate(s.date)} ${esc(track(s.track).name)}</a>${last ? "" : "<br><i>not its last start</i>"}` : "—"}</td>
-          <td class="name stewtext">${s ? esc(s.comment) : `<span class="mini">${h0 ? "No comment from the stewards at its last start." : "First starter."}</span>`}</td></tr>`;
+          <td class="name stewtext">${s ? stewTags(s.comment) + " " + stewHi(s.comment) : `<span class="mini">${h0 ? "No comment from the stewards at its last start." : "First starter."}</span>`}</td></tr>`;
       }).join("");
       el.innerHTML = `<div class="tablewrap"><table><thead><tr><th>No.</th><th class="name">Horse</th><th>From</th><th class="name">Latest stewards' comment</th></tr></thead><tbody>${rows}</tbody></table></div>
         <p class="pad note">The stewards' latest comment on each runner. The report for this race appears here after it's run.</p>`;
@@ -3445,8 +3472,8 @@
     const extra = mine.filter((r) => r.horse_key && !order.some((o) => o.horse_key === r.horse_key));
     const gen = mine.find((r) => !r.horse_key);
     el.innerHTML = (order.length || extra.length ? `<div class="tablewrap"><table><thead><tr><th>Pos</th><th class="name">Horse</th><th class="name">Stewards' comment</th></tr></thead><tbody>${
-        order.map((r) => `<tr><td>${posLabel(r)}</td><td class="name">${horseCell(r)}</td><td class="name stewtext">${esc(byKey[r.horse_key].comment)}</td></tr>`).join("")
-        + extra.map((r) => `<tr><td>—</td><td class="name">${esc(r.horse)}</td><td class="name stewtext">${esc(r.comment)}</td></tr>`).join("")}</tbody></table></div>`
+        order.map((r) => `<tr><td>${posLabel(r)}</td><td class="name">${horseCell(r)}</td><td class="name stewtext">${stewTags(byKey[r.horse_key].comment)} ${stewHi(byKey[r.horse_key].comment)}</td></tr>`).join("")
+        + extra.map((r) => `<tr><td>—</td><td class="name">${esc(r.horse)}</td><td class="name stewtext">${stewTags(r.comment)} ${stewHi(r.comment)}</td></tr>`).join("")}</tbody></table></div>`
         : `<div class="pad note">The stewards made no comments on runners in this race.</div>`)
       + (gen ? `<div class="pad stewgen"><b>Also in this race</b><p>${esc(gen.comment).replace(/\n/g, "<br>")}</p></div>` : "")
       + (x.meeting.general ? `<details class="pad stewgen"><summary>Meeting notes (stewards panel, rider changes, fines, suspensions)</summary><p>${esc(x.meeting.general).replace(/\n/g, "<br>")}</p></details>` : "")
@@ -4292,11 +4319,12 @@
         const i = runs.indexOf(r), p = runs[i + 1];
         return `<tr class="${pos(r) === 1 ? "win" : ""}"><td><a href="${meetingURL(r.track, r.date)}" title="Every result at this meeting">${fmtDate(r.date)}</a></td><td><a href="${meetingURL(r.track, r.date)}">${esc(track(r.track).name)}</a></td>
           <td class="name"><a href="${raceURL(r)}">${esc(raceName(r.race_name)) || "Race " + r.race}</a>${replayLink(r)}${r.aka ? ` <span class="akatag" title="Raced under its other name">as ${esc(r.aka)}</span>` : ""}</td><td>${dash(r.distance)}</td><td>${esc(goingLabel(r)) || "—"}</td><td>${esc(classLabel(r)) || "—"}</td>
-          <td><a href="${raceURL(r)}" title="Open the race"><b>${posLabel(r)}</b>${r.starters ? `<span class="mini">/${esc(r.starters)}</span>` : ""}</a></td><td>${pirCell(r) || "—"}</td><td>${marginTxt(r)}</td>${rtgTd(r)}${raceWOCell(r)}<td>${barTxt(r)}</td><td>${dash(r.weight)}</td>
-          <td>${personLink("jockey", r.jockey)}</td>${spCell(r)}<td>${goldTime(r, timeCell(r))}${l600Txt(r)}</td>${avgs ? vsAverage(r, avgs) : `<td class="mini">…</td>`}
+          <td><a href="${raceURL(r)}" title="Open the race"><b>${posLabel(r)}</b>${r.starters ? `<span class="mini">/${esc(r.starters)}</span>` : ""}</a></td><td>${pirCell(r) || "—"}</td><td>${marginTxt(r)}</td>
+          <td class="mthover" data-mt="${esc(JSON.stringify([r.track, r.date, num(r.distance), r.race, posLabel(r) || ""]))}">${goldTime(r, timeCell(r))}${l600Txt(r)}</td>${avgs ? vsAverage(r, avgs) : `<td class="mini">…</td>`}${spCell(r)}${raceWOCell(r)}${rtgTd(r)}<td>${barTxt(r)}</td><td>${dash(r.weight)}</td>
+          <td>${personLink("jockey", r.jockey)}</td>
           <td>${p ? fmtDelta(num(r.weight), num(p.weight), "") : "—"}</td><td>${p ? fmtDelta(dist(r), dist(p), "") : "—"}</td>
           <td>${p && classLabel(p) !== classLabel(r) ? esc(classLabel(p) + " → " + classLabel(r)) : "—"}</td></tr>`
-          + ((c) => c ? `<tr class="stewrow"><td></td><td colspan="20">🗒 <b>Stewards:</b> ${esc(c)}</td></tr>` : "")(stew[r.date + "|" + String(r.track).toUpperCase() + "|" + r.race]);
+          + ((c) => c ? `<tr class="stewrow"><td></td><td colspan="20">🗒 <b>Stewards:</b> ${stewTags(c)} ${stewHi(c)}</td></tr>` : "")(stew[r.date + "|" + String(r.track).toUpperCase() + "|" + r.race]);
       }).join("") || `<tr><td colspan="21">${list0.length && !tcAll() ? "No runs on that track rating." : `No ${scope === "aus" ? "Australian" : "international"} runs.`}</td></tr>`;
     }
     $$("[data-scope]").forEach((b) => b.onclick = () => { $$("[data-scope]").forEach((x) => x.classList.toggle("active", x === b)); scope = b.dataset.scope; renderForm(); });
