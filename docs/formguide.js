@@ -735,7 +735,11 @@
     const r = await fetch(API + path, { method, headers: { authorization: "Bearer " + store.get(TOKEN), ...(body ? { "content-type": "application/json" } : {}) },
       body: body ? JSON.stringify(body) : undefined });
     const d = await r.json().catch(() => ({}));
-    if (r.status === 401 && path.indexOf("/api/auth/login") < 0 && path.indexOf("/api/auth/signup") < 0) { store.set(TOKEN, ""); store.set(EMAIL, ""); }
+    // a 401 only signs you out if the account itself says the sign-in has really gone (not a hiccup on one request)
+    if (r.status === 401 && path.indexOf("/api/auth/") < 0 && store.get(TOKEN)) {
+      const me = await fetch(API + "/api/auth/me", { headers: { authorization: "Bearer " + store.get(TOKEN) } }).catch(() => null);
+      if (me && me.status === 401) { store.set(TOKEN, ""); store.set(EMAIL, ""); }
+    }
     if (!r.ok) throw new Error(d.error || "Something went wrong (" + r.status + ")");
     return d;
   }
