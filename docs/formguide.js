@@ -996,7 +996,7 @@
       if (!s) return `<td class="jt none">—</td>`;
       const wp = Math.round(100 * s.w / s.r), pp = Math.round(100 * s.p / s.r), small = s.r < 5;
       const cls = (wp >= 20 ? "hot" : wp >= 14 ? "warm" : wp < 6 && !small ? "cold" : "") + (small ? " few" : "");
-      return `<td class="jt ${cls}" title="${esc(what)}: ${s.w} win${s.w === 1 ? "" : "s"} and ${s.p} placing${s.p === 1 ? "" : "s"} from ${s.r} (${wp}% win, ${pp}% place)"><b>${s.w}/${s.r}</b><small>${wp}%</small></td>`;
+      return `<td class="jt ${cls}" title="${esc(what)}: ${s.w} win${s.w === 1 ? "" : "s"} and ${s.p} placing${s.p === 1 ? "" : "s"} from ${s.r} (${wp}% win, ${pp}% place)${s.pw ? ` · wins worth $${Math.round(s.pw / 1000)}k on average` : ""}"><b>${s.w}/${s.r}</b><small>${wp}%</small>${s.pw ? `<small class="pw">$${s.pw >= 1e6 ? (s.pw / 1e6).toFixed(1) + "m" : Math.round(s.pw / 1000) + "k"}/win</small>` : ""}</td>`;
     };
     const JTK = ["t50", "t150", "t12", "tTrk", "jt12", "jtTrk", "jh", "j50", "j150", "j12", "jTrk"];
     const greens = (r) => JTK.filter((k) => r[k] && r[k].r && 100 * r[k].w / r[k].r >= 14).length;
@@ -2579,12 +2579,14 @@
     function dayTabs() {
       const box = $("#daytabs"); if (!box || !data.days) return;
       const days = data.days.slice(0, 10);
+      const yd = new Date(Date.parse(data.today + "T12:00:00Z") - 864e5).toISOString().slice(0, 10);
+      if (!days.some((x) => x.date === yd)) days.push({ date: yd, meetings: 0, past: 1 });
       if (!days.some((x) => x.date === data.date) && data.date >= data.today) days.push({ date: data.date, meetings: 0 });
       const tmr = new Date(Date.parse(data.today + "T12:00:00Z") + 864e5).toISOString().slice(0, 10);
-      const lab = (d) => d === data.today ? "Today" : d === tmr ? "Tomorrow"
+      const lab = (d) => d === data.today ? "Today" : d === tmr ? "Tomorrow" : d === yd ? "Yesterday"
         : new Date(d + "T00:00:00").toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short" });
       box.innerHTML = days.sort((a, b) => a.date.localeCompare(b.date)).map((x) => `<button class="daytab ${x.date === data.date ? "active" : ""}" data-d="${x.date}">
-        <b>${esc(lab(x.date))}</b><small>${x.meetings ? x.meetings + " meeting" + (x.meetings === 1 ? "" : "s") : ""}${x.noms ? " · noms" : ""}</small></button>`).join("");
+        <b>${esc(lab(x.date))}</b><small>${x.past ? "results" : x.meetings ? x.meetings + " meeting" + (x.meetings === 1 ? "" : "s") : ""}${x.noms ? " · noms" : ""}</small></button>`).join("");
       $$(".daytab", box).forEach((b) => b.onclick = () => load(b.dataset.d));
     }
     // "Next up": the next few races still to jump today (follows the state filter and search), counting down
@@ -3596,7 +3598,7 @@
     const allResLine = (rs) => { const w = rs.find((r) => pos(r) === 1); if (!w) return "";
       const t = timeCell(w), tt = t && t !== "—" ? String(t).replace(/<[^>]+>/g, "") : "";
       const pir = [1, 2, 3].map((p) => rs.find((r) => pos(r) === p)).filter(Boolean).map((r) => `${posLabel(r)} ${pirCell(r) || "—"}`);
-      return `${tt ? ` · <b>${esc(tt)}</b>` : ""}${pir.length ? ` · <span title="Positions in running: at the 800m, then the 400m">In running: ${pir.join(" · ")}</span>` : ""}`; };
+      return `${tt ? ` · <b class="bigt">${esc(tt)}</b>` : ""}${typeof avgInline === "function" ? avgInline(w) : ""}${typeof l6Html === "function" && l6Html(+w.race, true) ? ` · L600 ${l6Html(+w.race, true)}` : ""}${pir.length ? ` · <span title="Positions in running: at the 800m, then the 400m">In running: ${pir.join(" · ")}</span>` : ""}`; };
     // every race's full field or result, one under the other
     function showAll() {
       active = 0;
@@ -3608,14 +3610,35 @@
         const fastOf = (k) => { const d0 = parseInt(races[k][0].distance, 10), b = best[d0]; return b && b.k === k && cnt[d0] > 1 ? b : null; };
         $("#allraces").innerHTML = nums.map((k) => { const rs = races[k], r0 = rs[0], u = upR(k), fb = fastOf(k);
           return `<div class="allrace${fb ? " allfast" : ""}"><div class="allhead">${fb ? `<span class="fastbadge" title="Quickest of the ${cnt[parseInt(r0.distance, 10)]} races over ${parseInt(r0.distance, 10)}m today${fb.next ? `, ${((fb.next - fb.t) / SECS_PER_LENGTH).toFixed(1)}L clear of the next` : ""}">⏱ Fastest ${parseInt(r0.distance, 10)}m today</span> ` : ""}<a href="${raceURL(r0)}"><b>R${k}</b> ${esc(raceName(r0.race_name) || "")}</a>
-            <span class="mini">${[u && r0.start_time && fmtTime(r0.start_time), r0.distance && r0.distance + "m", classLabel(r0), goingLabel(r0)].filter(Boolean).map(esc).join(" · ")}${u ? "" : allResLine(rs)}</span></div>
+            <span class="mini">${[u && r0.start_time && esc(fmtTime(r0.start_time)), r0.distance && `<b class="bigt">${esc(r0.distance)}m</b>`, esc(classLabel(r0)), esc(goingLabel(r0))].filter(Boolean).join(" · ")}${u ? "" : allResLine(rs)}</span></div>
             <div class="tablewrap"><table><thead>${u ? FIELD_HEAD : RES_HEAD}</thead><tbody>${u ? fieldRows(rs, card.history) : resRows(rs)}</tbody></table></div></div>`; }).join("");
         bindStars($("#allraces"), draw); };
       draw(); loadRatings(card.runs.map((r) => r.horse_key)).then(draw);
     }
     // every race on one page: winner, time, track rating, placegetters (and start times for races still to come)
     const anyRun = nums.some((n) => !upR(n));
-    $("#raceall").closest("table").querySelector("thead").innerHTML = `<tr><th>Race</th><th class="sortable" id="distsort" title="Sort by distance (handy at tracks with chutes)">${upSet.size ? "Time · " : ""}Distance ⇅</th><th>Class</th><th class="name">Race Name</th>${anyRun ? `<th>Going</th><th class="name">Winner</th><th>Time</th><th title="Winner's positions in running: at the 800m, then the 400m">PIR</th><th class="name">2nd · 3rd</th>` : `<th>Runners</th>`}<th></th></tr>`;
+    $("#raceall").closest("table").querySelector("thead").innerHTML = `<tr><th>Race</th><th class="sortable" id="distsort" title="Sort by distance (handy at tracks with chutes)">${upSet.size ? "Time · " : ""}Distance ⇅</th><th>Class</th><th class="name" title="Named here for Group, Listed and Cup races. Hover a race for its full name">Race</th>${anyRun ? `<th>Going</th><th class="name">Winner</th><th>Time</th><th title="Winning time against the average winner of that class at this track, distance and going (lengths; + faster). * = all classes">Avg</th><th title="The race's last 600m (the leader's), and against the usual last 600m here at that distance and going (lengths; + faster). Gold = the fastest last 600m of the day">L600</th><th title="Winner's positions in running: at the 800m, then the 400m">PIR</th><th class="name">2nd · 3rd</th>` : `<th>Runners</th>`}<th></th></tr>`;
+    // meeting extras: average winning times, last-600 benchmarks and each race's last 600
+    let MAVG = null, ML6 = null;
+    const l6Of = (rs) => { for (const r of rs) { const p = priceOf(r); if (p && num(p[1]) > 25 && num(p[1]) < 50) return num(p[1]); } return null; };
+    const l6Band = (r) => { const t = (String(r.class || "") + " " + String(r.race_grade || "")).toUpperCase(), m = t.match(/BM\s*(\d+)/);
+      return /G[123]\b|GROUP|LISTED|\bLR\b/.test(t) ? "Stakes" : m ? (+m[1] >= 78 ? "High" : +m[1] >= 64 ? "Mid" : "Low") : /MAIDEN/.test(t) ? "Low" : "Other"; };
+    const l6Bench = (r0, v) => { if (!ML6 || !v) return null; const base = `${String(r0.track).toUpperCase()}|${num(r0.distance)}|${going(r0)}|`;
+      const a = ML6[base + l6Band(r0)], b = ML6[base + "*"], use = a && a.n >= 3 ? a : b && b.n >= 3 ? b : null;
+      return use ? { L: Math.round((use.avg - v) / SECS_PER_LENGTH * 10) / 10, avg: use.avg, n: use.n, star: use !== a } : null; };
+    const l6Best = () => { let best = null, cnt = 0; for (const k of nums) { if (upR(k)) continue; const v = l6Of(races[k]); if (v) { cnt++; if (!best || v < best.v) best = { k, v }; } } return cnt > 1 ? best : null; };
+    const l6Html = (k, inline) => { const rs = races[k], v = l6Of(rs); if (!v) return inline ? "" : "—";
+      const b = l6Bench(rs[0], v), best = l6Best(), gold = best && best.k === k;
+      const L = b ? ` <span class="${b.L > 0 ? "l6up" : b.L < 0 ? "l6down" : ""}" title="Usual last 600m here: ${b.avg.toFixed(2)} (${b.n} races${b.star ? ", all classes" : ""})">${b.L > 0 ? "+" : b.L < 0 ? "−" : ""}${Math.abs(b.L).toFixed(1)}L${b.star ? "*" : ""}</span>` : "";
+      const t = `${v.toFixed(2)}`;
+      return `${gold ? `<span class="goldtime" title="Fastest last 600m of the day">${t}</span>` : t}${L}`; };
+    const avgHtml = (w) => { if (!w || !MAVG) return ""; const td = vsAverage(w, MAVG); const m = td.match(/>([^<]*L)(<span class="mini">\*<\/span>)?<\/td>$/); return m ? td : ""; };
+    const avgTd = (w) => { const h = avgHtml(w); return h || `<td class="mini">${MAVG ? "" : "…"}</td>`; };
+    const avgInline = (w) => { const h = avgHtml(w); if (!h) return ""; const st = (h.match(/style="([^"]*)"/) || [])[1] || "", ti = (h.match(/title="([^"]*)"/) || [])[1] || "";
+      return ` · <span class="avginl" style="${st}" title="${ti}">Avg ${h.replace(/^<td[^>]*>/, "").replace(/<\/td>$/, "")}</span>`; };
+    const notable = (r0) => { const t = (String(r0.class || "") + " " + String(r0.race_grade || "")).toUpperCase(), nm = raceName(r0.race_name) || "";
+      const g = /GROUP 1|\bG1\b/.test(t) ? "G1" : /GROUP 2|\bG2\b/.test(t) ? "G2" : /GROUP 3|\bG3\b/.test(t) ? "G3" : /LISTED|\bLR\b/.test(t) ? "Listed" : "";
+      return g ? `<span class="gtag">${g}</span> ${esc(nm)}` : /\bcup\b/i.test(nm) ? `<b>${esc(nm)}</b>` : ""; };
     const sBest = {}, sCnt = {};
     for (const k of nums) { if (upR(k)) continue; const w = races[k].find((r) => pos(r) === 1), d0 = num(races[k][0].distance), t0 = w && timeSecs(w.finish_time);
       if (!d0 || !t0) continue; sCnt[d0] = (sCnt[d0] || 0) + 1; if (!sBest[d0] || t0 < sBest[d0].t) sBest[d0] = { k, t: t0 }; }
@@ -3624,12 +3647,15 @@
     const drawSummary = () => { const order = distOrder ? [...nums].sort((a, b) => distOrder * (num(races[a][0].distance) - num(races[b][0].distance)) || a - b) : nums;
     $("#raceall").innerHTML = order.map((n) => { const runs = races[n], r0 = runs[0], up = upR(n), by = (p) => runs.find((r) => pos(r) === p);
       const w = by(1), s2 = by(2), s3 = by(3);
-      const res = anyRun ? (up ? `<td>—</td><td class="name mini">${runs.filter((r) => !isScr(r)).length} runners</td><td>—</td><td>—</td><td>—</td>`
+      const res = anyRun ? (up ? `<td>—</td><td class="name mini">${runs.filter((r) => !isScr(r)).length} runners</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td>`
         : `<td>${esc(goingShort(r0.track_condition, r0.track_condition_numeric)) || "—"}</td><td class="name">${w ? `<a href="${horseURL(w.horse, w)}"><b>${esc(w.horse)}</b></a> <span class="mini">${dash(w.starting_odds)}${marginPair(runs) ? " · by " + esc(marginPair(runs)) : winBy(w, runs) ? " · by " + esc(winBy(w, runs)) : ""}</span>` : "—"}</td>
-           <td><b>${w ? (sFast(n) ? `<span class="goldtime" title="Fastest of the ${sCnt[num(r0.distance)]} races over ${num(r0.distance)}m today">${timeCell(w)}</span>` : timeCell(w)) : "—"}</b></td><td>${w ? pirCell(w) || "—" : "—"}</td><td class="name mini">${[s2, s3].filter(Boolean).map((x) => `${esc(x.horse)} <span>${dash(x.starting_odds)}</span>${pirTxt(x) ? ` <span title="Positions in running">(${pirCell(x)})</span>` : ""}`).join(" · ") || "—"}</td>`)
+           <td><b class="bigt">${w ? (sFast(n) ? `<span class="goldtime" title="Fastest of the ${sCnt[num(r0.distance)]} races over ${num(r0.distance)}m today">${timeCell(w)}</span>` : timeCell(w)) : "—"}</b></td>${w ? avgTd(w) : "<td>—</td>"}<td class="l6c">${l6Html(n)}</td><td>${w ? pirCell(w) || "—" : "—"}</td><td class="name mini">${[s2, s3].filter(Boolean).map((x) => `${esc(x.horse)} <span>${dash(x.starting_odds)}</span>${pirTxt(x) ? ` <span title="Positions in running">(${pirCell(x)})</span>` : ""}`).join(" · ") || "—"}</td>`)
         : `<td>${runs.filter((r) => !isScr(r)).length}</td>`;
-      return `<tr class="${w ? "" : ""}"><td>${n}</td><td>${up && r0.start_time ? esc(fmtTime(r0.start_time)) + " · " : ""}${dash(r0.distance)}m</td><td>${esc(classLabel(r0)) || "—"}</td><td class="name">${esc(raceName(r0.race_name))}</td>${res}<td><a href="${raceURL(r0)}">View →</a></td></tr>`; }).join(""); };
+      return `<tr class="${w ? "" : ""}"><td>${n}</td><td>${up && r0.start_time ? esc(fmtTime(r0.start_time)) + " · " : ""}<b class="bigt">${dash(r0.distance)}m</b></td><td>${esc(classLabel(r0)) || "—"}</td><td class="name" title="${esc(raceName(r0.race_name))}">${notable(r0) || (up ? `<span class="mini">${esc(raceName(r0.race_name))}</span>` : "")}</td>${res}<td><a href="${raceURL(r0)}">View →</a></td></tr>`; }).join(""); };
     drawSummary();
+    Promise.all([get(`/api/avgtimes?tracks=${encodeURIComponent(String(t).toUpperCase())}`).then((x) => { MAVG = x || {}; }).catch(() => { MAVG = {}; }),
+      get(`/api/avgl600?tracks=${encodeURIComponent(String(t).toUpperCase())}`).then((x) => { ML6 = x || {}; }).catch(() => { ML6 = {}; }),
+      loadPrices(card.runs.filter((r) => pos(r) && pos(r) <= 3).map((r) => r.horse_key))]).then(() => { drawSummary(); if (active === 0) showAll(); });
     { const h = $("#distsort"); if (h) h.onclick = () => { distOrder = distOrder === 1 ? -1 : distOrder === -1 ? 0 : 1; h.textContent = h.textContent.replace(/ [⇅↑↓]$/, "") + (distOrder === 1 ? " ↑" : distOrder === -1 ? " ↓" : " ⇅"); drawSummary(); }; }
     // the meetings either side at this track
     meetingResults(t, d).then((M) => { if (!M || (!M.prev && !M.next)) return; let nav = $("#meetnav");
