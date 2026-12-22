@@ -76,7 +76,9 @@
   const HORSEKEYS = new Set(["horse", "horse_name", "sire", "dam", "dam_sire", "winner"]);
   const fixHorseCase = (v) => v.replace(/([A-Za-z])(['’])S\b/g, "$1$2s");
   const ACR = { tab: "TAB", atc: "ATC", vrc: "VRC", mrc: "MRC", qtc: "QTC", brc: "BRC", ajc: "AJC", sajc: "SAJC", watc: "WATC", rsl: "RSL", wfa: "WFA", swp: "SWP", sw: "SW", rsn: "RSN", tabtouch: "TABtouch", bm: "BM" };
-  const fixRaceAcr = (v) => /[a-z]/.test(v) ? v.replace(/\b(Tabtouch|Tab|Atc|Vrc|Mrc|Qtc|Brc|Ajc|Sajc|Watc|Rsl|Wfa|Swp|Rsn)\b/g, (m) => ACR[m.toLowerCase()] || m).replace(/\bBm(\d+)\b/g, "BM$1") : v;
+  // club initials: ITC (Ipswich Turf Club), GCTC, SCTC, MVRC, SDRC, TTC... any short word ending in tc / jc / rc (not Arc, Marc)
+  const fixRaceAcr = (v) => /[a-z]/.test(v) ? v.replace(/\b(Tabtouch|Tab|Rsl|Wfa|Swp|Rsn)\b/g, (m) => ACR[m.toLowerCase()] || m).replace(/\bBm(\d+)\b/g, "BM$1")
+    .replace(/\b([A-Z][a-z]{0,3}(?:tc|jc|rc))\b/g, (m) => /^(Arc|Marc|Narc)$/.test(m) ? m : m.toUpperCase()) : v;
 
   // ------------------------------------------------------------ tracks, horses, races
   const TRACKS = window.TRACKS || {};
@@ -198,7 +200,7 @@
   const WORDS = { TRPHY: "Trophy", TRPY: "Trophy", TPHY: "Trophy", MDN: "Maiden", NOV: "Novice", NOVS: "Novice", HCP: "Handicap", HCAP: "Handicap", "H'CAP": "Handicap",
     STKS: "Stakes", STK: "Stakes", CLM: "Claiming", CLMG: "Claiming", ALW: "Allowance", ALWC: "Allowance", FIL: "Fillies", FILS: "Fillies", MRS: "Mares", CND: "Conditions",
     COND: "Conditions", INTL: "International", MEM: "Memorial", CHAMP: "Championship", CHMP: "Championship", APP: "Apprentice", APPR: "Apprentice", AMAT: "Amateur", SPR: "Sprint" };
-  const KEEP = /^(G[123]|LR|SW|SWP|WFA|BM\d*|F&M|CL\d*|MSW|TAB|ATC|VRC|MRC|QTC|AJC|SAJC|WATC|BRC|RL|PB|NZ|UK|USA|[IVX]{2,5}|[0-9]+YO\+?|[0-9]+[A-Z]?)$/;
+  const KEEP = /^(G[123]|LR|SW|SWP|WFA|BM\d*|F&M|CL\d*|MSW|TAB|RSL|[A-Z]{1,4}(?:TC|JC)|(?!ARC$|MARC$)[A-Z]{1,4}RC|RL|PB|NZ|UK|USA|[IVX]{2,5}|[0-9]+YO\+?|[0-9]+[A-Z]?)$/;
   const SMALL = new Set(["of", "the", "and", "at", "in", "for", "on", "by", "to", "a", "de", "du", "la", "le"]);
   function raceName(v) {
     const t = fixGarbled(String(v || "").trim());
