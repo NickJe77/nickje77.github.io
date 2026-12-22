@@ -742,7 +742,28 @@
     }
     if (!r.ok) throw new Error(d.error || "Something went wrong (" + r.status + ")");
     return d;
+  }  // ---- settings: which states and meeting types you want, kept in this browser and (signed in) with your account
+  const PREFKEY = "tsa-prefs", AU_STATES = ["VIC", "NSW", "QLD", "SA", "WA", "TAS", "NT", "ACT"], MTYPES = ["Metro", "Provincial", "Country", "Picnic"];
+  const getPrefs = () => { try { return { states: [], types: [], hk: true, intl: true, ...(JSON.parse(localStorage.getItem(PREFKEY) || "{}")) }; } catch (e) { return { states: [], types: [], hk: true, intl: true }; } };
+  const prefsSet = (p) => !!(p.states.length || p.types.length || !p.hk || !p.intl);
+  async function savePrefs(p) { try { localStorage.setItem(PREFKEY, JSON.stringify(p)); } catch (e) {} if (loggedIn()) await api("/api/auth/prefs", "POST", p).catch(() => {}); }
+  async function syncPrefs() {      // once per visit: the account's settings win over this browser's
+    if (!loggedIn()) return; try { if (sessionStorage.getItem("tsa-prefs-sync")) return; sessionStorage.setItem("tsa-prefs-sync", "1"); } catch (e) {}
+    const d = await api("/api/auth/prefs").catch(() => null);
+    if (d && d.prefs && Object.keys(d.prefs).length) { try { localStorage.setItem(PREFKEY, JSON.stringify(d.prefs)); } catch (e) {} }
+    else if (prefsSet(getPrefs())) await api("/api/auth/prefs", "POST", getPrefs()).catch(() => {}); }
+  // is this meeting one of mine?
+  const isMine = (m, P = getPrefs()) => m.t.aus ? ((!P.states.length || P.states.includes(m.t.state)) && (!P.types.length || P.types.includes(m.t.type)))
+    : isHKTrack(m.track, m) ? P.hk !== false : P.intl !== false;
+  // add a "My meetings" button to a page's state filter, and start on it when settings are set
+  function myStatesButton() {
+    const bar = $("#states"); if (!bar || !prefsSet(getPrefs())) return "ALL";
+    const P = getPrefs(), lab = [P.states.length ? P.states.join(" ") : "All states", P.types.length ? P.types.join("/") : ""].filter(Boolean).join(" · ");
+    bar.insertAdjacentHTML("afterbegin", `<button class="filter" data-state="MINE" title="From your Account settings: ${esc(lab)}">⭐ My meetings</button>`);
+    $$("#states button").forEach((x) => x.classList.toggle("active", x.dataset.state === "MINE"));
+    return "MINE";
   }
+
 
   // ------------------------------------------------------------ blackbook (this browser's copy; saved to your account when logged in)
   const BOOK = "tsa-blackbook";
@@ -2404,7 +2425,7 @@
     function list() {
       const q = $("#q").value.toLowerCase();
       return data.meetings.map((m) => ({ ...m, t: track(m.track, m) }))
-        .filter((m) => state === "ALL" || m.t.state === state)
+        .filter((m) => state === "ALL" || (state === "MINE" ? isMine(m) : m.t.state === state))
         .filter((m) => (m.t.name + " " + m.track).toLowerCase().includes(q))
         .sort((a, b) => (TYPE_ORDER.indexOf(a.t.type) - TYPE_ORDER.indexOf(b.t.type)) || a.t.name.localeCompare(b.t.name));
     }
@@ -2531,6 +2552,7 @@
     }
     $("#venue").addEventListener("change", () => showVenue($("#venue").value.trim()));
     $("#venue").addEventListener("keydown", (e) => { if (e.key === "Enter") showVenue($("#venue").value.trim()); });
+    state = myStatesButton();
     $$("#states button").forEach((b) => b.onclick = () => { $$("#states button").forEach((x) => x.classList.toggle("active", x === b)); state = b.dataset.state; render(); bestFilter(state); });
     $("#q").oninput = () => data && render();
     $("#date").onchange = () => load($("#date").value);
@@ -2555,7 +2577,8 @@
   let BEST_STATE = "ALL";
   function bestFilter(state) {
     BEST_STATE = state || "ALL";
-    $$(".bestday tbody[data-st]").forEach((tb) => tb.hidden = !(BEST_STATE === "ALL" || tb.dataset.st === BEST_STATE));
+    const P = getPrefs();
+    $$(".bestday tbody[data-st]").forEach((tb) => tb.hidden = !(BEST_STATE === "ALL" || tb.dataset.st === BEST_STATE || (BEST_STATE === "MINE" && (!P.states.length || P.states.includes(tb.dataset.st)))));
     $$(".bestday").forEach((t) => { const any = [...t.querySelectorAll("tbody[data-st]")].some((tb) => !tb.hidden);
       const e = t.parentNode.parentNode.querySelector(".bestnone"); if (e) e.hidden = any; });
   }
@@ -2610,7 +2633,7 @@
       const same = (u, r) => nameKey(u.t.name) === nameKey(r.t.name)
         || (!TRACKS[String(r.track).toUpperCase()] && r.track.length >= 3 && nameKey(u.t.name).startsWith(String(r.track).toLowerCase().replace(/[^a-z]/g, "")));
       const list = all.filter((m) => !m.upcoming || !done.some((r) => r.t.aus === m.t.aus && same(m, r)))
-        .filter((m) => state === "ALL" || (state === "HK" ? isHKTrack(m.track, m) : state === "INT" ? !m.t.aus && !isHKTrack(m.track, m) : m.t.state === state))
+        .filter((m) => state === "ALL" || (state === "MINE" ? isMine(m) : state === "HK" ? isHKTrack(m.track, m) : state === "INT" ? !m.t.aus && !isHKTrack(m.track, m) : m.t.state === state))
         .filter((m) => (m.t.name + " " + m.track).toLowerCase().includes(q))
         .sort((a, b) => (b.t.aus - a.t.aus) || (TYPE_ORDER.indexOf(a.t.type) - TYPE_ORDER.indexOf(b.t.type)) || a.t.name.localeCompare(b.t.name));
       $("#count").textContent = list.length + " meetings · " + fmtDate(data.date, true) + (data.date === data.today ? " (today)" : "");
@@ -2656,6 +2679,7 @@
       box.classList.remove("hidden");
     }
     setInterval(() => data && nextUp(), 20000);
+    state = myStatesButton();
     $$("#states button").forEach((b) => b.onclick = () => { $$("#states button").forEach((x) => x.classList.toggle("active", x === b)); state = b.dataset.state; render(); bestFilter(state); });
     $("#q").oninput = () => data && render();
     $("#date").onchange = () => load($("#date").value);
@@ -3186,7 +3210,8 @@
   // ---- the Jockeys & Trainers landing page: who's hot (last 50 / last 150 / 12 months), by state and metro / non-metro,
   // and the best jockey-trainer combinations (any track, or at each track) over 12 months
   async function jtBoards(box) {
-    const S = { who: qs("who") === "trainer" ? "trainer" : "jockey", state: qs("state") || "ALL", region: qs("region") || "all", win: qs("win") || "l50",
+    const MYST = (() => { const P = getPrefs(); return P.states.length === 1 ? P.states[0] : ""; })();
+    const S = { who: qs("who") === "trainer" ? "trainer" : "jockey", state: qs("state") || MYST || "ALL", region: qs("region") || "all", win: qs("win") || "l50",
       cstate: qs("cstate") || "ALL", cat: qs("cat") === "1", cmin: 15, fstate: qs("fstate") || "ALL", fmin: 10,
       board: ["hot", "track", "combos", "firstup", "suspended"].includes(qs("board")) ? qs("board") : "hot", sstate: qs("sstate") || "ALL",
       tk: (qs("tk") || "").toUpperCase(), tper: qs("tper") === "24" ? "24" : "12", tmin: 5, twho: ["jockey", "trainer", "combo"].includes(qs("twho")) ? qs("twho") : "jockey" };
@@ -4970,6 +4995,28 @@
     if (await settleBets(bets)) draw();
   };
 
+  pages["account"] = async function () {
+    const box = $("#acct"); await syncPrefs();
+    const draw = () => { const P = getPrefs(), me = store.get(EMAIL);
+      const chk = (grp, v, on, label) => `<label class="acchk"><input type="checkbox" data-g="${grp}" value="${esc(v)}"${on ? " checked" : ""}> ${esc(label || v)}</label>`;
+      box.innerHTML = `<section class="panel"><div class="panelhead">Your account</div><div class="pad">${loggedIn() ? `Signed in as <b>${esc(me || "you")}</b>. Your settings are saved with your account, so they follow you to every device. <button class="filter small" id="acout">Sign out</button>`
+          : `You're not signed in. Settings below are saved in this browser; <a href="blackbook.html">sign in or create an account</a> to keep them on every device.`}</div></section>
+        <section class="panel"><div class="panelhead">Which meetings do you want?</div><div class="pad">
+          <p class="mini">Tick the states you follow. Leave them all unticked for every state. The Form Guide and Trials pages then open on <b>⭐ My meetings</b> (you can still click All meetings any time).</p>
+          <div class="acrow"><b>States</b> ${AU_STATES.map((x) => chk("states", x, P.states.includes(x))).join("")}</div>
+          <div class="acrow"><b>Meetings</b> ${MTYPES.map((x) => chk("types", x, P.types.includes(x))).join("")} <span class="mini">(none ticked = all)</span></div>
+          <div class="acrow"><b>Overseas</b> ${chk("hk", "1", P.hk !== false, "Hong Kong")}${chk("intl", "1", P.intl !== false, "Other international")}</div>
+          <p class="mini">With one state ticked, Jockeys &amp; Trainers also opens on that state.</p>
+          <p><button class="primary" id="acsave">Save settings</button> <button class="filter" id="acclear">Show everything</button> <span id="acmsg" class="mini"></span></p></div></section>`;
+      const read = () => ({ states: $$("input[data-g=states]:checked", box).map((x) => x.value), types: $$("input[data-g=types]:checked", box).map((x) => x.value),
+        hk: !!$("input[data-g=hk]", box).checked, intl: !!$("input[data-g=intl]", box).checked });
+      $("#acsave").onclick = async () => { await savePrefs(read()); $("#acmsg").textContent = loggedIn() ? "Saved to your account." : "Saved in this browser."; };
+      $("#acclear").onclick = async () => { await savePrefs({ states: [], types: [], hk: true, intl: true }); draw(); $("#acmsg").textContent = "Showing everything."; };
+      const out = $("#acout"); if (out) out.onclick = async () => { await api("/api/auth/logout", "POST").catch(() => {}); store.set(TOKEN, ""); store.set(EMAIL, ""); draw(); };
+    };
+    draw();
+  };
+
   pages["blackbook"] = async function () {
     horseSearch($("#search"), $("#suggest"), (h) => { const b = book(); b[h] ??= { note: "", added: todayISO() }; saveBook(b); $("#search").value = ""; render(); });
 
@@ -5115,6 +5162,7 @@
     await Promise.race([syncBook(), new Promise((r) => setTimeout(r, 3000))]);
     accountUI();                                        // in case the sign-in had expired
     if (/^[0-9a-f]{64}$/i.test(resetToken)) signIn("reset");   // arrived from a password-reset email
+    syncPrefs().catch(() => {});
     const p = document.body.dataset.page;
     if (pages[p]) pages[p]().catch((e) => console.error(e));
     if (!["racebook", "silks", "simtest", "privacy"].includes(p)) resultsTicker();
