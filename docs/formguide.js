@@ -69,8 +69,14 @@
   async function get(path) {
     const r = await fetch(API + path);
     if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || "HTTP " + r.status);
-    return JSON.parse(await r.text(), (k, v) => (k === "jockey" || k === "trainer") && typeof v === "string" ? personName(unent(v)) : unent(v));
+    return JSON.parse(await r.text(), (k, v) => typeof v !== "string" ? v : (k === "jockey" || k === "trainer") ? personName(unent(v))
+      : HORSEKEYS.has(k) ? fixHorseCase(unent(v)) : k === "race_name" ? fixRaceAcr(unent(v)) : unent(v));
   }
+  // a few capitals that go wrong in the source data: "Amelia'S Affair" -> "Amelia's Affair"; "Tab Plate" -> "TAB Plate"
+  const HORSEKEYS = new Set(["horse", "horse_name", "sire", "dam", "dam_sire", "winner"]);
+  const fixHorseCase = (v) => v.replace(/([A-Za-z])(['’])S\b/g, "$1$2s");
+  const ACR = { tab: "TAB", atc: "ATC", vrc: "VRC", mrc: "MRC", qtc: "QTC", brc: "BRC", ajc: "AJC", sajc: "SAJC", watc: "WATC", rsl: "RSL", wfa: "WFA", swp: "SWP", sw: "SW", rsn: "RSN", tabtouch: "TABtouch", bm: "BM" };
+  const fixRaceAcr = (v) => /[a-z]/.test(v) ? v.replace(/\b(Tabtouch|Tab|Atc|Vrc|Mrc|Qtc|Brc|Ajc|Sajc|Watc|Rsl|Wfa|Swp|Rsn)\b/g, (m) => ACR[m.toLowerCase()] || m).replace(/\bBm(\d+)\b/g, "BM$1") : v;
 
   // ------------------------------------------------------------ tracks, horses, races
   const TRACKS = window.TRACKS || {};
@@ -196,7 +202,7 @@
   const SMALL = new Set(["of", "the", "and", "at", "in", "for", "on", "by", "to", "a", "de", "du", "la", "le"]);
   function raceName(v) {
     const t = fixGarbled(String(v || "").trim());
-    if (!t || /[a-z]/.test(t)) return t;                  // already in normal case
+    if (!t || /[a-z]/.test(t)) return fixRaceAcr(t);      // already in normal case (bar a few acronyms)
     return t.split(/(\s+|-|\/)/).map((w, i) => {
       if (/^(\s+|-|\/)$/.test(w) || !w) return w;
       if (WORDS[w]) return WORDS[w];
