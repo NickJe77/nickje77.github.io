@@ -1404,8 +1404,8 @@
     const cw = isClockwise(r0), straight = euDir(r0) === "S";
     const OUR = ourMap(live, history, today), ACT = upcoming ? null : actualMap(live);
     const saved = loadMaps()[key] || {};
-    // My Map starts empty: every horse waits in the box below the map until it's dragged on
-    let mine = saved.v2 && saved.map ? JSON.parse(JSON.stringify(saved.map)) : {};
+    // My Map starts as a copy of Our Map: move the ones you see differently (Clear empties it to place every horse yourself)
+    let mine = saved.v2 && saved.map && Object.keys(saved.map).length ? JSON.parse(JSON.stringify(saved.map)) : JSON.parse(JSON.stringify(OUR.map));
     Object.keys(mine).forEach((k) => { if (!byKey[k]) delete mine[k]; });
     let myPace = saved.v2 && saved.pace || "", day = saved.v2 && saved.day || { spot: "none", lane: "none", k: 1 };
     let view = saved.v2 && saved.view || "our", pat, lastRun = {}, pats = {};
@@ -1458,7 +1458,7 @@
             ${[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, "syn"].map((v) => `<option value="${v}"${myTC !== null && String(myTC) === String(v) ? " selected" : ""}>My rating: ${tcLabel(v)}</option>`).join("")}</select></label>
           <span class="mini">${leaders.length ? `on the speed: ${leaders.map((r) => esc((r.number ? r.number + ". " : "") + r.horse)).join(", ")}` : ""}</span>
           <span style="flex:1"></span>
-          ${view === "my" ? `<span class="mini">Pace:</span>${PACES.map((x) => `<button class="filter small ${x === myPace ? "active" : ""}" data-pace="${x}">${x}</button>`).join("")}<button data-copy title="Put every horse where Our Map has it, then move them">Copy Our Map</button><button data-reset title="Every horse back in the box">Clear</button>` : ""}
+          ${view === "my" ? `<span class="mini">Pace:</span>${PACES.map((x) => `<button class="filter small ${x === myPace ? "active" : ""}" data-pace="${x}">${x}</button>`).join("")}<button data-copy title="Put every horse back where Our Map has it">Reset to Our Map</button><button data-reset title="Every horse back in the box, to place them all yourself">Clear</button>` : ""}
         </div>
         ${view === "my" ? `<div class="maptools mini">Your read of the track today:
           ${opt("spot", day.spot, [["none", "Playing fair"], ["leaders", "Leaders favoured"], ["back", "Swoopers favoured"]])}
@@ -1494,7 +1494,7 @@
         <div class="smap ${cw ? "cw" : "acw"}"><div class="slanes" data-smap>${LANES.map((l, i) => `<div class="slane" style="top:${i * 25}%"><span>${l}</span></div>`).join("")}${chips}</div><div class="sticks">${ticks}</div></div>
         <p class="pad note" style="padding-top:0">${view === "our" ? "Our Map: from where each horse has settled in its last 10 runs (allowing for its barrier each time) and today's barrier. Horses side by side: lowest barrier on the rail. Faded = no settling data yet. Hover a horse for its settling history."
           : view === "act" ? "Where they actually were at the 800m (or 400m), and where they finished. Lanes aren't in the data: side-by-side horses are shown by barrier."
-          : "My Map: drag each horse from the box onto the map: across = lengths off the lead, down = how wide. Drag one back to the box to take it off. Copy Our Map to start from ours. Saved in this browser."}</p>`;
+          : "My Map: it starts as a copy of Our Map, so just drag the horses you see differently: across = lengths off the lead, down = how wide. Reset to Our Map puts them all back; Clear empties it to place every horse yourself. Saved in this browser."}</p>`;
       if (edit) {
         // the box: horses not on the map yet, in number order
         const left = live.filter((r) => !mine[r.horse_key]).sort((a, b) => (num(a.number) || 99) - (num(b.number) || 99));
