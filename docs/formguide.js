@@ -2133,7 +2133,7 @@
   const aeiOf = (prior, r) => { const to = r && r.date ? r.date : todayISO(), from = new Date(Date.parse(to) - 365 * 864e5).toISOString().slice(0, 10);
     const L = (prior || []).filter((h) => h.date >= from && h.date < to && pos(h)); if (!L.length) return null;
     const won = L.reduce((a, h) => a + (Number(String(h.prize_money || "").replace(/[$,]/g, "")) || 0), 0); return { v: Math.round(won / L.length), n: L.length, won }; };
-  const aeiTd = (prior, r) => { const a = aeiOf(prior, r); return a ? `<td data-aei="${a.v}" title="$${a.won.toLocaleString()} from ${a.n} start${a.n === 1 ? "" : "s"} in the last 12 months">$${a.v >= 1000 ? (a.v / 1000).toFixed(a.v >= 10000 ? 0 : 1) + "k" : a.v}</td>` : `<td data-aei="-1" class="mini">—</td>`; };
+  const aeiTd = (prior, r) => { const a = aeiOf(prior, r); return a ? `<td data-aei="${a.v}" title="$${a.won.toLocaleString()} from ${a.n} start${a.n === 1 ? "" : "s"} in the last 12 months ($ thousands per start)">$${(a.v / 1000).toFixed(a.v >= 10000 ? 0 : a.v >= 1000 ? 1 : 2)}k</td>` : `<td data-aei="-1" class="mini">—</td>`; };
   // race book: click AEI to sort the field high to low (again for low to high)
   document.addEventListener("click", (e) => { const th = e.target.closest && e.target.closest("th.aeith"); if (!th) return;
     const tb = th.closest("table").tBodies[0], col = [...th.parentNode.children].indexOf(th), dir = th.dataset.d === "1" ? -1 : 1; th.dataset.d = dir === 1 ? "1" : "-1";
@@ -4699,6 +4699,19 @@
     // (a run or trial with no track rating recorded is left out once a filter is on)
     const goOk = (h) => { if (GO === "all") return true; const v = tcOfRun(h); if (v === "syn") return GO === "syn" || GO === "dry5syn"; if (typeof v !== "number") return false;
       return GO === "dry5" || GO === "dry5syn" ? v <= 5 : GO === "wet" ? v >= 5 : GO === "soft" ? v >= 5 && v <= 7 : GO === "heavy" ? v >= 8 : false; };
+    // distance: within 10% or 20% of today's trip (a 2400m race: 1920m to 2880m at 20%); tracks: this one, metro, or non-metro (no picnics)
+    let DI = qs("dist"); try { DI = DI || localStorage.getItem("fg_rb_dist") || "all"; } catch (e) { DI = DI || "all"; }
+    DI = ["all", "10", "20"].includes(DI) ? DI : "all";
+    let TK = qs("tracks"); try { TK = TK || localStorage.getItem("fg_rb_tracks") || "all"; } catch (e) { TK = TK || "all"; }
+    TK = ["all", "here", "metro", "nonmetro"].includes(TK) ? TK : "all";
+    const runOk = (h, r) => { if (!goOk(h)) return false;
+      if (DI !== "all") { const d = num(h.distance), D = num(r.distance), f = Number(DI) / 100; if (!d || !D || d < D * (1 - f) || d > D * (1 + f)) return false; }
+      if (TK !== "all") { const ht = track(h.track, h), rt = track(r.track, r);
+        if (TK === "here" && nameKey(ht.name) !== nameKey(rt.name)) return false;
+        if (TK === "metro" && ht.type !== "Metro") return false;
+        if (TK === "nonmetro" && (!ht.aus || ht.type === "Metro" || ht.type === "Picnic")) return false; }
+      return true; };
+    const FILTERED = GO !== "all" || DI !== "all" || TK !== "all";
     // today's racebook keeps itself up to date: redrawn whenever a race is run anywhere (Form Out can change) or at this
     // meeting. With 20 runs or the whole career that's a lot to look up, so then only for this meeting's own races.
     if (t && d && d >= todayISO()) liveWatch(t, d, () => pages["racebook"](), NR <= 10);
@@ -4714,7 +4727,13 @@
         .map(([v, l]) => `<option value="${v}" ${v === GO ? "selected" : ""}>${l}</option>`).join("")}</select></label> `);
       $("#rbgo").onchange = (ev) => { const v = ev.target.value; try { localStorage.setItem("fg_rb_going", v); } catch (e) {}
         const u = new URL(location.href); u.searchParams.set("going", v); history.replaceState(null, "", u); $("#racebook").innerHTML = '<p class="note pad">Loading the racebook…</p>'; pages["racebook"](); };
-      $("#rbgo").closest("label").insertAdjacentHTML("afterend", `<label class="mini rbruns" title="Write the Winners Out and meeting-times details under each run, so they print">Pop-up details <select id="rbpops"><option value="no" ${pp !== "yes" ? "selected" : ""}>Screen only</option><option value="yes" ${pp === "yes" ? "selected" : ""}>Show &amp; print</option></select></label> `);
+      $("#rbgo").closest("label").insertAdjacentHTML("afterend", `<label class="mini rbruns" title="Only runs near today's distance: 20% of a 2400m race is 1920m to 2880m">Distance <select id="rbdi">${[["all", "Any"], ["10", "Within 10%"], ["20", "Within 20%"]]
+        .map(([v, l]) => `<option value="${v}" ${v === DI ? "selected" : ""}>${l}</option>`).join("")}</select></label> <label class="mini rbruns" title="Only runs at this track, at metro tracks, or at non-metro tracks (picnics left out)">Tracks <select id="rbtk">${[["all", "Any"], ["here", "This track only"], ["metro", "Metro only"], ["nonmetro", "Non-metro (no picnics)"]]
+        .map(([v, l]) => `<option value="${v}" ${v === TK ? "selected" : ""}>${l}</option>`).join("")}</select></label> `);
+      for (const [id, key, param] of [["#rbdi", "fg_rb_dist", "dist"], ["#rbtk", "fg_rb_tracks", "tracks"]])
+        $(id).onchange = (ev) => { const v = ev.target.value; try { localStorage.setItem(key, v); } catch (e) {}
+          const u = new URL(location.href); u.searchParams.set(param, v); history.replaceState(null, "", u); $("#racebook").innerHTML = '<p class="note pad">Loading the racebook…</p>'; pages["racebook"](); };
+      $("#rbtk").closest("label").insertAdjacentHTML("afterend", `<label class="mini rbruns" title="Write the Winners Out and meeting-times details under each run, so they print">Pop-up details <select id="rbpops"><option value="no" ${pp !== "yes" ? "selected" : ""}>Screen only</option><option value="yes" ${pp === "yes" ? "selected" : ""}>Show &amp; print</option></select></label> `);
       $("#rbpops").onchange = (ev) => { const v = ev.target.value; try { localStorage.setItem("fg_rb_pops", v); } catch (e) {}
         const u = new URL(location.href); u.searchParams.set("pops", v); history.replaceState(null, "", u); $("#racebook").innerHTML = '<p class="note pad">Loading the racebook…</p>'; pages["racebook"](); };
       $("#rbtri").onchange = (ev) => { const v = ev.target.value; try { localStorage.setItem("fg_rb_trials", v); } catch (e) {}
@@ -4742,11 +4761,11 @@
     $("#rbsub").textContent = [fmtDate(d, true), tr.state, tr.type, goingLabel(card.runs[0] || {})].filter((x) => x && x !== "—").join(" · ");
     const settled = await get(`/api/settled?tracks=${encodeURIComponent(sameTrackCodes(t, card.runs[0]).join(","))}&dists=${[...new Set(card.runs.map((r) => num(r.distance)).filter(Boolean))].join(",")}`).catch(() => ({}));
     // average times for every track in the runners' last 5 starts (asked for 60 tracks at a time)
-    const trs = [...new Set(card.runs.flatMap((r) => (card.history[r.horse_key] || []).filter(goOk).slice(0, NR).map((h) => String(h.track).toUpperCase())))];
+    const trs = [...new Set(card.runs.flatMap((r) => (card.history[r.horse_key] || []).filter((h) => runOk(h, r)).slice(0, NR).map((h) => String(h.track).toUpperCase())))];
     const avgs = Object.assign({}, ...(await Promise.all(Array.from({ length: Math.ceil(trs.length / 60) }, (_, i) =>
       get("/api/avgtimes?tracks=" + encodeURIComponent(trs.slice(i * 60, i * 60 + 60).join(","))).catch(() => ({}))))));
     // who won each of the runners' last 5 starts (or ran 2nd behind them), and the stewards' comment on them
-    const wanted = card.runs.flatMap((r) => (card.history[r.horse_key] || []).filter(goOk).slice(0, NR).map((h) => [h.track, h.date, h.race, r.horse_key]));
+    const wanted = card.runs.flatMap((r) => (card.history[r.horse_key] || []).filter((h) => runOk(h, r)).slice(0, NR).map((h) => [h.track, h.date, h.race, r.horse_key]));
     let EX = {};
     // (asked 700 runs at a time: the server takes up to 800 in one go)
     for (let i = 0; i < wanted.length; i += 700) {
@@ -4888,12 +4907,12 @@
           if (scr) return `<div class="rbrunner scr"><span class="rbnum">${esc(r.number || "")}</span> <s>${esc(r.horse)}</s> <span class="mini">scratched</span></div>`;
           const gd = (g) => rec(record(prior.filter((h) => going(h) === g)));
           // the trials between (and since) the starts shown; all of them when the whole career is shown
-          const shown = prior.filter(goOk).slice(0, NR), from = shown.length >= NR && shown.length ? shown[shown.length - 1].date : "0000";
-          const tr = (TRI[r.horse_key] || []).filter((t) => t.date >= from && goOk(t));      // trials and jump-outs follow the track rating too
+          const shown = prior.filter((h) => runOk(h, r)).slice(0, NR), from = shown.length >= NR && shown.length ? shown[shown.length - 1].date : "0000";
+          const tr = (TRI[r.horse_key] || []).filter((t) => t.date >= from && runOk(t, r));      // trials and jump-outs follow the track rating too
           const rows = [...shown.map((h) => ({ h })), ...tr.map((t) => ({ t }))].sort((a, b) => String((b.h || b.t).date).localeCompare(String((a.h || a.t).date)));
           // a line across the form between preparations: 60+ days off; a double line for a long spell (more than 180 days)
           let above = null;
-          const brk = (h) => { const d0 = above; above = h.date; if (!d0 || GO !== "all") return ""; const g = days(h.date, d0);
+          const brk = (h) => { const d0 = above; above = h.date; if (!d0 || FILTERED) return ""; const g = days(h.date, d0);
             return g >= 60 ? `<tr class="rbbreak${g > 180 ? " long" : ""}"><td colspan="17"><span>${g} days${g > 180 ? " · long spell" : " · spell"}</span></td></tr>` : ""; };
           const last3 = rows.map(({ h, t }) => { if (t) return trialRow(t, r); const e = exOf(h), other = pos(h) === 1 ? e.second : e.first, cm = (e.stewards || {})[r.horse_key];
             return brk(h) + `<tr><td class="${["", "p1", "p2", "p3"][pos(h)] || ""}"><b>${posLabel(h)}</b>${h.starters ? "/" + esc(h.starters) : ""}</td><td><a class="rblink" href="${raceURL(h)}" title="Open that race">${SAMEB(sameTrk(h, r), esc(track(h.track, h).name))}</a></td><td><a class="rblink" href="${raceURL(h)}" title="Open that race">${fmtDate(h.date)}</a></td><td>${SAMEB(sameDist(h, r), dash(h.distance) + "m")}</td>
