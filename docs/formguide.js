@@ -64,7 +64,9 @@
       return w.join(" ");
     };
     const t = String(v || "").split(/(\s*&\s*|\s+and\s+|\s*\/\s*)/).map((x, i) => i % 2 ? x : one(x)).join("");
-    return /[a-z]/.test(t) ? t : t.toLowerCase().replace(/(^|[\s'&-])([a-z])/g, (m, p, c) => p + c.toUpperCase());
+    const out = /[a-z]/.test(t) ? t : t.toLowerCase().replace(/(^|[\s'&-])([a-z])/g, (m, p, c) => p + c.toUpperCase());
+    // an apprentice's claim in brackets: "Bella Youngberry A2" / "(A2)" -> "Bella Youngberry (a2)"
+    return out.replace(/\s+\(?\s*a\s*(\d(?:\.\d)?)\s*\)?\s*$/i, " (a$1)");
   }
   async function get(path) {
     const r = await fetch(API + path);
