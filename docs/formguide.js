@@ -526,6 +526,12 @@
     const s = t(r && r.sire), d = t(r && r.dam); return s && d ? s + "|" + d : ""; };
   function sameHorse(runs, ref) {
     if (!runs || !runs.length || !ref) return runs || [];
+    // a renamed horse (Arctic Ambition (NZ), late Sabatini (NZ)): its old-name runs are its own; anything else under the
+    // name only counts with the same trainer (a namesake in Ireland is someone else)
+    const ren = runs.filter((r) => r.aka && r.renamed);
+    if (ren.length) { const tk = new Set(trainerKeys(ref.trainer)), rest = runs.filter((r) => !(r.aka && r.renamed));
+      const mineToo = rest.filter((r) => trainerKeys(r.trainer).some((k) => tk.has(k)));
+      return [...ren, ...mineToo].sort((a, b) => String(b.date).localeCompare(String(a.date))); }
     // breeding first: when we know whose foal this runner is, any run by a horse with a different sire and dam is another
     // horse, whatever the name, trainer or dates say. Runs with no breeding go on to the checks below
     const refId = breedId(ref) || (() => { const rg0 = regionOf(ref), own = runs.filter((r) => regionOf(r) === rg0 && breedId(r) && trainerKeys(r.trainer).some((k) => trainerKeys(ref.trainer).includes(k)));
