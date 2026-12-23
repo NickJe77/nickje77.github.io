@@ -644,7 +644,8 @@
       // starts under its other name (Hong Kong renames) were matched on the server: keep them out of the namesake check
       const aka = h.filter((x) => x.aka), own = sameHorse(h.filter((x) => !x.aka), r);
       if (aka.length) AKA[r.horse_key] = [...new Set(aka.map((x) => x.horse_key))];
-      if (aka.length) AKANAME[r.horse_key] = aka[0].horse;
+      // a rename (Arctic Ambition, late Sabatini) carries its old name in aka; a Hong Kong rename carries it as the horse
+      if (aka.length) AKANAME[r.horse_key] = aka[0].renamed ? aka[0].aka : aka[0].horse;
       card.history[r.horse_key] = aka.length ? [...own, ...aka].sort((a, b) => b.date.localeCompare(a.date)) : own; }); return card; };
   const AKA = {}, AKANAME = {};
   // a Hong Kong track (Sha Tin, Happy Valley): raced on like an Australian meeting here, with rail and running positions
