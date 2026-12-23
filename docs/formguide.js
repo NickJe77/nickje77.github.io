@@ -357,12 +357,14 @@
     // had won before the other ran in a maiden (Chancellor: a four-time winner in England, a maiden here)
     const info = Object.fromEntries(keys.map((k) => { const rs = units[k];
       const w = rs.filter((r) => pos(r) === 1).map((r) => r.date).sort()[0] || null;
-      return [k, { br: new Set(rs.map(breedId).filter(Boolean)), won: w, mdn: rs.filter((r) => /maiden|\bmdn\b/i.test(`${r.class || ""} ${r.race_name || ""}`)).map((r) => r.date) }]; }));
-    const clash = (x, y) => (x.br.size && y.br.size && ![...x.br].some((v) => y.br.has(v)))
+      return [k, { br: new Set(rs.map(breedId).filter(Boolean)), fy: new Set(rs.map((r) => { try { return foalYear(r); } catch (e) { return null; } }).filter(Boolean)), won: w, mdn: rs.filter((r) => /maiden|\bmdn\b/i.test(`${r.class || ""} ${r.race_name || ""}`)).map((r) => r.date) }]; }));
+    // born in different years (more than a year apart, allowing for northern / southern birthdays) = two horses
+    const fyClash = (x, y) => x.fy.size && y.fy.size && ![...x.fy].some((a) => [...y.fy].some((b) => Math.abs(a - b) <= 1));
+    const clash = (x, y) => (x.br.size && y.br.size && ![...x.br].some((v) => y.br.has(v))) || fyClash(x, y)
       || (x.won && y.mdn.some((d) => d > x.won)) || (y.won && x.mdn.some((d) => d > y.won));
     const join = (a, b) => { a = find(a); b = find(b); if (a === b || (bred[a] && bred[b] && bred[a] !== bred[b]) || clash(info[a], info[b])) return false;
       parent[b] = a; bred[a] ||= bred[b];
-      const A = info[a], B = info[b]; B.br.forEach((v) => A.br.add(v)); A.won = [A.won, B.won].filter(Boolean).sort()[0] || null; A.mdn.push(...B.mdn);
+      const A = info[a], B = info[b]; B.br.forEach((v) => A.br.add(v)); B.fy.forEach((v) => A.fy.add(v)); A.won = [A.won, B.won].filter(Boolean).sort()[0] || null; A.mdn.push(...B.mdn);
       return true; };
     // the same trainer (or partner) anywhere = the same horse (an Irish raider in Melbourne)
     const byTrainer = {};
@@ -536,10 +538,19 @@
     // horse, whatever the name, trainer or dates say. Runs with no breeding go on to the checks below
     const refId = breedId(ref) || (() => { const rg0 = regionOf(ref), own = runs.filter((r) => regionOf(r) === rg0 && breedId(r) && trainerKeys(r.trainer).some((k) => trainerKeys(ref.trainer).includes(k)));
       return own.length ? breedId(own[0]) : ""; })();
+    // year of birth: a run by a horse born in a different year is another horse (Parvenu in Australia vs Parvenu in Japan)
+    const fyOf = (r) => { try { return foalYear(r) || null; } catch (e) { return null; } };
+    const fyRef = fyOf(ref);
     if (refId) {
       const mine = runs.filter((r) => breedId(r) === refId), rest = runs.filter((r) => !breedId(r));
-      if (!rest.length) return mine;
-      runs = [...mine, ...rest].sort((a, b) => b.date.localeCompare(a.date));
+      // runs with no breeding: only by a horse born the same year (a year's leeway for northern / southern birthdays)
+      const fy = fyRef || (mine.map(fyOf).find(Boolean) || null);
+      const restOk = rest.filter((r) => !fy || !fyOf(r) || Math.abs(fyOf(r) - fy) <= 1);
+      if (!restOk.length) return mine;
+      runs = [...mine, ...restOk].sort((a, b) => b.date.localeCompare(a.date));
+    } else if (fyRef) {
+      runs = runs.filter((r) => !fyOf(r) || Math.abs(fyOf(r) - fyRef) <= 1);
+      if (!runs.length) return [];
     }
     const gs = horseGroups(runs);
     const tk = new Set(trainerKeys(ref.trainer)), rg = regionOf(ref), when = ref.date || todayISO();
