@@ -5127,11 +5127,6 @@
         <div class="qgrid pad">${d.day.map(dcard).join("")}</div></section>` : ""}
       ${(d.blinkSires || []).length ? tbl("Best sires with blinkers on first time", "Their progeny with blinkers on for the first time, 15+ runs, best strike rate first.", d.blinkSires, ["Sire", "Runs", "Wins", "Win %", "Placed %", "ROI"],
           (x) => `<tr><td class="name">${esc(x.sire)}</td><td>${x.n}</td><td>${x.w}</td><td><b>${pc(x.w, x.n)}</b></td><td>${pc(x.p, x.n)}</td><td class="${x.roi > 0 ? "l6up" : x.roi < 0 ? "l6down" : ""}">${x.roi === null ? "—" : (x.roi > 0 ? "+" : "") + x.roi + "%"}</td></tr>`) : ""}
-      <div class="qtwo">${tbl("Longest losing runs still going", "Racing in the last 90 days and still chasing a win (since " + esc(fmtDate(d.from)) + ").", d.streak || [], ["Horse", "Starts without a win", "Last win", "Last start"],
-          (x) => `<tr><td class="name"><a href="${horseURL(x.horse)}">${esc(x.horse)}</a></td><td><b>${x.n}</b></td><td>${x.last_win ? esc(fmtDate(x.last_win)) : "never (in our records)"}</td><td>${esc(fmtDate(x.last))}</td></tr>`)}
-        ${tbl("Most wins in the last 12 months", "", d.wins || [], ["Horse", "Wins"], (x) => `<tr><td class="name"><a href="${horseURL(x.horse)}">${esc(x.horse)}</a></td><td><b>${x.w}</b></td></tr>`)}
-        ${tbl("Longest-priced winners in the last 12 months", "", d.longest || [], ["Horse", "SP", "Where"], (x) => `<tr><td class="name"><a href="${horseURL(x.horse)}">${esc(x.horse)}</a></td><td><b>${esc(x.sp)}</b></td><td><a href="${raceURL(x)}">${esc(track(x.track).name)} R${esc(x.race)} · ${esc(fmtDate(x.date))}</a></td></tr>`)}
-</div>
       <p class="note pad">Worked out once a day. ROI = profit or loss from $1 on every horse at its starting price next start.</p>`;
   };
 
