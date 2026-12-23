@@ -398,6 +398,18 @@
       const fa = foalOf(runsIn(a)), fb = foalOf(runsIn(b));
       return !(fa && fb && Math.abs(fa - fb) > 1);
     };
+    // two stables taking turns with one horse in the same country (Cosmic Crusader: Grantham in Perth, Leek for each
+    // Melbourne spring, back to Grantham): never two runs within 14 days of each other across the two, the same country,
+    // and ages that agree. Two namesakes racing in one country at once would have runs closer together than that
+    const turns = (a, b) => {
+      const A = runsIn(a), B = runsIn(b);
+      if (!A.length || !B.length) return false;
+      const ca = new Set(A.map(countryOf)), cb = new Set(B.map(countryOf));
+      if (ca.size !== 1 || cb.size !== 1 || [...ca][0] !== [...cb][0]) return false;
+      const fa = foalOf(A), fb = foalOf(B);
+      if (fa && fb && Math.abs(fa - fb) > 1) return false;
+      return !A.some((x) => B.some((y) => Math.abs(days(x.date, y.date)) < 14));
+    };
     const byRegion = {};
     keys.forEach((k) => (byRegion[k.split("|")[0]] ||= new Set()).add(find(k)));
     Object.values(byRegion).forEach((set) => {
@@ -418,7 +430,7 @@
               && !live.some((C, n) => n !== i && n !== j && C.s[0] < B.s[0] && C.s[1] > A.s[1] && sameAge(C))) { if (join(A.k, B.k)) changed = true; }
           // a stint with another stable that sits in a break between A's runs, then back to A (Grantham -> Leek for a
           // Melbourne spring -> Grantham): A never raced while B did, and the ages agree -> same horse
-          else if (nested(A.k, B.k) || nested(B.k, A.k)) { if (join(A.k, B.k)) changed = true; }
+          else if (nested(A.k, B.k) || nested(B.k, A.k) || turns(A.k, B.k)) { if (join(A.k, B.k)) changed = true; }
         }
       }
       // runs with no trainer go with the biggest group in that region
