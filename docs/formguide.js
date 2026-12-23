@@ -134,7 +134,9 @@
   }
   // the same track under two codes (MVAL / M V) counts as one track in a horse's record
   const sameTrack = (a, b) => a === b || (!!a && !!b && nameKey(track(a).name) === nameKey(track(b).name) && track(a).aus === track(b).aus);
-  const fmtTime = (iso) => !iso ? "" : new Date(iso).toLocaleTimeString("en-AU", { timeZone: "Australia/Melbourne", hour: "numeric", minute: "2-digit" });
+  // (a start time of exactly midnight is a placeholder before the real times are set: shown as blank, not "12:00 am")
+  const fmtTime = (iso) => { if (!iso) return ""; const t = new Date(iso).toLocaleTimeString("en-AU", { timeZone: "Australia/Melbourne", hour: "numeric", minute: "2-digit" });
+    return /^12:00\s*am$/i.test(t.replace(/\u202f/g, " ")) ? "" : t; };
   const isScr = (r) => Number(r.scratched) === 1;
   const wt = (r) => r.weight ? r.weight + (r.claim && r.claim !== "0" ? ` <span class="mini">(a${esc(r.claim)})</span>` : "") : "—";
   const horseKey = (n) => String(n || "").normalize("NFKD").replace(/[̀-ͯ]/g, "").toLowerCase().trim()
