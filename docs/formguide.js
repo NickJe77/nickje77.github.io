@@ -5046,6 +5046,34 @@
     if (await settleBets(bets)) draw();
   };
 
+  pages["quirky"] = async function () {
+    const box = $("#quirky"); box.innerHTML = `<p class="note pad">Adding up three years of racing… (the first look of the day takes a little while)</p>`;
+    let d; try { d = await get("/api/quirky"); } catch (e) { box.innerHTML = `<p class="note pad">Still working these out. Try again in a minute.</p>`; return; }
+    if (!d || !d.stats) { box.innerHTML = `<p class="note pad">${esc((d && d.error) || "Not ready yet.")}</p>`; return; }
+    const base = d.stats.find((x) => x.id === "all"), bw = base && base.n ? base.w / base.n : 0;
+    const pc = (a, b) => b ? (100 * a / b).toFixed(1) + "%" : "—";
+    const card = (x) => { const wr = x.n ? x.w / x.n : 0, lift = bw ? wr / bw : 0;
+      return `<div class="qcard ${x.id === "all" ? "base" : lift >= 1.4 ? "up" : lift <= 0.8 ? "down" : ""}"><div class="qtitle">${esc(x.title)}</div><div class="mini">${esc(x.about)}</div>
+        <div class="qbig">${pc(x.w, x.n)}<small> win next start</small></div>
+        <div class="qrow"><span>Placed <b>${pc(x.p, x.n)}</b></span><span>Avg SP <b>${x.sp ? "$" + x.sp.toFixed(1) : "—"}</b></span><span title="Level stakes, $1 on each at SP next start">ROI <b class="${x.roi > 0 ? "l6up" : x.roi < 0 ? "l6down" : ""}">${x.roi === null ? "—" : (x.roi > 0 ? "+" : "") + x.roi + "%"}</b></span></div>
+        <div class="mini">${x.n.toLocaleString()} horses${x.id !== "all" && bw ? ` · ${lift.toFixed(1)}× the usual strike rate` : ""}</div></div>`; };
+    const S = d.same || {}, tbl = (title, about, rows, head, f) => `<section class="panel"><div class="panelhead">${title}</div><p class="mini pad" style="padding-bottom:0">${about}</p><div class="tablewrap"><table class="rtable"><thead><tr>${head.map((h) => `<th>${h}</th>`).join("")}</tr></thead><tbody>${rows.map(f).join("") || `<tr><td>—</td></tr>`}</tbody></table></div></section>`;
+    box.innerHTML = `<section class="panel"><div class="panelhead">How they go next start</div><p class="mini pad" style="padding-bottom:0">Every Australian race since ${esc(fmtDate(d.from))}. Each card: horses that did something at one start, and how they went at their very next start. Green = clearly better than the usual runner, red = worse.</p>
+        <div class="qgrid pad">${d.stats.map(card).join("")}</div></section>
+      <section class="panel"><div class="panelhead">On the day</div><div class="qgrid pad">
+        <div class="qcard"><div class="qtitle">Favourites</div><div class="qbig">${pc(S.fw, S.fn)}<small> win</small></div><div class="mini">${(S.fn || 0).toLocaleString()} favourites</div></div>
+        <div class="qcard"><div class="qtitle">$1.50 or shorter favourites</div><div class="qbig">${pc(S.sw, S.sn)}<small> win</small></div><div class="mini">${(S.sn || 0).toLocaleString()} odds-on shots · one in ${S.sn && S.sn > S.sw ? (S.sn / Math.max(1, S.sn - S.sw)).toFixed(1) : "—"} gets beaten</div></div>
+        <div class="qcard"><div class="qtitle">Backing up within 7 days</div><div class="qbig">${pc(S.bw, S.bn)}<small> win</small></div><div class="mini">vs ${pc(S.ow, S.on_)} for everyone else · ${(S.bn || 0).toLocaleString()} runs</div></div>
+        ${((m) => m ? `<div class="qcard up"><div class="qtitle">Won their maiden, then won again next start</div><div class="qbig">${pc(m.w, m.n)}<small> win the very next start</small></div><div class="mini">${m.w.toLocaleString()} of ${m.n.toLocaleString()} horses that broke their maiden won again next time out (placed ${pc(m.p, m.n)})</div></div>` : "")(d.stats.find((x) => x.id === "maiden"))}
+        <div class="qcard"><div class="qtitle">Debutants</div><div class="qbig">${pc(S.dw, S.dn)}<small> win first time out</small></div><div class="mini">${(S.dn || 0).toLocaleString()} debuts</div></div></div></section>
+      <div class="qtwo">${tbl("Longest losing runs still going", "Racing in the last 90 days and still chasing a win (since " + esc(fmtDate(d.from)) + ").", d.streak || [], ["Horse", "Starts without a win", "Last win", "Last start"],
+          (x) => `<tr><td class="name"><a href="${horseURL(x.horse)}">${esc(x.horse)}</a></td><td><b>${x.n}</b></td><td>${x.last_win ? esc(fmtDate(x.last_win)) : "never (in our records)"}</td><td>${esc(fmtDate(x.last))}</td></tr>`)}
+        ${tbl("Most wins in the last 12 months", "", d.wins || [], ["Horse", "Wins"], (x) => `<tr><td class="name"><a href="${horseURL(x.horse)}">${esc(x.horse)}</a></td><td><b>${x.w}</b></td></tr>`)}
+        ${tbl("Longest-priced winners in the last 12 months", "", d.longest || [], ["Horse", "SP", "Where"], (x) => `<tr><td class="name"><a href="${horseURL(x.horse)}">${esc(x.horse)}</a></td><td><b>${esc(x.sp)}</b></td><td><a href="${raceURL(x)}">${esc(track(x.track).name)} R${esc(x.race)} · ${esc(fmtDate(x.date))}</a></td></tr>`)}
+        ${tbl("Busiest horses in the last 12 months", "", d.busiest || [], ["Horse", "Starts", "Wins"], (x) => `<tr><td class="name"><a href="${horseURL(x.horse)}">${esc(x.horse)}</a></td><td><b>${x.n}</b></td><td>${x.w}</td></tr>`)}</div>
+      <p class="note pad">Worked out once a day. ROI = profit or loss from $1 on every horse at its starting price next start.</p>`;
+  };
+
   pages["account"] = async function () {
     const box = $("#acct"); await syncPrefs();
     const draw = () => { const P = getPrefs(), me = store.get(EMAIL);
