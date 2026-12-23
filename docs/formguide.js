@@ -1436,9 +1436,13 @@
     const today = { dist: dist(r0), going: going(r0), track: r0.track, date: r0.date || todayISO() };
     const cw = isClockwise(r0), straight = euDir(r0) === "S";
     const OUR = ourMap(live, history, today), ACT = upcoming ? null : actualMap(live);
+    // first starters: no race form to place them by, so they sit under Our Map (and start in My Map's box) rather than on it
+    const FS = new Set(live.filter((r) => !((history || {})[r.horse_key] || []).length).map((r) => r.horse_key));
+    const ourNoFS = () => Object.fromEntries(Object.entries(OUR.map).filter(([k]) => !FS.has(k)));
+    const fsMark = (k) => FS.has(k) ? `<span class="fsmark" title="First starter">FS</span>` : "";
     const saved = loadMaps()[key] || {};
     // My Map starts as a copy of Our Map: move the ones you see differently (Clear empties it to place every horse yourself)
-    let mine = saved.v2 && saved.map && Object.keys(saved.map).length ? JSON.parse(JSON.stringify(saved.map)) : JSON.parse(JSON.stringify(OUR.map));
+    let mine = saved.v2 && saved.map && Object.keys(saved.map).length ? JSON.parse(JSON.stringify(saved.map)) : JSON.parse(JSON.stringify(ourNoFS()));
     Object.keys(mine).forEach((k) => { if (!byKey[k]) delete mine[k]; });
     let myPace = saved.v2 && saved.pace || "", day = saved.v2 && saved.day || { spot: "none", lane: "none", k: 1 };
     let view = saved.v2 && saved.view || "our", pat, lastRun = {}, pats = {};
@@ -1503,12 +1507,13 @@
       $$("[data-pace]", topEl).forEach((b) => b.onclick = () => { myPace = b.dataset.pace; persist(); drawAll(); });
       $$("[data-day]", topEl).forEach((s) => s.onchange = () => { day[s.dataset.day] = s.dataset.day === "k" ? Number(s.value) : s.value; persist(); drawAll(); });
       const rs = $("[data-reset]", topEl); if (rs) rs.onclick = () => { mine = {}; myPace = ""; day = { spot: "none", lane: "none", k: 1 }; persist(); drawAll(); };
-      const cp = $("[data-copy]", topEl); if (cp) cp.onclick = () => { mine = JSON.parse(JSON.stringify(OUR.map)); persist(); drawAll(); };
+      const cp = $("[data-copy]", topEl); if (cp) cp.onclick = () => { mine = JSON.parse(JSON.stringify(ourNoFS())); persist(); drawAll(); };
     }
 
     // the map: lanes top (rail) to bottom, lengths off the leader across; leaders on the side they'd be passing the stands
     function drawMap() {
-      const m = mapOf(view), edit = view === "my";
+      const m0 = mapOf(view), edit = view === "my";
+      const m = view === "our" ? Object.fromEntries(Object.entries(m0).filter(([k]) => !FS.has(k))) : m0;
       const maxL = Math.max(8, Math.ceil(Math.max(...Object.values(m).map((p) => p.x)) + 2));
       const pct = (x) => (cw ? x / maxL : 1 - x / maxL), L = (x) => `calc(70px + (100% - 140px) * ${pct(x).toFixed(4)})`;
       // two rows per lane, so horses close together in a lane don't cover each other
@@ -1521,18 +1526,22 @@
         const fin = !upcoming && pos(r) ? ` → ${posLabel(r)}` : "";
         const tip = `${r.number ? r.number + ". " : ""}${r.horse} (barrier ${barTxt(r)})${fin}\n${es ? `Early speed ${Math.round(100 * (1 - es.q))}/100 from ${es.n} run${es.n === 1 ? "" : "s"}` : ""}\n${hist}`;
         return `<div class="mchip ${p.guess ? "guess" : ""} ${edit ? "edit" : ""}" data-k="${esc(k)}" style="left:${L(p.x)};top:${ln * 25 + sub * 12.5}%" title="${esc(tip)}">
-          ${silk(r)}<span class="mno">${esc(r.number || "")}</span><span class="mnm">${esc(r.horse)}${fin ? `<small>${esc(fin)}</small>` : ""}</span></div>`; }).join("");
+          ${silk(r)}<span class="mno">${esc(r.number || "")}</span><span class="mnm">${esc(r.horse)}${fsMark(k)}${fin ? `<small>${esc(fin)}</small>` : ""}</span></div>`; }).join("");
       const ticks = Array.from({ length: Math.floor(maxL / 2) + 1 }, (_, i) => i * 2).map((x) => `<span style="left:${L(x)}">${x ? x + "L" : "Lead"}</span>`).join("");
       mapEl.innerHTML = `<div class="mapdir mini">${straight ? "A straight course: no ground lost wide." : cw ? `◀ ${euDir(r0) ? "Right-handed (clockwise)" : "Racing clockwise"}: leaders on the left` : `${euDir(r0) ? "Left-handed (anticlockwise)" : "Racing anticlockwise"}: leaders on the right ▶`}</div>
         <div class="smap ${cw ? "cw" : "acw"}"><div class="slanes" data-smap>${LANES.map((l, i) => `<div class="slane" style="top:${i * 25}%"><span>${l}</span></div>`).join("")}${chips}</div><div class="sticks">${ticks}</div></div>
         <p class="pad note" style="padding-top:0">${view === "our" ? "Our Map: from where each horse has settled in its last 10 runs (allowing for its barrier each time) and today's barrier. Horses side by side: lowest barrier on the rail. Faded = no settling data yet. Hover a horse for its settling history."
           : view === "act" ? "Where they actually were at the 800m (or 400m), and where they finished. Lanes aren't in the data: side-by-side horses are shown by barrier."
-          : "My Map: it starts as a copy of Our Map, so just drag the horses you see differently: across = lengths off the lead, down = how wide. Reset to Our Map puts them all back; Clear empties it to place every horse yourself. Saved in this browser."}</p>`;
+          : "My Map: it starts as a copy of Our Map, so just drag the horses you see differently: across = lengths off the lead, down = how wide. First starters wait in the box below for you to slot in. Reset to Our Map puts them all back; Clear empties it to place every horse yourself. Saved in this browser."}</p>`;
+      // Our Map: the first starters listed underneath, not guessed onto the map
+      const fsl = live.filter((r) => FS.has(r.horse_key)).sort((a, b) => (num(a.number) || 99) - (num(b.number) || 99));
+      if (view === "our" && fsl.length) mapEl.insertAdjacentHTML("beforeend", `<div class="mpool fsrow"><div class="mini"><b>First starter${fsl.length === 1 ? "" : "s"}</b>: no race form to place ${fsl.length === 1 ? "it" : "them"} by. In the race ${fsl.length === 1 ? "it runs" : "they run"} from midfield; on My Map you can slot ${fsl.length === 1 ? "it" : "them"} in where you like.</div>
+        ${fsl.map((r) => `<span class="pchip static" title="${esc(r.horse)} (barrier ${barTxt(r)}): first starter">${silk(r)}<span class="mno">${esc(r.number || "")}</span><span class="mnm">${esc(r.horse)}${fsMark(r.horse_key)}</span><small>b${esc(barTxt(r))}</small></span>`).join("")}</div>`);
       if (edit) {
         // the box: horses not on the map yet, in number order
         const left = live.filter((r) => !mine[r.horse_key]).sort((a, b) => (num(a.number) || 99) - (num(b.number) || 99));
         mapEl.insertAdjacentHTML("beforeend", `<div class="mpool" data-pool><div class="mini">${left.length ? `Drag each horse onto the map (${left.length} to place). Any left here run from Our Map's spot.` : "All placed. Drag a horse back here to take it off the map."}</div>
-          ${left.map((r) => `<span class="pchip" data-k="${esc(r.horse_key)}" title="${esc(r.horse)} (barrier ${barTxt(r)})">${silk(r)}<span class="mno">${esc(r.number || "")}</span><span class="mnm">${esc(r.horse)}</span><small>b${esc(barTxt(r))}</small></span>`).join("")}</div>`);
+          ${left.map((r) => `<span class="pchip" data-k="${esc(r.horse_key)}" title="${esc(r.horse)} (barrier ${barTxt(r)})${FS.has(r.horse_key) ? ": first starter" : ""}">${silk(r)}<span class="mno">${esc(r.number || "")}</span><span class="mnm">${esc(r.horse)}${fsMark(r.horse_key)}</span><small>b${esc(barTxt(r))}</small></span>`).join("")}</div>`);
         bindDrag($("[data-smap]", mapEl), $("[data-pool]", mapEl), maxL);
       }
     }
