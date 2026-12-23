@@ -410,6 +410,13 @@
       if (fa && fb && Math.abs(fa - fb) > 1) return false;
       return !A.some((x) => B.some((y) => Math.abs(days(x.date, y.date)) < 14));
     };
+    if (qs("debug")) {
+      const lines = keys.map((k) => { const rs = units[k], ds = rs.map((r) => r.date).sort(), f = foalOf(rs);
+        return `${k}: ${rs.length} runs ${ds[0]}..${ds[ds.length - 1]} · foaled ${f} · ages ${[...new Set(rs.map((r) => r.horse_age))].join("/")} · countries ${[...new Set(rs.map(countryOf))].join("/")} · group ${find(k)}`; });
+      for (let i = 0; i < keys.length; i++) for (let j = i + 1; j < keys.length; j++)
+        lines.push(`${keys[i]} + ${keys[j]}: clash ${clash(info[keys[i]], info[keys[j]])} · nested ${nested(keys[i], keys[j]) || nested(keys[j], keys[i])} · turns ${turns(keys[i], keys[j])}`);
+      (globalThis.__fgdebug ||= []).push(...lines);
+    }
     const byRegion = {};
     keys.forEach((k) => (byRegion[k.split("|")[0]] ||= new Set()).add(find(k)));
     Object.values(byRegion).forEach((set) => {
@@ -4379,6 +4386,9 @@
         `<a class="filter${x === g ? " active" : ""}" href="horse.html?horse=${encodeURIComponent(qs("horse"))}&c=${x.id}">${esc(nm)} (${esc(x.country)}) · ${esc(dash(x.latest.trainer))} · ${x.runs.length} start${x.runs.length === 1 ? "" : "s"}</a>`).join(" ");
       $(".hero").before(box);
     }
+    if (qs("debug")) { const pre = document.createElement("pre"); pre.className = "mini"; pre.style.whiteSpace = "pre-wrap";
+      pre.textContent = "site version 20261224d\n" + (globalThis.__fgdebug || []).join("\n") + "\nfinal groups: " + groups.map((x) => x.id + " " + x.runs.length).join(", ");
+      $(".hero").before(pre); }
     // Hong Kong owners rename their horses: bring in its career under its other name (HKJC's former-name list)
     try {
       const hk = ((await get(`/api/hk-names?horse=${encodeURIComponent(name)}`)) || {}).names || [];
