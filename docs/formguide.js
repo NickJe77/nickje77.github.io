@@ -338,6 +338,9 @@
     return best && best[1] > (n[t] || 0) ? best[0] : t;
   };
 
+  const mdnRun = (r) => { const c = String(r.class || ""), n = String(r.race_name || "");
+    if (/\b(group|listed|LR|G[123]|BM\d+|RTG\d+|rating|benchmark|handicap|open|set weights|weight for age|WFA|quality)\b/i.test(c)) return false;
+    return /\bmaiden\b|\bmdn\b/i.test(c) || /\bmaiden\b|\bmdn\b/i.test(n); };
   function horseGroups(runs) {
     // the same run stored twice under two codes for one track (SING and SINGAPORE): keep one, preferring a known code
     const once = new Map();
@@ -360,12 +363,12 @@
     // had won before the other ran in a maiden (Chancellor: a four-time winner in England, a maiden here)
     const info = Object.fromEntries(keys.map((k) => { const rs = units[k];
       const w = rs.filter((r) => pos(r) === 1).map((r) => r.date).sort()[0] || null;
-      return [k, { br: new Set(rs.map(breedId).filter(Boolean)), fy: new Set(rs.map((r) => { try { return foalYear(r); } catch (e) { return null; } }).filter(Boolean)), won: w, mdn: rs.filter((r) => /maiden|\bmdn\b/i.test(`${r.class || ""} ${r.race_name || ""}`)).map((r) => r.date) }]; }));
+      return [k, { br: new Set(rs.map(breedId).filter(Boolean)), fy: new Set(rs.map((r) => { try { return foalYear(r); } catch (e) { return null; } }).filter(Boolean)), won: w, mdn: rs.filter(mdnRun).map((r) => r.date) }]; }));
     // born in different years (more than a year apart, allowing for northern / southern birthdays) = two horses
     const fyClash = (x, y) => x.fy.size && y.fy.size && ![...x.fy].some((a) => [...y.fy].some((b) => Math.abs(a - b) <= 1));
-    const clash = (x, y) => (x.br.size && y.br.size && ![...x.br].some((v) => y.br.has(v))) || fyClash(x, y)
+    const clash = (x, y) => x.br.size && y.br.size ? ![...x.br].some((v) => y.br.has(v)) : fyClash(x, y)
       || (x.won && y.mdn.some((d) => d > x.won)) || (y.won && x.mdn.some((d) => d > y.won));
-    const join = (a, b) => { a = find(a); b = find(b); if (a === b || (bred[a] && bred[b] && bred[a] !== bred[b]) || clash(info[a], info[b])) return false;
+    const join = (a, b, force) => { a = find(a); b = find(b); if (a === b || (!force && ((bred[a] && bred[b] && bred[a] !== bred[b]) || clash(info[a], info[b])))) return false;
       parent[b] = a; bred[a] ||= bred[b];
       const A = info[a], B = info[b]; B.br.forEach((v) => A.br.add(v)); B.fy.forEach((v) => A.fy.add(v)); A.won = [A.won, B.won].filter(Boolean).sort()[0] || null; A.mdn.push(...B.mdn);
       return true; };
@@ -373,7 +376,8 @@
     // Leek for a Melbourne spring, back to Grantham). This goes first, so nothing below can split them
     const byBreed = {};
     keys.forEach((k) => info[k].br.forEach((b) => (byBreed[b] ||= []).push(k)));
-    Object.values(byBreed).forEach((l) => l.slice(1).forEach((k) => join(l[0], k)));
+    // same name + same sire and dam = the same horse. Nothing else is checked
+    Object.values(byBreed).forEach((l) => l.slice(1).forEach((k) => join(l[0], k, true)));
     // the same trainer (or partner) anywhere = the same horse (an Irish raider in Melbourne)
     const byTrainer = {};
     keys.forEach((k) => units[k].forEach((r) => trainerKeys(r.trainer).forEach((t) => (byTrainer[t] ||= new Set()).add(k))));
@@ -414,7 +418,7 @@
       const lines = keys.map((k) => { const rs = units[k], ds = rs.map((r) => r.date).sort(), f = foalOf(rs);
         return `${k}: ${rs.length} runs ${ds[0]}..${ds[ds.length - 1]} · foaled ${f} · ages ${[...new Set(rs.map((r) => r.horse_age))].join("/")} · countries ${[...new Set(rs.map(countryOf))].join("/")} · group ${find(k)}`; });
       for (let i = 0; i < keys.length; i++) for (let j = i + 1; j < keys.length; j++)
-        lines.push(`${keys[i]} + ${keys[j]}: clash ${clash(info[keys[i]], info[keys[j]])} · nested ${nested(keys[i], keys[j]) || nested(keys[j], keys[i])} · turns ${turns(keys[i], keys[j])}`);
+        lines.push(`${keys[i]} + ${keys[j]}: clash ${clash(info[keys[i]], info[keys[j]])} (breeding ${[...info[keys[i]].br].join("/") || "-"} v ${[...info[keys[j]].br].join("/") || "-"}, foaled ${[...info[keys[i]].fy].join("/")} v ${[...info[keys[j]].fy].join("/")}, won ${info[keys[i]].won} v ${info[keys[j]].won}, maidens ${info[keys[i]].mdn.join("/") || "-"} v ${info[keys[j]].mdn.join("/") || "-"}) · nested ${nested(keys[i], keys[j]) || nested(keys[j], keys[i])} · turns ${turns(keys[i], keys[j])}`);
       (globalThis.__fgdebug ||= []).push(...lines);
     }
     const byRegion = {};
@@ -465,7 +469,7 @@
     // Hard checks before two careers can be joined, whatever else matches. Either one failing means two horses:
     //  1. no horse races in two countries within 14 days of each other (Saga on 7 Nov, Seymour on 12 Nov)
     //  2. a horse that has won can't then run in a maiden (won at Saga in January, a maiden at Mornington in November)
-    const isMaiden = (r) => /maiden|\bmdn\b/i.test(`${r.class || ""} ${r.race_name || ""}`);
+    const isMaiden = mdnRun;
     const consistent = (A, B) => {
       const ia = new Set(A.runs.map(breedId).filter(Boolean)), ib = new Set(B.runs.map(breedId).filter(Boolean));
       if (ia.size && ib.size && ![...ia].some((x) => ib.has(x))) return false;          // 3. different sire and dam
@@ -4387,7 +4391,7 @@
       $(".hero").before(box);
     }
     if (qs("debug")) { const pre = document.createElement("pre"); pre.className = "mini"; pre.style.whiteSpace = "pre-wrap";
-      pre.textContent = "site version 20261224d\n" + (globalThis.__fgdebug || []).join("\n") + "\nfinal groups: " + groups.map((x) => x.id + " " + x.runs.length).join(", ");
+      pre.textContent = "site version 20261224f\n" + (globalThis.__fgdebug || []).join("\n") + "\nfinal groups: " + groups.map((x) => x.id + " " + x.runs.length).join(", ");
       $(".hero").before(pre); }
     // Hong Kong owners rename their horses: bring in its career under its other name (HKJC's former-name list)
     try {
