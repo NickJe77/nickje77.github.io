@@ -366,6 +366,11 @@
       parent[b] = a; bred[a] ||= bred[b];
       const A = info[a], B = info[b]; B.br.forEach((v) => A.br.add(v)); B.fy.forEach((v) => A.fy.add(v)); A.won = [A.won, B.won].filter(Boolean).sort()[0] || null; A.mdn.push(...B.mdn);
       return true; };
+    // the same sire and dam = the same horse, whatever the trainer, region or dates (Cosmic Crusader: Grantham in Perth,
+    // Leek for a Melbourne spring, back to Grantham). This goes first, so nothing below can split them
+    const byBreed = {};
+    keys.forEach((k) => info[k].br.forEach((b) => (byBreed[b] ||= []).push(k)));
+    Object.values(byBreed).forEach((l) => l.slice(1).forEach((k) => join(l[0], k)));
     // the same trainer (or partner) anywhere = the same horse (an Irish raider in Melbourne)
     const byTrainer = {};
     keys.forEach((k) => units[k].forEach((r) => trainerKeys(r.trainer).forEach((t) => (byTrainer[t] ||= new Set()).add(k))));
@@ -388,7 +393,7 @@
       if (!before.length || !after.length || before.length + after.length !== A.length) return false;
       if (days(before[before.length - 1], after[0]) > 1095) return false;
       const fa = foalOf(runsIn(a)), fb = foalOf(runsIn(b));
-      return !!(fa && fb && Math.abs(fa - fb) <= 1);
+      return !(fa && fb && Math.abs(fa - fb) > 1);
     };
     const byRegion = {};
     keys.forEach((k) => (byRegion[k.split("|")[0]] ||= new Set()).add(find(k)));
@@ -5097,7 +5102,7 @@
           (x) => `<tr><td class="name"><a href="${horseURL(x.horse)}">${esc(x.horse)}</a></td><td><b>${x.n}</b></td><td>${x.last_win ? esc(fmtDate(x.last_win)) : "never (in our records)"}</td><td>${esc(fmtDate(x.last))}</td></tr>`)}
         ${tbl("Most wins in the last 12 months", "", d.wins || [], ["Horse", "Wins"], (x) => `<tr><td class="name"><a href="${horseURL(x.horse)}">${esc(x.horse)}</a></td><td><b>${x.w}</b></td></tr>`)}
         ${tbl("Longest-priced winners in the last 12 months", "", d.longest || [], ["Horse", "SP", "Where"], (x) => `<tr><td class="name"><a href="${horseURL(x.horse)}">${esc(x.horse)}</a></td><td><b>${esc(x.sp)}</b></td><td><a href="${raceURL(x)}">${esc(track(x.track).name)} R${esc(x.race)} · ${esc(fmtDate(x.date))}</a></td></tr>`)}
-        ${tbl("Busiest horses in the last 12 months", "", d.busiest || [], ["Horse", "Starts", "Wins"], (x) => `<tr><td class="name"><a href="${horseURL(x.horse)}">${esc(x.horse)}</a></td><td><b>${x.n}</b></td><td>${x.w}</td></tr>`)}</div>
+</div>
       <p class="note pad">Worked out once a day. ROI = profit or loss from $1 on every horse at its starting price next start.</p>`;
   };
 
