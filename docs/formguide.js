@@ -3557,6 +3557,13 @@
       if (!R) return "";
       const row = (label, x, note) => x && x.rides ? `<tr><td class="name"><b>${label}</b>${note ? ` <span class="mini">${note}</span>` : ""}</td>${statTds(x)}</tr>` : "";
       const block = (title, rows) => { const body = rows.join(""); return body ? `<tr class="recgrp"><td class="name" colspan="9">${title}</td></tr>${body}` : ""; };
+      // both: dry / wet / synthetic, distance bands, starting price bands
+      const common = [
+        block("Track", [row("Dry", R.surface && R.surface.dry, "Firm & Good 1-4"), row("Wet", R.surface && R.surface.wet, "Soft 5 to Heavy 10"), row("Synthetic", R.surface && R.surface.syn)]),
+        block("Distance", R.dist ? [row("Up to 1299m", R.dist.d1), row("1300-1799m", R.dist.d2), row("1800-2399m", R.dist.d3), row("2400m and up", R.dist.d4)] : []),
+        block("Starting price", R.price ? [row("Odds on", R.price.on, "under $2"), row("$2 to $5", R.price.p2), row("$5.50 to $9.50", R.price.p5), row("$10 to $16", R.price.p10),
+          row("$18 to $32", R.price.p18), row("$33 and over", R.price.p33)] : []),
+      ];
       const blocks = type === "trainer" ? [
         block("Fitness", [row("First up", R.up.first, "12+ weeks off"), row("Second up", R.up.second), row("Third up and on", R.up.later), row("Debut", R.up.debut)]),
         block("Age", [row("2YOs", R.age["2YO"]), row("3YOs", R.age["3YO"]), row("4YO and up", R.age["4YO+"])]),
@@ -3572,7 +3579,7 @@
         block("Riding weight", [R.weight ? `<tr><td class="name"><b>Lightest ridden</b></td><td colspan="8"><b>${R.weight.lightest}kg</b> <span class="mini">· ${R.weight.at} ride${R.weight.at === 1 ? "" : "s"} at that weight, last on ${fmtDate(R.weight.last)}</span></td></tr>` : "",
           row("Under 55kg", R.weight && R.weight.under55)]),
       ];
-      const body = blocks.join("");
+      const body = [...common, ...blocks].join("");
       return body ? `<section class="panel"><div class="panelhead">Records · last 12 months</div><div class="tablewrap"><table class="rectable"><thead><tr><th class="name"></th>${statCols.map(([, l]) => `<th>${l}</th>`).join("")}</tr></thead>
         <tbody>${body}</tbody></table></div></section>` : "";
     };
@@ -5124,8 +5131,17 @@
         <div class="qcard"><div class="qtitle">Backing up within 7 days</div><div class="qbig">${pc(S.bw, S.bn)}<small> win</small></div><div class="mini">vs ${pc(S.ow, S.on_)} for everyone else · ${(S.bn || 0).toLocaleString()} runs</div></div>
         ${((m) => m ? `<div class="qcard up"><div class="qtitle">Won their maiden, then won again next start</div><div class="qbig">${pc(m.w, m.n)}<small> win the very next start</small></div><div class="mini">${m.w.toLocaleString()} of ${m.n.toLocaleString()} horses that broke their maiden won again next time out (placed ${pc(m.p, m.n)})</div></div>` : "")(d.stats.find((x) => x.id === "maiden"))}
         <div class="qcard"><div class="qtitle">Debutants</div><div class="qbig">${pc(S.dw, S.dn)}<small> win first time out</small></div><div class="mini">${(S.dn || 0).toLocaleString()} debuts</div></div></div></section>
-      ${d.day ? `<section class="panel"><div class="panelhead">Angles: how they go on the day</div><p class="mini pad" style="padding-bottom:0">Did the horse win <i>that</i> race? Australian races since ${esc(fmtDate(d.from))}. Gear changes from the published gear lists, so blinkers and gelding counts start when those lists do.</p>
-        <div class="qgrid pad">${d.day.map(dcard).join("")}</div></section>` : ""}
+      ${d.day ? (() => { const groups = []; d.day.forEach((x) => { const g = x.group || ""; let G = groups.find((y) => y.g === g); if (!G) groups.push(G = { g, l: [] }); G.l.push(x); });
+        const base = d.day.find((x) => x.id === "all");
+        return groups.map((G, i) => `<section class="panel"><div class="panelhead">${G.g ? esc(G.g) + ": how they go on the day" : "Angles: how they go on the day"}</div>${i === 0
+          ? `<p class="mini pad" style="padding-bottom:0">Did the horse win <i>that</i> race? Australian races since ${esc(fmtDate(d.from))}. Gear changes from the published gear lists, so blinkers and gelding counts start when those lists do. Firmers and drifters from the opening price in the weekly price files.</p>` : ""}
+        <div class="qgrid pad">${(G.g && base ? [base, ...G.l] : G.l).map(dcard).join("")}</div></section>`).join(""); })() : ""}
+      ${(d.settle || []).length ? (() => { const B = [["b1", "Barriers 1-5"], ["b5", "6-9"], ["b10", "10-14"], ["b15", "15 and wider"]], TT = [["all", "All tracks"], ["dry", "Firm & Good"], ["wet", "Soft & Heavy"], ["syn", "Synthetic"]];
+        const at = (bb, tt) => d.settle.find((x) => x.bb === bb && x.tt === tt);
+        const cell = (x) => !x || !x.n ? "<td>—</td>" : `<td title="${x.n} runs"><b>${x.avg}</b> <span class="mini">avg spot</span><br><span class="mini">led ${pc(x.l, x.n)} · handy (1st-3rd) ${pc(x.on, x.n)} · back (8th+) ${pc(x.bk, x.n)} · won ${pc(x.w, x.n)}</span></td>`;
+        return `<section class="panel"><div class="panelhead">Where they settle, by barrier</div><p class="mini pad" style="padding-bottom:0">Position at the 800m (the 1200m in races of 1400m and up), Australian races since ${esc(fmtDate(d.from))}.</p>
+          <div class="tablewrap"><table><thead><tr><th class="name">Barrier</th>${TT.map(([, l]) => `<th>${l}</th>`).join("")}</tr></thead><tbody>${
+            B.map(([bb, l]) => `<tr><td class="name"><b>${l}</b></td>${TT.map(([tt]) => cell(at(bb, tt))).join("")}</tr>`).join("")}</tbody></table></div></section>`; })() : ""}
       ${(d.blinkSires || []).length ? tbl("Best sires with blinkers on first time", "Their progeny with blinkers on for the first time, 15+ runs, best strike rate first.", d.blinkSires, ["Sire", "Runs", "Wins", "Win %", "Placed %", "ROI"],
           (x) => `<tr><td class="name">${esc(x.sire)}</td><td>${x.n}</td><td>${x.w}</td><td><b>${pc(x.w, x.n)}</b></td><td>${pc(x.p, x.n)}</td><td class="${x.roi > 0 ? "l6up" : x.roi < 0 ? "l6down" : ""}">${x.roi === null ? "—" : (x.roi > 0 ? "+" : "") + x.roi + "%"}</td></tr>`) : ""}
       <p class="note pad">Worked out once a day. ROI = profit or loss from $1 on every horse at its starting price next start.</p>`;
