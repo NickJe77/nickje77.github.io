@@ -3704,6 +3704,17 @@
       const dir = i === 0 ? "" : n(x.g) < n(segs[i - 1].g) ? "upgraded to " : n(x.g) > n(segs[i - 1].g) ? "downgraded to " : "changed to ";
       return `${i ? " → " : ""}${dir}<b>${esc(x.g)}</b> <span class="mini">(${x.from === x.to ? "R" + x.from : "R" + x.from + "–R" + x.to})</span>`; }).join("")}</div>`);
   }
+  // track records (punters.com.au, collected by the helper): one fetch per track
+  const TREC = {};
+  const loadTrackRecords = async (t) => { if (!(t in TREC)) { try { TREC[t] = (await get(`/api/track-records?track=${encodeURIComponent(t)}`)).records || []; } catch (e) { TREC[t] = []; } } return TREC[t]; };
+  const trackRecordHtml = (t, r0, runs) => {
+    const list = TREC[t] || [], dist = parseInt(r0.distance, 10), syn = /synth/i.test(goingLabel(r0) || "");
+    const rec = list.find((x) => x.dist === dist && (syn ? x.surface === "Synthetic" : x.surface !== "Synthetic" && x.surface !== "Inner")) || list.find((x) => x.dist === dist);
+    if (!rec) return "";
+    const win = (runs || []).find((r) => pos(r) === 1), ws = win ? timeSecs(win.finish_time) : 0;
+    const gap = ws && rec.secs ? ws - rec.secs : null;
+    return ` <span class="trrec" title="Track record from punters.com.au">Track record <b>${esc(rec.time.replace(/^0(\d):/, "$1:"))}</b> · ${esc(rec.horse || "")}${rec.date ? " · " + rec.date.slice(0, 4) : ""}${
+      gap === null ? "" : gap <= 0.005 ? ' · <b class="l6up">new record?</b>' : ` · winner ${gap.toFixed(2)}s outside`}</span>`; };
   pages["meeting"] = async function () {
     const t = qs("track"), d = qs("date");
     if (t && d && d >= shiftDate(todayISO(), -1)) liveWatch(t, d, () => pages["meeting"]());
@@ -3769,6 +3780,7 @@
       jtTable($('[data-tabcontent="jt"]'), r0.track, r0.date, n);
       $("#racedetails").textContent = [r0.distance && r0.distance + "m", raceClassText(r0),
         runs.filter((r) => !isScr(r)).length + " runners", goingLabel(r0), r0.rail && "Rail: " + r0.rail].filter((x) => x && !x.startsWith("—")).join("  |  ");
+      loadTrackRecords(t).then(() => { if (active === n) $("#racedetails").insertAdjacentHTML("beforeend", trackRecordHtml(t, r0, up ? [] : runs)); });
       if (up) {
         const draw = () => { if (active !== n) return; $("#runners").innerHTML = fieldRows(runs, card.history); bindStars($("#runners"), draw); };
         draw();
@@ -4254,6 +4266,7 @@
       $("#rtitle").textContent = raceName(r0.race_name) || "Race " + n;
       weatherStrip($("#rmeta"), t, r0, d);
       $("#rmeta").textContent = [r0.distance && r0.distance + "m", raceClassText(r0), num(r0.prize_money) ? money(r0.prize_money) : "", goingLabel(r0), r0.rail && "Rail: " + r0.rail].filter((x) => x && x !== "—").join(" · ");
+      loadTrackRecords(t).then(() => $("#rmeta").insertAdjacentHTML("beforeend", trackRecordHtml(t, r0, up ? [] : runs)));
       raceBookButton(r0, t, d, n);
       fastTimesButton({ runs }, t, d, () => {}, { anchor: "#comparelink", after: ".hero", pos: "beforebegin" });
       $("#field").closest("table").querySelector("thead").innerHTML = FIELD_HEAD;
