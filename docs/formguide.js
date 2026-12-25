@@ -75,8 +75,11 @@
       : HORSEKEYS.has(k) ? fixHorseCase(unent(v)) : k === "race_name" ? fixRaceAcr(unent(v)) : unent(v));
   }
   // a few capitals that go wrong in the source data: "Amelia'S Affair" -> "Amelia's Affair"; "Tab Plate" -> "TAB Plate"
-  const HORSEKEYS = new Set(["horse", "horse_name", "sire", "dam", "dam_sire", "winner"]);
-  const fixHorseCase = (v) => v.replace(/([A-Za-z])(['’])S\b/g, "$1$2s");
+  const HORSEKEYS = new Set(["horse", "horse_name", "sire", "dam", "dam_sire", "winner", "unnamed"]);
+  // an unnamed horse trials as "SIRE/DAM/YEAR": show it as "Jacquinot x Sheeznodoubt 2024 (unnamed)"
+  const titleCase = (w) => w.toLowerCase().replace(/(^|[\s'-])([a-z])/g, (m, a, b) => a + b.toUpperCase());
+  const fixHorseCase = (v) => { const u = v.match(/^\s*([^/]+?)\s*\/\s*([^/]+?)\s*\/\s*((?:19|20)\d\d)\s*$/);
+    return u ? `${titleCase(u[1])} x ${titleCase(u[2])} ${u[3]} (unnamed)` : v.replace(/([A-Za-z])(['’])S\b/g, "$1$2s"); };
   const ACR = { tab: "TAB", atc: "ATC", vrc: "VRC", mrc: "MRC", qtc: "QTC", brc: "BRC", ajc: "AJC", sajc: "SAJC", watc: "WATC", rsl: "RSL", wfa: "WFA", swp: "SWP", sw: "SW", rsn: "RSN", tabtouch: "TABtouch", bm: "BM" };
   // club initials: ITC (Ipswich Turf Club), GCTC, SCTC, MVRC, SDRC, TTC... any short word ending in tc / jc / rc (not Arc, Marc)
   const fixRaceAcr = (v) => /[a-z]/.test(v) ? v.replace(/\b(Tabtouch|Tab|Rsl|Wfa|Swp|Rsn)\b/g, (m) => ACR[m.toLowerCase()] || m).replace(/\bBm(\d+)\b/g, "BM$1")
@@ -5159,6 +5162,11 @@
         const one = (list, title, about, head) => (list || []).length ? tbl(title, about, list, [head, "Runs", "Wins", "Win %", "Placed %", "ROI"],
           (x) => `<tr><td class="name">${esc(pname(x.who))}</td><td>${x.n}</td><td>${x.w}</td><td><b>${pc(x.w, x.n)}</b></td><td>${pc(x.p, x.n)}</td>${roiTd(x)}</tr>`) : "";
         return one(B.barTrainers, "Trainers with bar plates on", "Bar, egg bar or half bar plates on (from the gear changes), 10+ runs, best strike rate first.", "Trainer")
+          + ((B.multi || []).length ? `<section class="panel"><div class="panelhead">Stables with more than one runner: favoured v least favoured</div>
+              <p class="mini pad" style="padding-bottom:0">Races where the trainer had two or more runners: how their shortest-priced runner went, and their longest-priced. Busiest stables first.</p>
+              <div class="tablewrap"><table><thead><tr><th class="name">Trainer</th><th>Races</th><th>Favoured: win %</th><th>placed %</th><th>ROI</th><th>Least favoured: win %</th><th>placed %</th><th>ROI</th></tr></thead><tbody>${
+              B.multi.map((x) => `<tr><td class="name">${esc(pname(x.who))}</td><td>${x.fn}</td><td><b>${pc(x.fw, x.fn)}</b></td><td>${pc(x.fp, x.fn)}</td>${roiTd({ roi: x.froi })}<td><b>${pc(x.lw, x.ln)}</b></td><td>${pc(x.lp, x.ln)}</td>${roiTd({ roi: x.lroi })}</tr>`).join("")
+              }</tbody></table></div></section>` : "")
           + `<div class="qtwo">${one(B.lastJockeys, "Last-race winners: jockeys", "Most winners in the last race of the day, Australian meetings.", "Jockey")}${one(B.lastTrainers, "Last-race winners: trainers", "Most winners in the last race of the day, Australian meetings.", "Trainer")}</div>`; })()}
       ${(d.blinkSires || []).length ? tbl("Best sires with blinkers on first time", "Their progeny with blinkers on for the first time, 15+ runs, best strike rate first.", d.blinkSires, ["Sire", "Runs", "Wins", "Win %", "Placed %", "ROI"],
           (x) => `<tr><td class="name">${esc(x.sire)}</td><td>${x.n}</td><td>${x.w}</td><td><b>${pc(x.w, x.n)}</b></td><td>${pc(x.p, x.n)}</td><td class="${x.roi > 0 ? "l6up" : x.roi < 0 ? "l6down" : ""}">${x.roi === null ? "—" : (x.roi > 0 ? "+" : "") + x.roi + "%"}</td></tr>`) : ""}
