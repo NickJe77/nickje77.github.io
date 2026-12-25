@@ -5142,6 +5142,11 @@
         return `<section class="panel"><div class="panelhead">Where they settle, by barrier</div><p class="mini pad" style="padding-bottom:0">Position at the 800m (the 1200m in races of 1400m and up), Australian races since ${esc(fmtDate(d.from))}.</p>
           <div class="tablewrap"><table><thead><tr><th class="name">Barrier</th>${TT.map(([, l]) => `<th>${l}</th>`).join("")}</tr></thead><tbody>${
             B.map(([bb, l]) => `<tr><td class="name"><b>${l}</b></td>${TT.map(([tt]) => cell(at(bb, tt))).join("")}</tr>`).join("")}</tbody></table></div></section>`; })() : ""}
+      ${(() => { const B = d.boards || {}, roiTd = (x) => `<td class="${x.roi > 0 ? "l6up" : x.roi < 0 ? "l6down" : ""}">${x.roi === null ? "—" : (x.roi > 0 ? "+" : "") + x.roi + "%"}</td>`;
+        const one = (list, title, about, head) => (list || []).length ? tbl(title, about, list, [head, "Runs", "Wins", "Win %", "Placed %", "ROI"],
+          (x) => `<tr><td class="name">${esc(pname(x.who))}</td><td>${x.n}</td><td>${x.w}</td><td><b>${pc(x.w, x.n)}</b></td><td>${pc(x.p, x.n)}</td>${roiTd(x)}</tr>`) : "";
+        return one(B.barTrainers, "Trainers with bar plates on", "Bar, egg bar or half bar plates on (from the gear changes), 10+ runs, best strike rate first.", "Trainer")
+          + one(B.lastJockeys, "Riders in the last race of the day", "Every meeting's final race, 40+ rides, best strike rate first.", "Rider"); })()}
       ${(d.blinkSires || []).length ? tbl("Best sires with blinkers on first time", "Their progeny with blinkers on for the first time, 15+ runs, best strike rate first.", d.blinkSires, ["Sire", "Runs", "Wins", "Win %", "Placed %", "ROI"],
           (x) => `<tr><td class="name">${esc(x.sire)}</td><td>${x.n}</td><td>${x.w}</td><td><b>${pc(x.w, x.n)}</b></td><td>${pc(x.p, x.n)}</td><td class="${x.roi > 0 ? "l6up" : x.roi < 0 ? "l6down" : ""}">${x.roi === null ? "—" : (x.roi > 0 ? "+" : "") + x.roi + "%"}</td></tr>`) : ""}
       <p class="note pad">Worked out once a day. ROI = profit or loss from $1 on every horse at its starting price next start.</p>`;
