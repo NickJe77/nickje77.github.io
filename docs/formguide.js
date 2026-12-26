@@ -1212,7 +1212,7 @@
   const WX = (c) => c === 0 ? ["☀️", "Clear"] : c <= 2 ? ["🌤", "Partly cloudy"] : c === 3 ? ["☁️", "Overcast"] : c <= 48 ? ["🌫", "Fog"] : c <= 57 ? ["🌦", "Drizzle"]
     : c <= 67 ? ["🌧", "Rain"] : c <= 77 ? ["🌨", "Snow"] : c <= 82 ? ["🌦", "Showers"] : c <= 86 ? ["🌨", "Snow showers"] : ["⛈", "Storms"];
   // track map: the course outline from OpenStreetMap, drawn as a picture (main course thick, inner tracks thin)
-  async function trackMap(after, code, dists) {
+  async function trackMap(after, code, dists, r0, d) {
     let m; try { m = await get(`/api/track-maps?track=${encodeURIComponent(code)}`); } catch (e) { return; }
     const shapes = ((m && m.shapes) || []).slice(0, 1);   // the race course only: the others are training tracks
     if (!shapes.length) return;
@@ -1232,7 +1232,7 @@
     // starts: walk back from the finish post along the inside rail. The post is set by hand (--track-map-set) or guessed
     // opposite the grandstand; NSW and Queensland race clockwise, everywhere else anticlockwise, unless set
     const sv = (p) => { const [x, y] = xy(p); return [(x - minX) * sc + ox, (y - minY) * sc + oy]; };
-    let marks = "", note = "";
+    let marks = "", note = "", HOME = null;
     const rail = (main.inner && main.inner.length ? main.inner.reduce((a, g) => (g.length > a.length ? g : a)) : main.outer[0]).slice();
     if (rail.length > 3 && Math.abs(rail[0][0] - rail[rail.length - 1][0]) < 1e-6 && Math.abs(rail[0][1] - rail[rail.length - 1][1]) < 1e-6) rail.pop();
     const mPt = (p) => [p[1] * k * 111320, p[0] * 110540];
@@ -1250,17 +1250,40 @@
       const at = (sArc) => { let s0 = ((sArc % lap) + lap) % lap, i = 0; while (i < n - 1 && cum[i + 1] < s0) i++;
         const t = (s0 - cum[i]) / ((cum[i + 1] - cum[i]) || 1), a = rail[i], b = rail[(i + 1) % n]; return [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])]; };
       const [fx, fy] = sv(at(sF)), [ax, ay] = sv(at(sF + dir * 60));
-      marks += `<line x1="${fx}" y1="${fy}" x2="${ax}" y2="${ay}" class="tmarrow" marker-end="url(#tmhead)"/><circle cx="${fx}" cy="${fy}" r="6" class="tmfin"/><text x="${fx + 8}" y="${fy - 8}" class="tmlab tmfinlab">Finish</text>`;
+      // distance to go every 200m, back from the winning post
+      for (let g = 200; g < lap - 60; g += 200) { const [x, y] = sv(at(sF - dir * g)); marks += `<circle cx="${x}" cy="${y}" r="2.2" class="tmtick"/><text x="${x}" y="${y - 6}" class="tmtog">${g}</text>`; }
+      marks += `<line x1="${fx}" y1="${fy}" x2="${ax}" y2="${ay}" class="tmarrow" marker-end="url(#tmhead)"/><circle cx="${fx}" cy="${fy}" r="6" class="tmfin"/><text x="${fx + 8}" y="${fy - 8}" class="tmlab tmfinlab">Winning post</text>`;
+      // the way they run down the straight (last 200m), for the wind
+      const [s1x, s1y] = mPt(at(sF - dir * 200)), [s2x, s2y] = mPt(at(sF));
+      HOME = [s2x - s1x, s2y - s1y];
       [...new Set(dists.map((d) => parseInt(d, 10)).filter((d) => d >= 700 && d <= 4000))].sort((a, b) => a - b).forEach((d, j) => {
         const [x, y] = sv(at(sF - dir * d));
         marks += `<circle cx="${x}" cy="${y}" r="5" class="tmstart"/><text x="${x + 7}" y="${y + (j % 2 ? 14 : -6)}" class="tmlab">${d}m</text>`; });
       note = `Starts are approximate${m.finish ? "" : " (finish post placed opposite the grandstand)"}, measured back along the inside rail, racing ${cw ? "clockwise" : "anticlockwise"}. Starts on a straight course aren't shown. `;
     } else if ((dists || []).length) note = "Finish post not known for this track yet, so starts aren't marked. ";
-    const svg = `<svg viewBox="0 0 ${W} ${H}" class="tmapsvg" role="img" aria-label="Track map"><defs><marker id="tmhead" markerWidth="8" markerHeight="8" refX="4" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#b91c1c"/></marker></defs>${
+    let windHtml = "";
+    try {
+      const t = track(code, r0 || {});
+      if (t.aus && t.state && d) {
+        const w = await get(`/api/weather?track=${encodeURIComponent(code)}&name=${encodeURIComponent(t.name)}&state=${encodeURIComponent(t.state)}&date=${d}`);
+        const r = w && w.racing, A = { N: 0, NE: 45, E: 90, SE: 135, S: 180, SW: 225, W: 270, NW: 315 }[r && r.from];
+        if (r && A !== undefined) {
+          const to = (A + 180) * Math.PI / 180, vx = Math.sin(to), vy = Math.cos(to);   // the way the wind blows (x east, y north)
+          const cx = W - 46, cy = 46, L = 26;
+          marks += `<g class="tmwind"><circle cx="${cx}" cy="${cy}" r="34"/><line x1="${cx - vx * L}" y1="${cy + vy * L}" x2="${cx + vx * L}" y2="${cy - vy * L}" marker-end="url(#tmwhead)"/>
+            <text x="${cx}" y="${cy + 50}" text-anchor="middle">${r.wind}km/h ${esc(r.from)}</text></g>`;
+          let feel = "";
+          if (HOME) { const hl = Math.hypot(HOME[0], HOME[1]) || 1, c = (HOME[0] * vx + HOME[1] * vy) / hl;
+            feel = c > 0.5 ? "behind them in the straight" : c < -0.5 ? "into their faces in the straight" : "across the straight"; }
+          windHtml = `Wind in racing hours: <b>${r.wind}km/h from the ${esc(r.from)}</b>${r.gust ? ` (gusts ${r.gust})` : ""}${feel ? `, <b>${feel}</b>` : ""}. `;
+        }
+      }
+    } catch (e) {}
+    const svg = `<svg viewBox="0 0 ${W} ${H}" class="tmapsvg" role="img" aria-label="Track map"><defs><marker id="tmwhead" markerWidth="8" markerHeight="8" refX="4" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#1e3a8a"/></marker><marker id="tmhead" markerWidth="8" markerHeight="8" refX="4" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#b91c1c"/></marker></defs>${
       shapes.slice(1).map((x) => draw(x, false)).join("")}${draw(shapes[0], true)}${marks}</svg>`;
     const box = document.createElement("div"); box.className = "tmap";
     box.innerHTML = `<div class="tmaphead">🗺️ Track map · ${esc(m.name || "")} · about ${(Math.round(main.len / 10) * 10).toLocaleString()}m around</div>
-      ${svg}<div class="mini">${note}Outline from <a href="https://www.openstreetmap.org/?mlat=${m.lat}&mlon=${m.lon}#map=16/${m.lat}/${m.lon}" target="_blank" rel="noopener">© OpenStreetMap contributors</a>. North is up.</div>`;
+      ${svg}<div class="mini">${windHtml}${note}Outline from <a href="https://www.openstreetmap.org/?mlat=${m.lat}&mlon=${m.lon}#map=16/${m.lat}/${m.lon}" target="_blank" rel="noopener">© OpenStreetMap contributors</a>. North is up.</div>`;
     after.insertAdjacentElement("afterend", box);
   }
   async function weatherStrip(after, code, r0, d) {
@@ -3812,7 +3835,7 @@
     railHistory($("#railhist"), t, card.runs[0], d);
     todaysBest($("#bestpanel"), nums, races, card.history, upR, t, d);
     weatherStrip($("#meta"), t, card.runs[0], d);
-    trackMap($("#meta"), t, card.runs.map((r) => r.distance));
+    trackMap($("#meta"), t, card.runs.map((r) => r.distance), card.runs[0], d);
     let active = qs("race") === "0" ? 0 : Number(qs("race")) || nums[0];
     const ALLBTN = `<button class="allbtn" data-r="0" title="Every race on one page">All<small>races</small></button>`;
     function raceButtons(n) {
@@ -4323,7 +4346,7 @@
       $("#rbadge").textContent = `Race ${n} · ${tr.name} · ${fmtDate(d, true)}${r0.start_time ? " · " + fmtTime(r0.start_time) : ""}`;
       $("#rtitle").textContent = raceName(r0.race_name) || "Race " + n;
       weatherStrip($("#rmeta"), t, r0, d);
-      trackMap($("#rmeta"), t, [r0.distance]);
+      trackMap($("#rmeta"), t, [r0.distance], r0, d);
       $("#rmeta").textContent = [r0.distance && r0.distance + "m", raceClassText(r0), num(r0.prize_money) ? money(r0.prize_money) : "", goingLabel(r0), r0.rail && "Rail: " + r0.rail].filter((x) => x && x !== "—").join(" · ");
       loadTrackRecords(t).then(() => $("#rmeta").insertAdjacentHTML("beforeend", trackRecordHtml(t, r0, up ? [] : runs)));
       raceBookButton(r0, t, d, n);
