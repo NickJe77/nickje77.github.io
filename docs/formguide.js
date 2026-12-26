@@ -5172,8 +5172,32 @@
           + `<div class="qtwo">${one(B.lastJockeys, "Jockeys: winners on their last ride of the day", "Each jockey's final ride on the card, most winners first. Australian meetings, last 3 years.", "Jockey")}${one(B.lastTrainers, "Trainers: winners with their last runner of the day", "Each stable's final runner on the card, most winners first. Australian meetings, last 3 years.", "Trainer")}</div>`; })()}
       ${(d.blinkSires || []).length ? tbl("Best sires with blinkers on first time", "Their progeny with blinkers on for the first time, 15+ runs, best strike rate first. Last 3 years.", d.blinkSires, ["Sire", "Runs", "Wins", "Win %", "Placed %", "ROI"],
           (x) => `<tr><td class="name">${esc(x.sire)}</td><td>${x.n}</td><td>${x.w}</td><td><b>${pc(x.w, x.n)}</b></td><td>${pc(x.p, x.n)}</td><td class="${x.roi > 0 ? "l6up" : x.roi < 0 ? "l6down" : ""}">${x.roi === null ? "—" : (x.roi > 0 ? "+" : "") + x.roi + "%"}</td></tr>`) : ""}
-      <p class="note pad">Worked out once a day. ROI = profit or loss from $1 on every horse at its starting price next start.</p>`;
+      <p class="note pad">Worked out once a day. ROI = profit or loss from $1 on every horse at its starting price next start. Click a column heading to sort by it.</p>`;
+    qSortable(box);
   };
+  // quirky tables: click a heading to sort by it (biggest first, click again for smallest); shows the top 25
+  function qSortable(root) {
+    const num = (td) => { const t = (td ? td.textContent : "").trim(); if (!t || t === "—") return -Infinity; const v = parseFloat(t.replace(/[^0-9.\-]/g, "")); return isNaN(v) ? t.toLowerCase() : v; };
+    root.querySelectorAll("table.qtable").forEach((tb) => {
+      const body = tb.tBodies[0]; if (!body) return;
+      const rows = Array.from(body.rows), LIMIT = 25;
+      const show = () => Array.from(body.rows).forEach((r, i) => (r.style.display = i < LIMIT ? "" : "none"));
+      show();
+      if (rows.length < 2 || tb.querySelector("th.name") && /Barrier/.test(tb.querySelector("th").textContent)) return;   // the barrier table stays as it is
+      tb.querySelectorAll("thead th").forEach((th, ci) => {
+        th.classList.add("qsort"); th.title = (th.title ? th.title + " - " : "") + "click to sort";
+        th.addEventListener("click", () => {
+          const desc = th.dataset.dir !== "desc";
+          tb.querySelectorAll("thead th").forEach((h) => { delete h.dataset.dir; h.classList.remove("qasc", "qdesc"); });
+          th.dataset.dir = desc ? "desc" : "asc"; th.classList.add(desc ? "qdesc" : "qasc");
+          const sorted = Array.from(body.rows).sort((a, b) => { const x = num(a.cells[ci]), y = num(b.cells[ci]);
+            if (typeof x === "string" || typeof y === "string") return (desc ? -1 : 1) * String(y).localeCompare(String(x));
+            return desc ? y - x : x - y; });
+          sorted.forEach((r) => body.appendChild(r)); show();
+        });
+      });
+    });
+  }
 
   pages["account"] = async function () {
     const box = $("#acct"); await syncPrefs();
