@@ -5207,6 +5207,14 @@
     const box = $("#quirky"); box.innerHTML = `<p class="note pad">Adding up three years of racing… (the first look of the day takes a little while)</p>`;
     let d; try { d = await get("/api/quirky"); } catch (e) { box.innerHTML = `<p class="note pad">Still working these out. Try again in a minute.</p>`; return; }
     if (!d || !d.stats) { box.innerHTML = `<p class="note pad">${esc((d && d.error) || "Not ready yet.")}</p>`; return; }
+    // every stat three ways: all meetings, metro + provincial + country, or picnic only
+    const full = d, SCN = [["all", "All meetings"], ["main", "Metro, provincial & country"], ["picnic", "Picnic"]];
+    let cur = "all"; try { cur = localStorage.getItem("fg_qscope") || "all"; } catch (e) {}
+    const draw = (sc) => {
+    cur = sc !== "all" && full.scopes && full.scopes[sc] ? sc : "all"; try { localStorage.setItem("fg_qscope", cur); } catch (e) {}
+    const d = cur === "all" ? full : { ...full, ...full.scopes[cur] };
+    const scBar = full.scopes ? `<div class="pad qscope"><span class="seg">${SCN.map(([v, t]) => `<button class="filter ${v === cur ? "active" : ""}" data-sc="${v}">${t}</button>`).join("")}</span>
+      ${cur === "picnic" ? `<span class="mini"> Picnic meetings only (much smaller samples, so treat the percentages with care)</span>` : cur === "main" ? `<span class="mini"> Picnic meetings left out</span>` : ""}</div>` : "";
     const base = d.stats.find((x) => x.id === "all"), bw = base && base.n ? base.w / base.n : 0;
     const pc = (a, b) => b ? (100 * a / b).toFixed(1) + "%" : "—";
     const card = (x) => { const wr = x.n ? x.w / x.n : 0, lift = bw ? wr / bw : 0;
@@ -5221,7 +5229,7 @@
         <div class="qrow"><span>Placed <b>${pc(x.p, x.n)}</b></span><span>Avg SP <b>${x.sp ? "$" + x.sp.toFixed(1) : "—"}</b></span><span title="Level stakes, $1 on each at SP">ROI <b class="${x.roi > 0 ? "l6up" : x.roi < 0 ? "l6down" : ""}">${x.roi === null ? "—" : (x.roi > 0 ? "+" : "") + x.roi + "%"}</b></span></div>
         <div class="mini">${x.n.toLocaleString()} runs${x.id !== "all" && dbw && x.n ? ` · ${lift.toFixed(1)}× the usual strike rate` : ""}${few && x.id !== "all" ? " · small sample" : ""}</div></div>`; };
     const S = d.same || {}, tbl = (title, about, rows, head, f) => `<section class="panel qpanel"><div class="panelhead">${title}</div>${about ? `<p class="qabout">${about}</p>` : ""}<div class="tablewrap"><table class="rtable qtable"><thead><tr>${head.map((h) => `<th>${h}</th>`).join("")}</tr></thead><tbody>${rows.map(f).join("") || `<tr><td>—</td></tr>`}</tbody></table></div></section>`;
-    box.innerHTML = `<section class="panel"><div class="panelhead">How they go next start</div><p class="mini pad" style="padding-bottom:0">Every Australian race since ${esc(fmtDate(d.from))}. Each card: horses that did something at one start, and how they went at their very next start. Green = clearly better than the usual runner, red = worse.</p>
+    box.innerHTML = scBar + `<section class="panel"><div class="panelhead">How they go next start</div><p class="mini pad" style="padding-bottom:0">Every Australian race since ${esc(fmtDate(d.from))}. Each card: horses that did something at one start, and how they went at their very next start. Green = clearly better than the usual runner, red = worse.</p>
         <div class="qgrid pad">${d.stats.map(card).join("")}</div></section>
       <section class="panel"><div class="panelhead">On the day</div><div class="qgrid pad">
         <div class="qcard"><div class="qtitle">Favourites</div><div class="qbig">${pc(S.fw, S.fn)}<small> win</small></div><div class="mini">${(S.fn || 0).toLocaleString()} favourites</div></div>
@@ -5254,6 +5262,9 @@
           (x) => `<tr><td class="name">${esc(x.sire)}</td><td>${x.n}</td><td>${x.w}</td><td><b>${pc(x.w, x.n)}</b></td><td>${pc(x.p, x.n)}</td><td class="${x.roi > 0 ? "l6up" : x.roi < 0 ? "l6down" : ""}">${x.roi === null ? "—" : (x.roi > 0 ? "+" : "") + x.roi + "%"}</td></tr>`) : ""}
       <p class="note pad">Worked out once a day. ROI = profit or loss from $1 on every horse at its starting price next start. Click a column heading to sort by it.</p>`;
     qSortable(box);
+    box.querySelectorAll(".qscope button").forEach((b) => b.onclick = () => { const y = window.scrollY; draw(b.dataset.sc); window.scrollTo(0, y); });
+    };
+    draw(cur);
   };
   // quirky tables: click a heading to sort by it (biggest first, click again for smallest); shows the top 25
   function qSortable(root) {
