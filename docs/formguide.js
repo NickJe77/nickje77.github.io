@@ -1213,9 +1213,10 @@
     : c <= 67 ? ["🌧", "Rain"] : c <= 77 ? ["🌨", "Snow"] : c <= 82 ? ["🌦", "Showers"] : c <= 86 ? ["🌨", "Snow showers"] : ["⛈", "Storms"];
   // track map: the course outline from OpenStreetMap, drawn as a picture (main course thick, inner tracks thin)
   async function trackMap(after, code, dists, r0, d) {
+    if (!window.FG_TRACK_MAPS) return;   // shelved for now (OpenStreetMap too patchy); set window.FG_TRACK_MAPS = true to bring them back
     let m; try { m = await get(`/api/track-maps?track=${encodeURIComponent(code)}`); } catch (e) { return; }
     const shapes = ((m && m.shapes) || []).slice(0, 1);   // the race course only: the others are training tracks
-    if (!shapes.length) return;
+    if (!shapes.length || !(m.finish || m.stand)) return;   // no winning post yet: no map (a map without its post isn't much use)
     const rings = (x) => [...x.outer, ...(x.inner || [])];
     const all = shapes.flatMap((x) => rings(x).flat()), lat0 = all.reduce((a, p) => a + p[0], 0) / all.length, k = Math.cos(lat0 * Math.PI / 180);
     const xy = (p) => [p[1] * k, -p[0]];
@@ -1261,7 +1262,7 @@
         marks += `<circle cx="${x}" cy="${y}" r="5" class="tmstart"/><text x="${x + 7}" y="${y + (j % 2 ? 14 : -6)}" class="tmlab">${d}m</text>`; });
       note = `Starts are approximate${m.finish ? "" : " (finish post placed opposite the grandstand)"}, measured back along the inside rail, racing ${cw ? "clockwise" : "anticlockwise"}. Starts on a straight course aren't shown. `;
     } else if ((dists || []).length) note = "Finish post not known for this track yet, so starts aren't marked. ";
-    let windHtml = "";
+    let windHtml = "", WIND = "";
     try {
       const t = track(code, r0 || {});
       if (t.aus && t.state && d) {
@@ -1269,9 +1270,7 @@
         const r = w && w.racing, A = { N: 0, NE: 45, E: 90, SE: 135, S: 180, SW: 225, W: 270, NW: 315 }[r && r.from];
         if (r && A !== undefined) {
           const to = (A + 180) * Math.PI / 180, vx = Math.sin(to), vy = Math.cos(to);   // the way the wind blows (x east, y north)
-          const cx = W - 46, cy = 46, L = 26;
-          marks += `<g class="tmwind"><circle cx="${cx}" cy="${cy}" r="34"/><line x1="${cx - vx * L}" y1="${cy + vy * L}" x2="${cx + vx * L}" y2="${cy - vy * L}" marker-end="url(#tmwhead)"/>
-            <text x="${cx}" y="${cy + 50}" text-anchor="middle">${r.wind}km/h ${esc(r.from)}</text></g>`;
+          WIND = `<span class="tmwindb" title="Racing-hours wind"><span class="tmwarr" style="transform:rotate(${A + 180}deg)">↑</span> ${r.wind}km/h ${esc(r.from)}</span>`;
           let feel = "";
           if (HOME) { const hl = Math.hypot(HOME[0], HOME[1]) || 1, c = (HOME[0] * vx + HOME[1] * vy) / hl;
             feel = c > 0.5 ? "behind them in the straight" : c < -0.5 ? "into their faces in the straight" : "across the straight"; }
@@ -1282,7 +1281,7 @@
     const svg = `<svg viewBox="0 0 ${W} ${H}" class="tmapsvg" role="img" aria-label="Track map"><defs><marker id="tmwhead" markerWidth="8" markerHeight="8" refX="4" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#1e3a8a"/></marker><marker id="tmhead" markerWidth="8" markerHeight="8" refX="4" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#b91c1c"/></marker></defs>${
       shapes.slice(1).map((x) => draw(x, false)).join("")}${draw(shapes[0], true)}${marks}</svg>`;
     const box = document.createElement("div"); box.className = "tmap";
-    box.innerHTML = `<div class="tmaphead">🗺️ Track map · ${esc(m.name || "")} · about ${(Math.round(main.len / 10) * 10).toLocaleString()}m around</div>
+    box.innerHTML = `<div class="tmaphead">🗺️ Track map · ${esc(m.name || "")} · about ${(Math.round(main.len / 10) * 10).toLocaleString()}m around ${WIND}</div>
       ${svg}<div class="mini">${windHtml}${note}Outline from <a href="https://www.openstreetmap.org/?mlat=${m.lat}&mlon=${m.lon}#map=16/${m.lat}/${m.lon}" target="_blank" rel="noopener">© OpenStreetMap contributors</a>. North is up.</div>`;
     after.insertAdjacentElement("afterend", box);
   }
