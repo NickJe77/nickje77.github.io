@@ -5208,13 +5208,13 @@
     let d; try { d = await get("/api/quirky"); } catch (e) { box.innerHTML = `<p class="note pad">Still working these out. Try again in a minute.</p>`; return; }
     if (!d || !d.stats) { box.innerHTML = `<p class="note pad">${esc((d && d.error) || "Not ready yet.")}</p>`; return; }
     // every stat three ways: all meetings, metro + provincial + country, or picnic only
-    const full = d, SCN = [["all", "All meetings"], ["main", "Metro, provincial & country"], ["picnic", "Picnic"]];
+    const full = d, SCN = [["all", "All meetings"], ["metro", "Metro"], ["main", "Provincial & country"], ["picnic", "Picnic"]];
     let cur = "all"; try { cur = localStorage.getItem("fg_qscope") || "all"; } catch (e) {}
     const draw = (sc) => {
     cur = sc !== "all" && full.scopes && full.scopes[sc] ? sc : "all"; try { localStorage.setItem("fg_qscope", cur); } catch (e) {}
     const d = cur === "all" ? full : { ...full, ...full.scopes[cur] };
     const scBar = full.scopes ? `<div class="pad qscope"><span class="seg">${SCN.map(([v, t]) => `<button class="filter ${v === cur ? "active" : ""}" data-sc="${v}">${t}</button>`).join("")}</span>
-      ${cur === "picnic" ? `<span class="mini"> Picnic meetings only (much smaller samples, so treat the percentages with care)</span>` : cur === "main" ? `<span class="mini"> Picnic meetings left out</span>` : ""}</div>` : "";
+      ${cur === "picnic" ? `<span class="mini"> Picnic meetings only (much smaller samples, so treat the percentages with care)</span>` : ""}</div>` : "";
     const base = d.stats.find((x) => x.id === "all"), bw = base && base.n ? base.w / base.n : 0;
     const pc = (a, b) => b ? (100 * a / b).toFixed(1) + "%" : "—";
     const card = (x) => { const wr = x.n ? x.w / x.n : 0, lift = bw ? wr / bw : 0;
