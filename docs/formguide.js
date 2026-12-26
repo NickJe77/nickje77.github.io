@@ -1211,6 +1211,30 @@
   // weather at an Australian track: rain in the last 24 and 48 hours (before now, or before a past race day), now and race day
   const WX = (c) => c === 0 ? ["☀️", "Clear"] : c <= 2 ? ["🌤", "Partly cloudy"] : c === 3 ? ["☁️", "Overcast"] : c <= 48 ? ["🌫", "Fog"] : c <= 57 ? ["🌦", "Drizzle"]
     : c <= 67 ? ["🌧", "Rain"] : c <= 77 ? ["🌨", "Snow"] : c <= 82 ? ["🌦", "Showers"] : c <= 86 ? ["🌨", "Snow showers"] : ["⛈", "Storms"];
+  // track map: the course outline from OpenStreetMap, drawn as a picture (main course thick, inner tracks thin)
+  async function trackMap(after, code) {
+    let m; try { m = await get(`/api/track-maps?track=${encodeURIComponent(code)}`); } catch (e) { return; }
+    const shapes = (m && m.shapes) || [];
+    if (!shapes.length) return;
+    const rings = (x) => [...x.outer, ...(x.inner || [])];
+    const all = shapes.flatMap((x) => rings(x).flat()), lat0 = all.reduce((a, p) => a + p[0], 0) / all.length, k = Math.cos(lat0 * Math.PI / 180);
+    const xy = (p) => [p[1] * k, -p[0]];
+    // fit the main course (others can run off the edge a little)
+    const fitPts = rings(shapes[0]).flat().concat(shapes.slice(1).flatMap((x) => rings(x).flat())).map(xy);
+    const minX = Math.min(...fitPts.map((p) => p[0])), maxX = Math.max(...fitPts.map((p) => p[0])), minY = Math.min(...fitPts.map((p) => p[1])), maxY = Math.max(...fitPts.map((p) => p[1]));
+    const W = 560, H = 320, pad = 14, sc = Math.min((W - 2 * pad) / (maxX - minX || 1), (H - 2 * pad) / (maxY - minY || 1));
+    const ox = (W - (maxX - minX) * sc) / 2, oy = (H - (maxY - minY) * sc) / 2;
+    const ring = (g, close) => g.map((p, i) => { const [x, y] = xy(p); return `${i ? "L" : "M"}${((x - minX) * sc + ox).toFixed(1)},${((y - minY) * sc + oy).toFixed(1)}`; }).join("") + (close ? "Z" : "");
+    const draw = (x, main) => x.kind === "band"
+      ? `<path d="${rings(x).map((g) => ring(g, true)).join("")}" fill-rule="evenodd" class="${main ? "tmband" : "tmband2"} ${/gravel|sand|dirt|synth|poly|tapeta/i.test(x.surface) ? "tmsyn" : ""}"/>`
+      : `<path d="${ring(x.outer[0], false)}" class="${main ? "tmline" : "tmline2"}"/>`;
+    const svg = `<svg viewBox="0 0 ${W} ${H}" class="tmapsvg" role="img" aria-label="Track map">${shapes.slice(1).map((x) => draw(x, false)).join("")}${draw(shapes[0], true)}</svg>`;
+    const main = shapes[0], others = shapes.slice(1);
+    const box = document.createElement("details"); box.className = "tmap";
+    box.innerHTML = `<summary>🗺️ Track map · ${esc(m.name || "")} · about ${(Math.round(main.len / 10) * 10).toLocaleString()}m around${others.length ? ` · ${others.length} other track${others.length > 1 ? "s" : ""}` : ""}</summary>
+      ${svg}<div class="mini">${others.length ? others.map((x) => `${x.surface ? esc(x.surface[0].toUpperCase() + x.surface.slice(1)) + " " : ""}${x.name ? esc(x.name) + " " : ""}track ~${(Math.round(x.len / 10) * 10).toLocaleString()}m`).join(" · ") + ". " : ""}Outline from <a href="https://www.openstreetmap.org/?mlat=${m.lat}&mlon=${m.lon}#map=16/${m.lat}/${m.lon}" target="_blank" rel="noopener">© OpenStreetMap contributors</a>. North is up.</div>`;
+    after.insertAdjacentElement("afterend", box);
+  }
   async function weatherStrip(after, code, r0, d) {
     if (!after) return;
     const t = track(code, r0 || {}); if (!t.aus || !t.state) return;
@@ -3760,6 +3784,7 @@
     railHistory($("#railhist"), t, card.runs[0], d);
     todaysBest($("#bestpanel"), nums, races, card.history, upR, t, d);
     weatherStrip($("#meta"), t, card.runs[0], d);
+    trackMap($("#meta"), t);
     let active = qs("race") === "0" ? 0 : Number(qs("race")) || nums[0];
     const ALLBTN = `<button class="allbtn" data-r="0" title="Every race on one page">All<small>races</small></button>`;
     function raceButtons(n) {
@@ -4270,6 +4295,7 @@
       $("#rbadge").textContent = `Race ${n} · ${tr.name} · ${fmtDate(d, true)}${r0.start_time ? " · " + fmtTime(r0.start_time) : ""}`;
       $("#rtitle").textContent = raceName(r0.race_name) || "Race " + n;
       weatherStrip($("#rmeta"), t, r0, d);
+      trackMap($("#rmeta"), t);
       $("#rmeta").textContent = [r0.distance && r0.distance + "m", raceClassText(r0), num(r0.prize_money) ? money(r0.prize_money) : "", goingLabel(r0), r0.rail && "Rail: " + r0.rail].filter((x) => x && x !== "—").join(" · ");
       loadTrackRecords(t).then(() => $("#rmeta").insertAdjacentHTML("beforeend", trackRecordHtml(t, r0, up ? [] : runs)));
       raceBookButton(r0, t, d, n);
