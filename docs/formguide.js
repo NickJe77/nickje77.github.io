@@ -342,6 +342,8 @@
   };
 
   const mdnRun = (r) => { const c = String(r.class || ""), n = String(r.race_name || "");
+    // a maiden hurdle or steeple is open to flat winners (Sandpiper won on the flat in 2022, ran a maiden hurdle in 2024)
+    if (/hurdle|steeple|jump|chase/i.test(`${c} ${n} ${r.race_type || ""}`)) return false;
     if (/\b(group|listed|LR|G[123]|BM\d+|RTG\d+|rating|benchmark|handicap|open|set weights|weight for age|WFA|quality)\b/i.test(c)) return false;
     return /\bmaiden\b|\bmdn\b/i.test(c) || /\bmaiden\b|\bmdn\b/i.test(n); };
   function horseGroups(runs) {
@@ -4415,7 +4417,7 @@
       $(".hero").before(box);
     }
     if (qs("debug")) { const pre = document.createElement("pre"); pre.className = "mini"; pre.style.whiteSpace = "pre-wrap";
-      pre.textContent = "site version 20261224f\n" + (globalThis.__fgdebug || []).join("\n") + "\nfinal groups: " + groups.map((x) => x.id + " " + x.runs.length).join(", ");
+      pre.textContent = "site version 20261226e\n" + (globalThis.__fgdebug || []).join("\n") + "\nfinal groups: " + groups.map((x) => x.id + " " + x.runs.length).join(", ");
       $(".hero").before(pre); }
     // Hong Kong owners rename their horses: bring in its career under its other name (HKJC's former-name list)
     try {
