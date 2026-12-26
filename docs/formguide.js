@@ -3833,6 +3833,10 @@
     trackLeaders($("#leaders"), t, card.runs[0], card.runs);
     railHistory($("#railhist"), t, card.runs[0], d);
     todaysBest($("#bestpanel"), nums, races, card.history, upR, t, d);
+    // Racing Australia's description of the meeting: "Metro · TAB meeting · Melbourne Racing Club"
+    get(`/api/meeting-info?date=${d}&track=${encodeURIComponent(t)}`).then((mi) => { const x = (mi && mi.meetings || [])[0]; if (!x || !$("#meta")) return;
+      const bits = [x.type, x.tab && x.tab.replace(/\s*MEETING$/i, "").replace(/^TAB$/i, "TAB").replace(/^NON[- ]?TAB$/i, "Non-TAB") + " meeting", x.club].filter(Boolean);
+      $("#meta").insertAdjacentHTML("beforeend", ` <span class="mtinfo">· ${bits.map(esc).join(" · ")}</span>`); }).catch(() => {});
     weatherStrip($("#meta"), t, card.runs[0], d);
     trackMap($("#meta"), t, card.runs.map((r) => r.distance), card.runs[0], d);
     let active = qs("race") === "0" ? 0 : Number(qs("race")) || nums[0];
