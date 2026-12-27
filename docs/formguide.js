@@ -2984,6 +2984,87 @@
     $$("#hktabs button").forEach((b) => b.onclick = () => { tab = b.dataset.t; show(); });
     show();
   };
+  // ---------------------------------------------- Japan: JRA and NAR, turf and dirt apart
+  pages["japan"] = async function () {
+    const TABS = [["overview", "Overview"], ["people", "Jockeys & trainers"], ["bias", "Draw bias"], ["sires", "Sires"]];
+    let tab = TABS.some((t) => t[0] === qs("tab")) ? qs("tab") : "overview", org = qs("org") === "nar" ? "nar" : "jra", surf = qs("surf") || "all", per = "365", who = "jockeys";
+    $("#jptabs").innerHTML = TABS.map(([k, l]) => `<button data-t="${k}">${l}</button>`).join("");
+    const pc = (a, b) => b ? (100 * a / b).toFixed(1) + "%" : "—";
+    const roi = (x) => x.b >= 20 ? `<span class="${x.r - x.b >= 0 ? "pos" : "neg"}">${(100 * (x.r - x.b) / x.b).toFixed(0)}%</span>` : "—";
+    const ae = (x) => x.e ? (x.w / x.e).toFixed(2) : "—";
+    const controls = (withWho) => `<div class="pad qscope"><span class="seg">${[["jra", "JRA"], ["nar", "NAR (local)"]].map(([v, t]) => `<button class="filter ${v === org ? "active" : ""}" data-o="${v}">${t}</button>`).join("")}</span>
+        <span class="seg">${[["all", "Turf & dirt"], ["Turf", "Turf"], ["Dirt", "Dirt"]].map(([v, t]) => `<button class="filter ${v === surf ? "active" : ""}" data-s="${v}">${t}</button>`).join("")}</span>
+        <span class="seg">${[["365", "12 months"], ["730", "2 years"]].map(([v, t]) => `<button class="filter ${v === per ? "active" : ""}" data-p="${v}">${t}</button>`).join("")}</span>
+        ${withWho ? `<span class="seg">${[["jockeys", "Jockeys"], ["trainers", "Trainers"]].map(([v, t]) => `<button class="filter ${v === who ? "active" : ""}" data-w="${v}">${t}</button>`).join("")}</span>` : ""}</div>`;
+    const bind = (box) => {
+      box.querySelectorAll("[data-o]").forEach((b) => b.onclick = () => { org = b.dataset.o; show(); });
+      box.querySelectorAll("[data-s]").forEach((b) => b.onclick = () => { surf = b.dataset.s; show(); });
+      box.querySelectorAll("[data-p]").forEach((b) => b.onclick = () => { per = b.dataset.p; show(); });
+      box.querySelectorAll("[data-w]").forEach((b) => b.onclick = () => { who = b.dataset.w; show(); });
+      qSortable(box);
+    };
+    // the monthly tables are built a couple of months at a time the first time: keep asking until they're ready
+    const fetchView = async (box, q) => {
+      for (let i = 0; i < 40; i++) {
+        const d = await get(`/api/jp?${q}`);
+        if (!d.building) return d;
+        box.innerHTML = `<p class="pad note">Adding up Japan's results for the first time: ${d.done} of ${d.of} months done…</p>`;
+        await new Promise((r) => setTimeout(r, 800));
+      }
+      throw new Error("Still adding up - try again in a minute");
+    };
+    const surfNote = `<p class="pad note">Turf / dirt comes from each race's surface. Races whose surface isn't in yet count under "Turf &amp; dirt" only.</p>`;
+    const overview = async (box) => {
+      const d = await get("/api/jp?view=overview");
+      const bym = {}; d.races.forEach((r) => (bym[r.date + "|" + r.track] ||= []).push(r));
+      let html = `<section class="panel"><div class="panelhead">Coming up · today &amp; tomorrow</div>${Object.keys(bym).length ? `<div class="tablewrap"><table><thead><tr><th class="name">Meeting</th><th>Races</th><th class="name">Feature</th></tr></thead><tbody>
+        ${Object.entries(bym).map(([k, rs]) => { const [dt, tk] = k.split("|"); const jra = d.jra.includes(String(tk).toUpperCase()); const top = rs.find((r) => /group|grade|\(G\d\)|listed/i.test(r.name || "")) || rs[rs.length - 1];
+          return `<tr><td class="name"><a href="${meetingURL(tk, dt)}"><b>${esc(track(tk).name || rs[0].venue || tk)}</b></a> <span class="mini">${fmtDate(dt)} · ${jra ? "JRA" : "NAR"}</span></td><td>${rs.length}</td>
+            <td class="name"><a href="${raceURL({ track: tk, date: dt, race: top.race })}">R${top.race} ${esc(top.name || "")}</a> <span class="mini">${top.distance ? top.distance + "m" : ""}</span></td></tr>`; }).join("")}</tbody></table></div>`
+        : `<p class="pad">No Japanese fields are in for today or tomorrow yet.</p>`}</section>`;
+      html += `<section class="panel"><div class="panelhead">JRA feature winners · last 14 days</div>${d.big.length ? `<div class="tablewrap"><table><thead><tr><th>Date</th><th class="name">Race</th><th class="name">Winner</th><th>SP</th><th class="name">Jockey / trainer</th><th>Time</th></tr></thead><tbody>
+        ${d.big.map((w) => `<tr><td class="mini">${fmtDate(w.date)}</td><td class="name"><a href="${raceURL(w)}">${esc(track(w.track).name)} R${w.race}</a><div class="mini">${esc(String(w.race_name || "").replace(/\s*\((Open|Allow)\)/, ""))} · ${w.distance}m${w.surface ? " " + esc(w.surface.toLowerCase()) : ""}${w.track_condition ? " · " + esc(w.track_condition) : ""}</div></td>
+          <td class="name"><a href="${horseURL(w.horse, w)}"><b>${esc(w.horse)}</b></a></td><td>${esc(w.starting_odds || "—")}</td><td class="name">${personLink("jockey", w.jockey)}<div class="mini">${esc(w.trainer || "")}</div></td><td>${esc(String(w.finish_time || "").replace("-", ":"))}</td></tr>`).join("")}</tbody></table></div>`
+        : `<p class="pad">No JRA feature races in the last fortnight.</p>`}</section>`;
+      box.innerHTML = html;
+    };
+    const people = async (box) => {
+      const d = await fetchView(box, `view=people&org=${org}&surf=${surf}&period=${per}&who=${who}`);
+      box.innerHTML = controls(true) + `<section class="panel"><div class="panelhead">${org === "jra" ? "JRA" : "NAR"} ${who} · ${surf === "all" ? "turf & dirt" : surf.toLowerCase()} · since ${fmtDate(d.since + "-01")}</div>
+        <div class="tablewrap"><table class="qtable"><thead><tr><th class="name">${who === "jockeys" ? "Jockey" : "Trainer"}</th><th>Rides</th><th>Wins</th><th>Win %</th><th>Place %</th><th title="$1 on every one at SP">ROI</th><th title="Wins against the wins expected from field sizes alone (1.00 = average)">A/E</th></tr></thead><tbody>
+        ${d.rows.map((x) => `<tr><td class="name">${who === "jockeys" ? personLink("jockey", x.who) : esc(x.who)}</td><td>${x.n}</td><td>${x.w}</td><td>${pc(x.w, x.n)}</td><td>${pc(x.p, x.n)}</td><td>${roi(x)}</td><td>${ae(x)}</td></tr>`).join("")}</tbody></table></div>
+        <p class="pad note">At least 30 rides. Click a heading to sort; the top 25 show.</p></section>` + surfNote;
+      bind(box);
+    };
+    const bias = async (box) => {
+      const d = await fetchView(box, `view=bias&org=${org}&surf=${surf}&period=${per}`);
+      const G = ["1-4", "5-8", "9-12", "13+"], by = {};
+      d.rows.forEach((r) => { const [band, g] = r.band.split("|"); ((by[r.track] ||= {})[band] ||= {})[g] = r; });
+      const cell = (r) => { if (!r || r.n < 40) return `<td class="mini">—</td>`; const v = r.w / r.e, k = Math.min(1, Math.abs(v - 1) * 2);
+        return `<td style="background:${v >= 1 ? `rgba(22,163,74,${(0.06 + 0.34 * k).toFixed(2)})` : `rgba(220,38,38,${(0.06 + 0.34 * k).toFixed(2)})`}" title="${r.w} wins from ${r.n} runners (${pc(r.w, r.n)}); ${r.e.toFixed(1)} expected from field sizes">${v.toFixed(2)}</td>`; };
+      const tracks = Object.keys(by).sort((a, b) => String(track(a).name).localeCompare(String(track(b).name)));
+      box.innerHTML = controls(false) + `<section class="panel"><div class="panelhead">Draw bias · ${org === "jra" ? "JRA" : "NAR"} · ${surf === "all" ? "turf & dirt" : surf.toLowerCase()} · since ${fmtDate(d.since + "-01")}</div>
+        <div class="tablewrap"><table><thead><tr><th class="name">Track</th><th class="name">Trip</th>${G.map((g) => `<th>Gates ${g}</th>`).join("")}</tr></thead><tbody>
+        ${tracks.map((t) => Object.keys(by[t]).sort().map((band, i) => `<tr><td class="name">${i ? "" : `<b>${esc(track(t).name || t)}</b>`}</td><td class="name">${esc(band)}m</td>${G.map((g) => cell(by[t][band][g])).join("")}</tr>`).join("")).join("")}</tbody></table></div>
+        <p class="pad note">Wins against the wins expected from field sizes alone: 1.00 is a fair draw, above 1 (green) the gates win more than their share, below 1 (red) less. Fields of 8 or more; a cell needs 40 runners.</p></section>` + surfNote;
+      bind(box);
+    };
+    const sires = async (box) => {
+      const d = await fetchView(box, `view=sires&org=${org}&surf=${surf}&period=${per}`);
+      const tbl = (rows, nm) => `<div class="tablewrap"><table class="qtable"><thead><tr><th class="name">Sire</th><th>Runners</th><th>Wins</th><th>Win %</th><th>Place %</th><th>ROI</th><th>A/E</th></tr></thead><tbody>
+        ${rows.map((x) => `<tr><td class="name">${esc(x.sire)}</td><td>${x.n}</td><td>${x.w}</td><td>${pc(x.w, x.n)}</td><td>${pc(x.p, x.n)}</td><td>${roi(x)}</td><td>${ae(x)}</td></tr>`).join("")}</tbody></table></div>`;
+      box.innerHTML = controls(false) + `<section class="panel"><div class="panelhead">Sires in Japan · ${org === "jra" ? "JRA" : "NAR"} · ${surf === "all" ? "turf & dirt" : surf.toLowerCase()}</div>${tbl(d.rows)}</section>
+        <section class="panel"><div class="panelhead">The same sires' runners in Australia</div>${d.aus.length ? tbl(d.aus) : `<p class="pad">None of these sires has 10 or more runners in Australia in this time.</p>`}
+        <p class="pad note">Sires with runners in Japan (and any marked "(JPN)") whose progeny race here, matched by name. Runs in Australia, all surfaces.</p></section>` + surfNote;
+      bind(box);
+    };
+    const show = () => { $$("#jptabs button").forEach((b) => b.classList.toggle("active", b.dataset.t === tab));
+      try { history.replaceState(null, "", tab === "overview" ? location.pathname : `?tab=${tab}`); } catch (e) { /* file:// */ }
+      const box = $("#jpbody"); loading(box);
+      (tab === "overview" ? overview(box) : tab === "people" ? people(box) : tab === "bias" ? bias(box) : sires(box)).catch((e) => fail(box, e)); };
+    $$("#jptabs button").forEach((b) => b.onclick = () => { tab = b.dataset.t; show(); });
+    show();
+  };
   // ---------------------------------------------- Europe: Britain, Ireland and France
   // ------------------------------------------------------------ month in review (Australia / Hong Kong / International)
   // The last 30 days: quick times (3+ lengths better than the average winner of that class at the track, distance and
