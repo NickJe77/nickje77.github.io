@@ -2154,6 +2154,11 @@
 
   // ⏱ ran the fastest time of the day over its trip last start (or, for a first starter, in its last trial / jump-out)
   const FAST = {}, fastAsked = {}, FAST_MIN = 3;          // lengths quicker than the average winning time there
+  // the line for a fast run, by what it was and where (set from the --fast-study figures); races only count from 1st to 5th
+  const FAST_TH = { race: { Metro: 3, other: 3 }, trial: { QLD: 3, NSW: 3, other: 3 } };
+  const fastMin = (v) => { const tr = track(v.track, v);
+    if (v.kind === "run") return tr.type === "Metro" ? FAST_TH.race.Metro : FAST_TH.race.other;
+    return FAST_TH.trial[tr.state] ?? FAST_TH.trial.other; };
   // health flags from the stewards' reports (bled / heart / lame / breathing / must trial / heat stress / lost a plate)
   const VET = {}, vetAsked = {};
   const VET_KIND = { bled: ["🩸", "Bled"], eiph: ["🔬", "EIPH"], heart: ["❤️", "Heart"], lame: ["🦵", "Lame"], breathing: ["🫁", "Breathing"], trial: ["📋", "Must trial / vet cert"], heat: ["🌡", "Heat stress"], plate: ["🧲", "Lost a plate"] };
@@ -2217,7 +2222,7 @@
         const B = bestAvg(v, v.kind === "trial" ? AT : AR, v.kind === "run");
         v.L = B.a && B.a.n >= 3 && t !== null ? Math.round((B.a.avg - t) / SECS_PER_LENGTH * 10) / 10 : null;
         v.avg = B.a ? B.a.avg : null; v.avgN = B.a ? B.a.n : 0;
-        v.flagged = v.L !== null && v.L >= FAST_MIN;
+        v.flagged = v.L !== null && v.L >= fastMin(v) && (v.kind !== "run" || (parseInt(v.position, 10) || 99) <= 5);
         // the winner's figure, for a horse with no time of its own (trials often only time the winner)
         const wt = timeSecs(v.winner_time || (parseInt(v.position, 10) === 1 ? v.time : ""));
         v.LW = B.a && B.a.n >= 3 && wt !== null ? Math.round((B.a.avg - wt) / SECS_PER_LENGTH * 10) / 10 : null;
@@ -2236,16 +2241,23 @@
   async function fastTimesButton(card, t, d, goRace, where = { anchor: "#skbtn", after: "#meta", pos: "afterend" }) {
     const runs = card.runs.filter((r) => !isScr(r));
     await loadFast(d, runs);
-    const hits = runs.map((r) => ({ r, f: FAST[d + "|" + r.horse_key] })).filter((x) => x.f && x.f.flagged)
+    // fast races and fast trials / jump-outs kept apart: each runner's last race, and its trial or jump-out since
+    const pick = (kind) => runs.map((r) => { const F = FAST[d + "|" + r.horse_key]; if (!F) return null;
+        const f = kind === "race" ? (F.kind === "run" ? F : F.run) : (F.kind === "trial" ? F : F.trial);
+        return f && f.flagged ? { r, f } : null; }).filter(Boolean)
       .sort((a, b) => a.r.race - b.r.race || (parseInt(a.r.number || a.r.horse_number) || 99) - (parseInt(b.r.number || b.r.horse_number) || 99));
-    $("#fastbtn")?.remove(); $("#fastpanel")?.remove();
+    const HR = pick("race"), HT = pick("trial");
+    $("#fastbtn")?.remove(); $("#fastbtn2")?.remove(); $("#fastpanel")?.remove();
     const anchor = $(where.anchor); if (!anchor) return;
-    anchor.insertAdjacentHTML(where.pos || "afterend", ` <button id="fastbtn" class="btn fastbtn${hits.length ? "" : " none"}" type="button" title="Runners here whose last start, or trial / jump-out since, was run 3+ lengths quicker than the average, win or lose">⏱ Fast Times (${hits.length})</button>`);
+    anchor.insertAdjacentHTML(where.pos || "afterend", ` <button id="fastbtn" class="btn fastbtn${HR.length ? "" : " none"}" type="button" title="Runners whose last race was run quicker than the average winning time there (finished 1st to 5th)">⏱ Fast races (${HR.length})</button>`
+      + ` <button id="fastbtn2" class="btn fastbtn${HT.length ? "" : " none"}" type="button" title="Runners whose trial or jump-out since their last race was run quicker than the average there">⏱ Fast trials & jump-outs (${HT.length})</button>`);
+    if (where.anchor === "#skbtn") stewHubButtons(card, t, d, goRace, "#fastbtn2", where.after);
     const fin = (r) => { const p = parseInt(r.position, 10); return p > 0 ? `<b class="${p === 1 ? "pos" : ""}">${p === 1 ? "Won" : p + ["th", "st", "nd", "rd"][(p % 100 > 10 && p % 100 < 14) || p % 10 > 3 ? 0 : p % 10]}</b>${r.starting_odds ? ` <span class="mini">${esc(String(r.starting_odds).startsWith("$") ? r.starting_odds : "$" + r.starting_odds)}</span>` : ""}` : ""; };
-    $("#fastbtn").onclick = () => {
-      const open = $("#fastpanel"); if (open) { open.remove(); return; }
+    const show = (kind, hits) => {
+      const open = $("#fastpanel"); $(".stewpanel")?.remove();
+      if (open) { open.remove(); if (open.dataset.kind === kind) return; }
       const won = hits.filter((x) => parseInt(x.r.position, 10) === 1).length, ran = hits.filter((x) => parseInt(x.r.position, 10) > 0).length;
-      const html = `<section class="panel" id="fastpanel"><div class="panelhead">⏱ Fast times at ${esc(track(t, card.runs[0]).name)}${ran ? ` <span class="mini">· ${won} of ${ran} won today</span>` : ""}<button class="btn small fastx" type="button">Close</button></div>
+      const html = `<section class="panel" id="fastpanel" data-kind="${kind}"><div class="panelhead">⏱ Fast ${kind === "race" ? "races" : "trials & jump-outs"} at ${esc(track(t, card.runs[0]).name)}${ran ? ` <span class="mini">· ${won} of ${ran} won today</span>` : ""}<button class="btn small fastx" type="button">Close</button></div>
         ${hits.length ? `<div class="tablewrap"><table class="rtable"><thead><tr><th>Race</th><th>No.</th><th class="name">Horse</th><th class="name">Fast time</th><th class="name">Where</th>${ran ? "<th>Today</th>" : ""}</tr></thead><tbody>
         ${hits.map(({ r, f }) => `<tr><td><a href="javascript:void 0" data-race="${r.race}">R${r.race}</a></td><td>${esc(r.number || r.horse_number || "")}</td>
           <td class="name"><a href="${horseURL(r.horse, r)}"><b>${esc(r.horse)}</b></a></td>
@@ -2254,11 +2266,40 @@
             ${(f.others || []).length ? `<div class="mini fastothers">${f.others.map((o) => `${f.kind === "trial" ? "Heat " + o.race : "R" + o.race}${o.cls ? " " + esc(o.cls) : ""}${o.going ? ` <span class="fastgo">${esc(o.going)}</span>` : ""} ${esc(o.time)}${o.vs !== null ? ` <span class="${o.vs > 0 ? "neg" : "pos"}">${o.vs > 0 ? "+" : "−"}${Math.abs(o.vs).toFixed(2)}</span>` : ""}`).join(" · ")}</div>` : ""}</td>
           <td class="name">${esc(track(f.track, f).name)} <span class="mini">${fmtDate(f.date)}</span></td>${ran ? `<td>${fin(r)}</td>` : ""}</tr>`).join("")}</tbody></table></div>`
         : `<p class="pad">No runners here had their last start or trial in the fastest time over the trip.</p>`}
-        <p class="note pad">Each runner's last start, or its trial or jump-out since then (for a first-up horse, or one without a race in 2 years, its last trial or jump-out) where its own time was ${FAST_MIN}+ lengths quicker than the average winning time for that track, distance, going and class, whether it won or not. Under each: the other winners over the trip that day, with class, track rating, time and the gap to its race. The track can change through the day, so check the ratings match before comparing times.</p></section>`;
+        <p class="note pad">Each runner's last start, or its trial or jump-out since then (for a first-up horse, or one without a race in 2 years, its last trial or jump-out) where its own time was quicker than the average winning time for that track, distance, going and class by at least ${kind === "race" ? `${FAST_TH.race.Metro} lengths at a metro track or ${FAST_TH.race.other} elsewhere, finishing 1st to 5th` : `${FAST_TH.trial.other} lengths (QLD ${FAST_TH.trial.QLD}, NSW ${FAST_TH.trial.NSW})`}. Under each: the other winners over the trip that day, with class, track rating, time and the gap to its race. The track can change through the day, so check the ratings match before comparing times.</p></section>`;
       const host = $(where.after); host.insertAdjacentHTML("afterend", html);
       $(".fastx").onclick = () => $("#fastpanel")?.remove();
       $$("#fastpanel [data-race]").forEach((a) => a.onclick = () => goRace(+a.dataset.race));
     };
+    $("#fastbtn").onclick = () => show("race", HR);
+    $("#fastbtn2").onclick = () => show("trial", HT);
+  }
+  // the stewards' hub, next to the fast-time buttons: runners whose last start brought an Unlucky, Bad start or Keen comment
+  async function stewHubButtons(card, t, d, goRace, after, hostSel) {
+    $$(".stewbtn").forEach((b) => b.remove()); $(".stewpanel")?.remove();
+    const runs = card.runs.filter((r) => !isScr(r));
+    await loadLastStewards(runs);
+    // only the comment from its LAST race (when we know which that was)
+    const lastDate = (r) => { const F = FAST[d + "|" + r.horse_key]; const f = F && (F.kind === "run" ? F : F.run); return f ? f.date : null; };
+    const by = {};
+    runs.forEach((r) => { const s = STEW_LAST[r.horse_key]; if (!s || !s.comment || s.date >= d) return; const ld = lastDate(r); if (ld && s.date !== ld) return;
+      STEW_KW.forEach(([k, , re]) => { re.lastIndex = 0; if (re.test(String(s.comment))) (by[k] ||= []).push({ r, s }); }); });
+    const a = $(after); if (!a) return;
+    a.insertAdjacentHTML("afterend", STEW_KW.map(([k, l]) => ` <button class="btn stewbtn fastbtn${(by[k] || []).length ? "" : " none"}" data-k="${k}" type="button" title="Runners whose last start brought a stewards' comment: ${l.toLowerCase()}">🗒 ${l} (${(by[k] || []).length})</button>`).join(""));
+    $$(".stewbtn").forEach((b) => b.onclick = () => {
+      const k = b.dataset.k, open = $(".stewpanel"); $("#fastpanel")?.remove();
+      if (open) { open.remove(); if (open.dataset.k === k) return; }
+      const L = (by[k] || []).sort((x, y) => x.r.race - y.r.race || (parseInt(x.r.number) || 99) - (parseInt(y.r.number) || 99)), lab = STEW_KW.find((x) => x[0] === k)[1];
+      const ran = L.filter((x) => parseInt(x.r.position, 10) > 0).length, won = L.filter((x) => parseInt(x.r.position, 10) === 1).length;
+      const html = `<section class="panel stewpanel" data-k="${k}"><div class="panelhead">🗒 ${esc(lab)} last start at ${esc(track(t, card.runs[0]).name)}${ran ? ` <span class="mini">· ${won} of ${ran} won today</span>` : ""}<button class="btn small stewx" type="button">Close</button></div>
+        ${L.length ? `<div class="tablewrap"><table class="rtable"><thead><tr><th>Race</th><th>No.</th><th class="name">Horse</th><th class="name">From</th><th class="name">Stewards' comment</th>${ran ? "<th>Today</th>" : ""}</tr></thead><tbody>
+        ${L.map(({ r, s }) => `<tr><td><a href="javascript:void 0" data-race="${r.race}">R${r.race}</a></td><td>${esc(r.number || "")}</td><td class="name"><a href="${horseURL(r.horse, r)}"><b>${esc(r.horse)}</b></a></td>
+          <td class="name mini"><a href="${raceURL(s)}">${fmtDate(s.date)} ${esc(track(s.track).name)} R${s.race}</a></td><td class="name stewtext">${stewHi(s.comment)}</td>${ran ? `<td>${parseInt(r.position, 10) > 0 ? (parseInt(r.position, 10) === 1 ? "<b class=\"pos\">Won</b>" : ordinal(parseInt(r.position, 10))) : ""}</td>` : ""}</tr>`).join("")}</tbody></table></div>`
+        : `<p class="pad">No runners here had that at their last start.</p>`}</section>`;
+      const host = $(hostSel) || a; host.insertAdjacentHTML("afterend", html);
+      $(".stewx").onclick = () => $(".stewpanel")?.remove();
+      $$(".stewpanel [data-race]").forEach((x) => x.onclick = () => goRace(+x.dataset.race));
+    });
   }
   // positions in running: where it was at the 800m and the 400m ("12-12" got back and stayed there, "1-1" led all the way)
   // days between runs: backing up (7 or fewer), freshened (28-59), first up (60+), long spell (more than 180)
