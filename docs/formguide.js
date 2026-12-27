@@ -570,6 +570,16 @@
     if (ren.length) { const tk = new Set(trainerKeys(ref.trainer)), rest = runs.filter((r) => !(r.aka && r.renamed));
       const mineToo = rest.filter((r) => trainerKeys(r.trainer).some((k) => tk.has(k)));
       return [...ren, ...mineToo].sort((a, b) => String(b.date).localeCompare(String(a.date))); }
+    // a runner in Australia with a plain name is Australian-bred (imports always carry their birthplace here: "Sir Delius (GB)").
+    // So a horse that has only ever raced in Europe, America, Japan etc. is a namesake, never this horse (Convincing, a
+    // McEvoy first starter, is not Convincing the Irish jumper). Asia is the exception: Australian-breds race there and come home
+    const sfx0 = (n) => { const m = String(n || "").match(/\(([A-Za-z]{2,4})\)\s*$/); return m ? m[1].toUpperCase() : ""; };
+    if (track(ref.track, ref).aus && !sfx0(ref.horse)) {
+      const ASIA = new Set(["ANZ", "HK", "HKG", "SIN", "SGP", "MAC", "MAL", "MAS", "KOR"]);
+      const keep = horseGroups(runs).filter((g) => g.runs.some((r) => ASIA.has(regionOf(r))));
+      runs = keep.flatMap((g) => g.runs).sort((a, b) => String(b.date).localeCompare(String(a.date)));
+      if (!runs.length) return [];
+    }
     // breeding first: when we know whose foal this runner is, any run by a horse with a different sire and dam is another
     // horse, whatever the name, trainer or dates say. Runs with no breeding go on to the checks below
     const refId = breedId(ref) || (() => { const rg0 = regionOf(ref), own = runs.filter((r) => regionOf(r) === rg0 && breedId(r) && trainerKeys(r.trainer).some((k) => trainerKeys(ref.trainer).includes(k)));
@@ -4416,13 +4426,18 @@
     const k = (runs[0] || next || {}).horse_key || horseKey(name);
     let info = {}; try { info = (await get(`/api/horse-info?keys=${encodeURIComponent(JSON.stringify([k]))}`))[k] || {}; } catch (e) { info = {}; }
     const NH = new Set(["GBR", "IRE", "IRL", "FR", "FRA", "USA", "JPN", "GER", "ITY", "CAN", "ARE", "UAE", "KSA", "QAT", "BHR"]);
-    const north = runs.length ? runs.filter((r) => NH.has(countryOf(r))).length > runs.length / 2 : NH.has(String(info.country || ""));
+    const north = runs.length ? runs.filter((r) => NH.has(countryOf(r))).length > runs.length / 2 : next ? NH.has(countryOf(next)) : NH.has(String(info.country || ""));
     const today = todayISO();
     // racing age: the number of birthdays (1 Jan north, 1 Aug south) since its foaling season
     const yr = (iso) => north ? +iso.slice(0, 4) : (+iso.slice(5, 7) >= 8 ? +iso.slice(0, 4) : +iso.slice(0, 4) - 1);
     let age = null;
+    // the age its own runs (or its entry) give; the saved foaling date is kept by name, so a namesake overseas can have
+    // written it (Convincing: an Irish 5yo's date on an Australian 3yo) - it's only used when it agrees
+    const own = [...runs, ...(next ? [next] : [])].find((x) => parseInt(x.horse_age, 10) > 0);
+    const ageOwn = own ? parseInt(own.horse_age, 10) + yr(today) - yr(own.date) : null;
+    if (info.foaled && ageOwn && Math.abs(yr(today) - yr(info.foaled) - ageOwn) > 1) info = { ...info, foaled: "" };
     if (info.foaled) age = yr(today) - yr(info.foaled);
-    else { const r = runs.find((x) => parseInt(x.horse_age, 10) > 0); if (r) age = parseInt(r.horse_age, 10) + yr(today) - yr(r.date); }
+    else age = ageOwn;
     const sex = SEX_NAME[String(info.sex || "").toUpperCase()] || "";
     const parts = [age > 0 && age < 30 ? `${age}yo` : "", sex].filter(Boolean);
     let off = null; try { const o = (await get(`/api/official?keys=${encodeURIComponent(JSON.stringify([k]))}`))[k] || []; off = o[0] || null; } catch (e) { off = null; }
