@@ -664,6 +664,7 @@
       card.history[r.horse_key] = aka.length ? [...own, ...aka].sort((a, b) => b.date.localeCompare(a.date)) : own; }); return card; };
   const AKA = {}, AKANAME = {};
   // a Hong Kong track (Sha Tin, Happy Valley): raced on like an Australian meeting here, with rail and running positions
+  const isJPTrack = (code, x) => { const t = track(code, x || {}); return /^(JPN|JAPAN|JP)$/i.test(String(t.state || (x && x.venue_country) || "")) || /-JPN$/i.test(String(code || "")); };
   const isHKTrack = (code, x) => { const t = track(code, x || {}); return /^(HK|HKG|HONG KONG)$/i.test(String(t.state || "")) || /sha tin|happy valley/i.test(t.name || ""); };
   // a Hong Kong horse's earlier (Australian / NZ) name, under its name in the field
   const wasLine = (r) => AKANAME[r.horse_key] ? `<div class="mini hkwas">was <a href="${horseURL(AKANAME[r.horse_key])}">${esc(AKANAME[r.horse_key])}</a></div>` : "";
@@ -2833,7 +2834,7 @@
       const same = (u, r) => nameKey(u.t.name) === nameKey(r.t.name)
         || (!TRACKS[String(r.track).toUpperCase()] && r.track.length >= 3 && nameKey(u.t.name).startsWith(String(r.track).toLowerCase().replace(/[^a-z]/g, "")));
       const list = all.filter((m) => !m.upcoming || !done.some((r) => r.t.aus === m.t.aus && same(m, r)))
-        .filter((m) => state === "ALL" || (state === "MINE" ? isMine(m) : state === "HK" ? isHKTrack(m.track, m) : state === "INT" ? !m.t.aus && !isHKTrack(m.track, m) : m.t.state === state))
+        .filter((m) => state === "ALL" || (state === "MINE" ? isMine(m) : state === "HK" ? isHKTrack(m.track, m) : state === "JPN" ? isJPTrack(m.track, m) : state === "INT" ? !m.t.aus && !isHKTrack(m.track, m) && !isJPTrack(m.track, m) : m.t.state === state))
         .filter((m) => (m.t.name + " " + m.track).toLowerCase().includes(q))
         .sort((a, b) => (b.t.aus - a.t.aus) || (TYPE_ORDER.indexOf(a.t.type) - TYPE_ORDER.indexOf(b.t.type)) || a.t.name.localeCompare(b.t.name));
       $("#count").textContent = list.length + " meetings · " + fmtDate(data.date, true) + (data.date === data.today ? " (today)" : "");
@@ -3014,19 +3015,27 @@
       throw new Error("Still adding up - try again in a minute");
     };
     const surfNote = `<p class="pad note">Turf / dirt comes from each race's surface. Races whose surface isn't in yet count under "Turf &amp; dirt" only.</p>`;
+    // Overview: the same meetings list as the Australian form guide (day tabs, Form Guide buttons), Japan only
+    let day = qs("date") || todayISO();
     const overview = async (box) => {
-      const d = await get("/api/jp?view=overview");
-      const bym = {}; d.races.forEach((r) => (bym[r.date + "|" + r.track] ||= []).push(r));
-      let html = `<section class="panel"><div class="panelhead">Coming up · today &amp; tomorrow</div>${Object.keys(bym).length ? `<div class="tablewrap"><table><thead><tr><th class="name">Meeting</th><th>Races</th><th class="name">Feature</th></tr></thead><tbody>
-        ${Object.entries(bym).map(([k, rs]) => { const [dt, tk] = k.split("|"); const jra = d.jra.includes(String(tk).toUpperCase()); const top = rs.find((r) => /group|grade|\(G\d\)|listed/i.test(r.name || "")) || rs[rs.length - 1];
-          return `<tr><td class="name"><a href="${meetingURL(tk, dt)}"><b>${esc(track(tk).name || rs[0].venue || tk)}</b></a> <span class="mini">${fmtDate(dt)} · ${jra ? "JRA" : "NAR"}</span></td><td>${rs.length}</td>
-            <td class="name"><a href="${raceURL({ track: tk, date: dt, race: top.race })}">R${top.race} ${esc(top.name || "")}</a> <span class="mini">${top.distance ? top.distance + "m" : ""}</span></td></tr>`; }).join("")}</tbody></table></div>`
-        : `<p class="pad">No Japanese fields are in for today or tomorrow yet.</p>`}</section>`;
-      html += `<section class="panel"><div class="panelhead">JRA feature winners · last 14 days</div>${d.big.length ? `<div class="tablewrap"><table><thead><tr><th>Date</th><th class="name">Race</th><th class="name">Winner</th><th>SP</th><th class="name">Jockey / trainer</th><th>Time</th></tr></thead><tbody>
-        ${d.big.map((w) => `<tr><td class="mini">${fmtDate(w.date)}</td><td class="name"><a href="${raceURL(w)}">${esc(track(w.track).name)} R${w.race}</a><div class="mini">${esc(String(w.race_name || "").replace(/\s*\((Open|Allow)\)/, ""))} · ${w.distance}m${w.surface ? " " + esc(w.surface.toLowerCase()) : ""}${w.track_condition ? " · " + esc(w.track_condition) : ""}</div></td>
-          <td class="name"><a href="${horseURL(w.horse, w)}"><b>${esc(w.horse)}</b></a></td><td>${esc(w.starting_odds || "—")}</td><td class="name">${personLink("jockey", w.jockey)}<div class="mini">${esc(w.trainer || "")}</div></td><td>${esc(String(w.finish_time || "").replace("-", ":"))}</td></tr>`).join("")}</tbody></table></div>`
-        : `<p class="pad">No JRA feature races in the last fortnight.</p>`}</section>`;
-      box.innerHTML = html;
+      const data = await get("/api/meetings?date=" + day);
+      const JRA = ["CHUK", "FKMA", "HAKO", "HSN.", "KOKU", "KYTO", "NAKA", "NGTA", "SAPO", "TOK."];
+      const all = data.meetings.map((m) => ({ ...m, t: track(m.track, m) })).filter((m) => isJPTrack(m.track, m) && !/obihiro|banei/i.test(m.t.name + m.track));
+      const done = all.filter((m) => !m.upcoming), same = (u, r) => nameKey(u.t.name) === nameKey(r.t.name);
+      const list = all.filter((m) => !m.upcoming || !done.some((r) => same(m, r))).map((m) => ({ ...m, jra: JRA.includes(String(m.track).toUpperCase()) }))
+        .sort((a, b) => (b.jra - a.jra) || a.t.name.localeCompare(b.t.name));
+      const tmr = shiftDate(data.today, 1), yd = shiftDate(data.today, -1);
+      const lab = (d) => d === data.today ? "Today" : d === tmr ? "Tomorrow" : d === yd ? "Yesterday" : new Date(d + "T00:00:00").toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short" });
+      const days = [...new Set([yd, data.today, ...(data.days || []).slice(0, 10).map((x) => x.date), data.date])].filter(Boolean).sort();
+      box.innerHTML = `<div class="daytabs">${days.map((d) => `<button class="daytab ${d === data.date ? "active" : ""}" data-d="${d}"><b>${esc(lab(d))}</b><small>${d < data.today ? "results" : ""}</small></button>`).join("")}</div>
+        <section class="panel"><div class="panelhead">${list.length} Japanese meeting${list.length === 1 ? "" : "s"} · ${fmtDate(data.date, true)}${data.date === data.today ? " (today)" : ""}</div>
+        <div class="tablewrap"><table><thead><tr><th class="name">Track</th><th>Location</th><th>Races</th><th>Runners</th><th>Going</th><th>First Race</th><th></th></tr></thead><tbody>
+        ${list.map((m) => `<tr><td class="name"><a href="${meetingURL(m.track, data.date)}">${esc(m.t.name)}</a>${stagePill(m.stage || (m.noms ? "nominations" : ""), data.date)}</td>
+          <td>${m.jra ? "JRA" : "NAR"}</td><td>${m.races}</td><td>${m.runners}</td><td>${esc(goingLabel(m)) || "—"}</td>
+          <td>${m.upcoming ? esc(fmtTime(m.first_race)) || "—" : '<span class="pill">Results</span>'}</td>
+          <td><a class="btn" href="${meetingURL(m.track, data.date)}">${m.upcoming ? "Form Guide →" : "View Meeting →"}</a></td></tr>`).join("")
+          || `<tr><td colspan="7">No Japanese meetings on this date.</td></tr>`}</tbody></table></div></section>`;
+      box.querySelectorAll(".daytab").forEach((b) => b.onclick = () => { day = b.dataset.d; show(); });
     };
     const people = async (box) => {
       const d = await fetchView(box, `view=people&org=${org}&surf=${surf}&period=${per}&who=${who}`);
