@@ -4970,6 +4970,16 @@
     $("#rbback").href = meetingURL(t, d);
     let card;
     try { card = await get(`/api/card?track=${encodeURIComponent(t)}&date=${d}`); } catch (e) { return fail(out, e); }
+    // barriers as they'll jump after scratchings (drew 5 with two inside scratched -> 3); the page checks for new
+    // scratchings every 3 minutes and redraws, so a printout always has the barriers as they stand
+    adjustBarriers(card);
+    const scrSig = (c) => (c.runs || []).filter(isScr).map((r) => r.race + "|" + r.horse_key).sort().join(",");
+    window.__skSig = scrSig(card);
+    if (d >= todayISO() && !window.__skWatch) {
+      window.__skWatch = setInterval(async () => { if (document.hidden) return;
+        try { const c = await get(`/api/card?track=${encodeURIComponent(t)}&date=${d}&m=${Math.floor(Date.now() / 18e4)}`);
+          if (scrSig(c) !== window.__skSig) { const y = window.scrollY; await pages["silks"](); window.scrollTo(0, y); } } catch (e) { /* try again next time */ } }, 180000);
+    }
     const tr = track(t, card.runs[0]), races = groupBy(card.runs, (r) => r.race);
     const nums = Object.keys(races).map(Number).sort((a, b) => a - b);
     if (!nums.length) { out.innerHTML = `<p class="pad">No races found for ${esc(tr.name)} on ${fmtDate(d, true)}.</p>`; return; }
@@ -4986,7 +4996,7 @@
           <div class="skimg">${r.silk ? `<img src="${esc(r.silk)}" alt="">` : `<span class="silk none big"></span>`}</div>
           <div class="sknum">${esc(r.number || "")}</div>
           <div class="skname">${esc(r.horse)}${isScr(r) ? " <small>SCR</small>" : ""}</div>
-          <div class="skmeta">${r.barrier ? `Barrier ${barTxt(r)}` : ""}${r.jockey ? `<br>${esc(pname(r.jockey))}` : ""}${r.trainer ? `<br><span>${esc(pname(r.trainer))}</span>` : ""}</div></div>`).join("")}</div></section>`;
+          <div class="skmeta">${r.barrier && !isScr(r) ? `<b class="skbar">Barrier ${barTxt(r)}</b>${r.barrier_drawn && String(r.barrier_drawn) !== String(r.barrier) ? ` <span class="skdrawn">(drew ${esc(r.barrier_drawn)})</span>` : ""}` : ""}${r.jockey ? `<br>${esc(pname(r.jockey))}` : ""}${r.trainer ? `<br><span>${esc(pname(r.trainer))}</span>` : ""}</div></div>`).join("")}</div></section>`;
     }).join("");
     const pageEach = $("#skpage"); pageEach.onchange = () => out.classList.toggle("skpaged", pageEach.checked);
     // wait for every silk to load before printing, so none are missing from the PDF
