@@ -675,7 +675,8 @@
   const NAME_FIX = { "f graffal": "F Graffard" };
   const fixName = (n) => NAME_FIX[String(n || "").trim().toLowerCase().replace(/\s+/g, " ")] || n;
   // names shown in full where the feed only gives initials (display only: links and lookups keep the feed's name)
-  const SHOW_FULL = { "c p lemaire": "Christophe Lemaire", "c lemaire": "Christophe Lemaire", "c-p lemaire": "Christophe Lemaire" };
+  const SHOW_FULL = { "c p lemaire": "Christophe Lemaire", "c lemaire": "Christophe Lemaire", "c-p lemaire": "Christophe Lemaire",
+    "f goncalves": "Francisco Goncalves", "a sugawara": "Akira Sugawara" };
   const showFull = (n) => SHOW_FULL[String(n || "").trim().toLowerCase().replace(/\./g, "").replace(/\s+/g, " ")] || n;
   const pname = (n) => juniorFix(String(showFull(fixName(n)) || "")).replace(/\b([A-Z][a-z]+)-([a-z])/g, (m, x, y) => x + "-" + y.toUpperCase()).split(/(\s*&\s*|\s*,\s*)/).map((part, i) => {
     if (i % 2) return part;
