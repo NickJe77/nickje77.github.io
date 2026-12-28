@@ -184,9 +184,10 @@
     const age = (x) => /^\d\s*-?\s*Y\s*-?\s*O|^\d+yo|year.?old|^(F|C|G|M|F&M|C&G|Fillies|Mares|Colts|Geldings|Fillies & Mares|Apprentices?|Amateurs?)$/i.test(x);
     const main = c.find((x) => /^(Group|G[123]\b|Listed|LR\b)/i.test(x))
       || c.find((x) => /^(BM|Benchmark|RTG|Rating|Rated|Class|CL\s*\d|Maiden|Mdn|Restricted|Rst)/i.test(x))
+      || c.find((x) => /^\d{1,3}\s*-\s*\d{1,3}$/.test(x))            // a ratings band: "0 - 56" (Vic country / picnic)
       || c.find((x) => /^(Open|Quality|Stakes|SW|WFA|Weight for Age|Set Weights|Special Conditions|Hcp|Handicap|Novice|Highweight)/i.test(x))
       || c.find((x) => !age(x)) || c[0] || "";
-    return main.replace(/^Group (\d)$/i, "G$1").replace(/^Listed$/i, "LR").replace(/^Weight for Age$/i, "WFA").replace(/^Set Weights$/i, "SW");
+    return main.replace(/^(\d{1,3})\s*-\s*(\d{1,3})$/, "$1-$2").replace(/^Group (\d)$/i, "G$1").replace(/^Listed$/i, "LR").replace(/^Weight for Age$/i, "WFA").replace(/^Set Weights$/i, "SW");
   }
   // the race's actual class for the race page: the feed's class when it says how good the race is, otherwise the grade
   // found in the race name ("Ladbrokes BM64 Handicap" -> "BM64 Handicap", "Class 1 Plate" -> "Class 1")
