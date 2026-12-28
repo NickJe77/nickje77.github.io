@@ -2991,7 +2991,7 @@
   };
   // ---------------------------------------------- Japan: JRA and NAR, turf and dirt apart
   pages["japan"] = async function () {
-    const TABS = [["overview", "Overview"], ["people", "Jockeys & trainers"], ["bias", "Draw bias"], ["sires", "Sires"]];
+    const TABS = [["overview", "Overview"], ["people", "Jockeys & trainers"], ["bias", "Draw bias"], ["settle", "Where winners settle"], ["secs", "Sectionals"], ["sires", "Sires"]];
     let tab = TABS.some((t) => t[0] === qs("tab")) ? qs("tab") : "overview", org = qs("org") === "nar" ? "nar" : "jra", surf = qs("surf") || "all", per = "365", who = "jockeys";
     $("#jptabs").innerHTML = TABS.map(([k, l]) => `<button data-t="${k}">${l}</button>`).join("");
     const pc = (a, b) => b ? (100 * a / b).toFixed(1) + "%" : "—";
@@ -3062,6 +3062,36 @@
         <p class="pad note">Wins against the wins expected from field sizes alone: 1.00 is a fair draw, above 1 (green) the gates win more than their share, below 1 (red) less. Fields of 8 or more; a cell needs 40 runners.</p></section>` + surfNote;
       bind(box);
     };
+    // where winners settle: first-corner position (leader / on pace / midfield / back) by course and trip, from Umanity
+    const settle = async (box) => {
+      const d = await fetchView(box, `view=settle&org=${org}&surf=${surf}&period=${per}`);
+      const G = ["Leader", "On pace", "Midfield", "Back"], by = {};
+      d.rows.forEach((r) => { const [band, g] = r.band.split("|"); ((by[r.track] ||= {})[band] ||= {})[g] = r; });
+      const cell = (r) => { if (!r || r.n < 30) return `<td class="mini">—</td>`; const v = r.w / r.e, k = Math.min(1, Math.abs(v - 1) * 1.5);
+        return `<td style="background:${v >= 1 ? `rgba(22,163,74,${(0.06 + 0.34 * k).toFixed(2)})` : `rgba(220,38,38,${(0.06 + 0.34 * k).toFixed(2)})`}" title="${r.w} wins from ${r.n} runners (${pc(r.w, r.n)})">${pc(r.w, r.n)}<div class="mini">${v.toFixed(2)}</div></td>`; };
+      const tracks = Object.keys(by).sort((a, b) => String(track(a).name).localeCompare(String(track(b).name)));
+      box.innerHTML = controls(false) + `<section class="panel"><div class="panelhead">Where winners settle · ${org === "jra" ? "JRA" : "NAR"} · ${surf === "all" ? "turf & dirt" : surf.toLowerCase()} · since ${fmtDate(d.since + "-01")}</div>
+        ${tracks.length ? `<div class="tablewrap"><table><thead><tr><th class="name">Track</th><th class="name">Trip</th>${G.map((g) => `<th>${g}</th>`).join("")}</tr></thead><tbody>
+        ${tracks.map((t) => Object.keys(by[t]).sort().map((band, i) => `<tr><td class="name">${i ? "" : `<b>${esc(track(t).name || t)}</b>`}</td><td class="name">${esc(band)}m</td>${G.map((g) => cell(by[t][band][g])).join("")}</tr>`).join("")).join("")}</tbody></table></div>`
+        : `<p class="pad">Settling positions are still being read in from Umanity (newest meetings first) - this fills in as they arrive.</p>`}
+        <p class="pad note">Position at the first corner: the leader, on the pace (front quarter), midfield, or back. Each cell: win % from there, and below it wins against their fair share (1.00 = fair; green more, red fewer). JRA only - the local NAR tracks have no running positions.</p></section>`;
+      bind(box);
+    };
+    // sectionals: each recent JRA race's fastest last 600m and where it finished, and where the winner settled
+    const secs = async (box) => {
+      const d = await get("/api/jp?view=secs");
+      const R = d.races || [], won = R.filter((r) => r.fpos === 1).length, top3 = R.filter((r) => r.fpos && r.fpos <= 3).length;
+      const ord = (n) => n ? (n === 1 ? "<b>Won</b>" : ordinal(n)) : "—";
+      box.innerHTML = `<section class="panel"><div class="panelhead">Sectionals · JRA · last 3 weeks</div>
+        ${R.length ? `<p class="pad">The fastest last 600m won <b>${won}</b> of ${R.length} races (${pc(won, R.length)}) and ran 1st–3rd in ${pc(top3, R.length)}.</p>
+        <div class="tablewrap"><table class="qtable"><thead><tr><th>Date</th><th class="name">Race</th><th class="name">Winner</th><th>Settled</th><th>Last 600</th><th class="name">Fastest last 600</th><th>Time</th><th>Finished</th></tr></thead><tbody>
+        ${R.map((r) => `<tr><td class="mini">${fmtDate(r.date)}</td><td class="name"><a href="${raceURL(r)}">${esc(track(r.track).name)} R${r.race}</a> <span class="mini">${r.distance}m ${esc(r.going || "")}</span></td>
+          <td class="name"><a href="${horseURL(r.winner, r)}">${esc(r.winner)}</a></td><td>${r.wset ? `${r.wset}/${r.fs}` : "—"}</td><td>${r.wl6 ? r.wl6.toFixed(1) : "—"}</td>
+          <td class="name">${r.fast ? `<a href="${horseURL(r.fast, r)}">${esc(r.fast)}</a>` : "—"}</td><td>${r.fl6 ? r.fl6.toFixed(1) : "—"}</td><td>${ord(r.fpos)}</td></tr>`).join("")}</tbody></table></div>`
+        : `<p class="pad">No sectionals yet - they come in from Umanity as each meeting is read.</p>`}
+        <p class="pad note">Last 600m is each runner's own time for the final 3 furlongs (Japan's standard closing sectional). Settled: position at the first corner / field size.</p></section>`;
+      qSortable(box);
+    };
     const sires = async (box) => {
       const d = await fetchView(box, `view=sires&org=${org}&surf=${surf}&period=${per}`);
       const tbl = (rows, nm) => `<div class="tablewrap"><table class="qtable"><thead><tr><th class="name">Sire</th><th>Runners</th><th>Wins</th><th>Win %</th><th>Place %</th><th>ROI</th><th>A/E</th></tr></thead><tbody>
@@ -3074,7 +3104,7 @@
     const show = () => { $$("#jptabs button").forEach((b) => b.classList.toggle("active", b.dataset.t === tab));
       try { history.replaceState(null, "", tab === "overview" ? location.pathname : `?tab=${tab}`); } catch (e) { /* file:// */ }
       const box = $("#jpbody"); loading(box);
-      (tab === "overview" ? overview(box) : tab === "people" ? people(box) : tab === "bias" ? bias(box) : sires(box)).catch((e) => fail(box, e)); };
+      ({ overview, people, bias, settle, secs, sires }[tab] || overview)(box).catch((e) => fail(box, e)); };
     $$("#jptabs button").forEach((b) => b.onclick = () => { tab = b.dataset.t; show(); });
     show();
   };
