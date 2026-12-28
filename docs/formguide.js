@@ -1442,7 +1442,10 @@
   // off the leader and how wide. My Map: start from ours and move horses where you think they'll be. Either can be run:
   // the virtual race starts from our ratings (weight counted), then the map, pace, ground lost wide, and how the track and
   // distance have actually raced (last 3 years). Your map, pace and track read are saved per race in this browser.
-  const LANES = ["Rail", "1 wide", "2 wide", "3 wide+"];
+  // lanes by barrier (after scratchings): 1-5 on the fence, 6-10 outside them, 11+ outside those. Across is still where it
+  // settles, so a leader from barrier 9 sits up front in the outside lane, and you can see the work it has to do to cross
+  const LANES = ["Rail (barriers 1–5)", "Outside (6–10)", "Wide (11+)"], NL = LANES.length;
+  const laneOfBar = (b) => !(b > 0) ? 1 : b <= 5 ? 0 : b <= 10 ? 1 : 2;
   const settleQ = (h) => { const d = num(h.distance) || 0, p12 = num(h.pos_1200), p8 = num(h.pos_800) ?? num(h.pos_400), n = num(h.starters);
     const s = d >= 1400 && p12 > 0 ? p12 : p8; return s > 0 && n >= 4 && s <= n ? (s - 1) / (n - 1) : null; };
   // early speed: where it settles, 0 = always leads, 1 = always last. Recent runs count most; a wide barrier in a sprint
@@ -1469,8 +1472,27 @@
     [...items].sort((a, b) => a.x - b.x).forEach((it) => { const row = rows[rows.length - 1];
       if (row && it.x - row[0].x < 0.8 && row.length < 4) row.push(it); else rows.push([it]); });
     rows.forEach((row) => { const x0 = row[0].x;
-      row.sort((a, b) => (a.bar || 99) - (b.bar || 99)).forEach((it, i) => out[it.k] = { x: Math.round((i ? Math.max(x0, it.x) : x0) * 4) / 4, lane: i, guess: !!it.guess }); });
+      row.sort((a, b) => (a.bar || 99) - (b.bar || 99)).forEach((it, i) => out[it.k] = { x: Math.round((i ? Math.max(x0, it.x) : x0) * 4) / 4, lane: laneOfBar(it.bar), guess: !!it.guess }); });
     return out;
+  }
+  // gear changes for the map: blinkers / visors / winkers / tongue tie first time (1) or again (AG) are the positive ones;
+  // nose bands, a Norton bit or pacifiers going on are there to settle a horse that over-raced
+  function mapGear(r) {
+    const tags = [], lines = [];
+    String(r.gear || "").split(/\s*[,;]\s*/).map((x) => x.trim()).filter(Boolean).forEach((g) => {
+      const first = /FIRST TIME/i.test(g), again = /AGAIN|first run since|RE-?FITTED/i.test(g), off = /\bOFF\b|REMOVED/i.test(g);
+      const k = /blink/i.test(g) ? "B" : /visor/i.test(g) ? "V" : /winker/i.test(g) ? "W" : /tongue/i.test(g) ? "T" : "";
+      if (k && (first || again)) { tags.push([k + (first ? "1" : "AG"), "pos"]); lines.push(`${k}${first ? "1" : "AG"} (${g})`); return; }
+      if (k && off) { tags.push([k + " off", ""]); lines.push(g); return; }
+      if (/cross.?over|kyneton|hanoverian|figure.?(8|eight)|norton|pacifier|ear muff|nose band/i.test(g) && !off) { tags.push(["Ctrl", "ctl"]); lines.push(`${g} - to settle a keen horse`); return; }
+      lines.push(g);
+    });
+    return { tags: tags.filter((t, i) => tags.findIndex((x) => x[0] === t[0]) === i), lines };
+  }
+  // up or back in trip by 300m or more from its last start
+  function tripChange(r, prior) {
+    const last = (prior || []).find((h) => !r.date || h.date < r.date), d0 = num(r.distance), d1 = last ? num(last.distance) : null;
+    return d0 && d1 && Math.abs(d0 - d1) >= 300 ? { up: d0 > d1, d: d0 - d1, last: d1 } : null;
   }
   function ourMap(live, history, today) {
     const N = live.length, d = today.dist || 1200, lp = lenPerSpot(d);
@@ -1498,7 +1520,7 @@
   const paceL = (pace, f) => { const [a, b] = PACE_L[pace] || [0, 0]; return a + (b - a) * f; };
   // the punter's read of the track today, in lengths by spot (leader .. back) and by lane (rail .. 3 wide)
   const DAY_SPOT = { none: [0, 0, 0, 0, 0], leaders: [1.5, 1, 0, -0.8, -1.5], back: [-1.2, -0.6, 0.3, 0.9, 1.2] };
-  const DAY_LANE = { none: [0, 0, 0, 0], rail: [0.8, 0.3, -0.2, -0.5], railoff: [-1.2, -0.2, 0.4, 0.6], wide: [-0.8, -0.3, 0.4, 0.9] };
+  const DAY_LANE = { none: [0, 0, 0], rail: [0.8, 0, -0.5], railoff: [-1.2, 0.2, 0.6], wide: [-0.8, 0, 0.9] };
   // how the track and distance have raced: a spot or barrier group that wins more than its share is worth up to 1.5L
   const patL = (cell, base) => { if (!cell || !cell.n || !base) return 0; const sh = cell.n / (cell.n + 150);
     return Math.max(-1.5, Math.min(1.5, Math.log(Math.max(0.2, (cell.w + 1) / (cell.n * base + 1))) * 1.6 * sh)); };
@@ -1548,7 +1570,8 @@
       const add = (v, why) => { if (Math.abs(v) >= 0.25) m.notes.push((v > 0 ? "+" : "−") + Math.abs(v).toFixed(1) + "L " + why); m.score += v; };
       m.score = m.base;
       add(paceL(pace, f), `${SETTLE_B[spot].toLowerCase()} in a ${pace.toLowerCase()} pace`);
-      add(-p.lane * laneCost(d, straight), LANES[p.lane].toLowerCase() + " (ground lost)");
+      const ln = Math.min(NL - 1, p.lane || 0);
+      add(-ln * 0.6 * laneCost(d, straight), ["", "drawn outside (ground lost)", "drawn wide (ground lost)"][ln]);
       if (pat) { add(patL(pat.settle && pat.settle[SETTLE_B[spot]], sBase), `how ${SETTLE_B[spot].toLowerCase()} goes here`);
         const g = barGroup(num(m.r.barrier)); if (g) add(0.5 * patL(pat.barrier[g], bBase), `barrier ${g} here`); }
       if (today.grp && today.grp !== "good") {
@@ -1557,7 +1580,7 @@
         else if (!gf.tried && !m.unknown) { m.notes.push(`untried on ${nm.toLowerCase()}`); m.wet = 0.5; }
       }
       add(DAY_SPOT[day.spot || "none"][spot] * (day.k || 1), "your track read");
-      add(DAY_LANE[day.lane || "none"][Math.min(3, p.lane)] * (day.k || 1), "your lane read");
+      add(DAY_LANE[day.lane || "none"][ln] * (day.k || 1), "your lane read");
       m.sd = (2.3 + (m.unknown ? 1.3 : m.thin ? 0.6 : 0) + (f > 0.6 ? 0.3 : 0) + (m.wet || 0))   // back markers need luck in the run
         * (today.grp === "heavy" ? 1.25 : today.grp === "soft" ? 1.1 : 1);                       // wet tracks: bigger margins, more upsets
       m.wins = 0; m.top3 = 0; m.posSum = 0;
@@ -1662,20 +1685,22 @@
       const pct = (x) => (cw ? x / maxL : 1 - x / maxL), L = (x) => `calc(70px + (100% - 140px) * ${pct(x).toFixed(4)})`;
       // two rows per lane, so horses close together in a lane don't cover each other
       const used = {}, chips = Object.entries(m).sort((a, b) => a[1].x - b[1].x).map(([k, p]) => { const r = byKey[k]; if (!r) return "";
-        const ln = Math.min(3, p.lane), u = (used[ln] ||= [[], []]); let sub = 0;
-        if (u[0].some((x) => Math.abs(x - p.x) < 1.6)) sub = u[1].some((x) => Math.abs(x - p.x) < 1.6) ? 0 : 1;
+        const ln = Math.min(NL - 1, p.lane || 0), u = (used[ln] ||= [[], [], []]);
+        let sub = u.findIndex((row) => !row.some((x) => Math.abs(x - p.x) < 1.6)); if (sub < 0) sub = 0;
         u[sub].push(p.x);
         const es = OUR.es[k], hist = es ? es.list.map((x) => { const h = x.h, s = Math.round(x.q * ((num(h.starters) || 2) - 1)) + 1;
           return `${fmtDate(h.date)} ${track(h.track, h).name} ${num(h.distance) || ""}m: settled ${s}/${num(h.starters)} from b${num(h.barrier) || "?"}`; }).join("\n") : "No settling data yet: placed midfield";
         const fin = !upcoming && pos(r) ? ` → ${posLabel(r)}` : "";
-        const tip = `${r.number ? r.number + ". " : ""}${r.horse} (barrier ${barTxt(r)})${fin}\n${es ? `Early speed ${Math.round(100 * (1 - es.q))}/100 from ${es.n} run${es.n === 1 ? "" : "s"}` : ""}\n${hist}`;
-        return `<div class="mchip ${p.guess ? "guess" : ""} ${edit ? "edit" : ""}" data-k="${esc(k)}" style="left:${L(p.x)};top:${ln * 25 + sub * 12.5}%" title="${esc(tip)}">
-          ${silk(r)}<span class="mno">${esc(r.number || "")}</span><span class="mnm">${esc(r.horse)}${fsMark(k)}${fin ? `<small>${esc(fin)}</small>` : ""}</span></div>`; }).join("");
+        const gx = mapGear(r), tc = tripChange(r, (history || {})[k]);
+        const tip = `${r.number ? r.number + ". " : ""}${r.horse} (barrier ${barTxt(r)})${fin}\n${es ? `Early speed ${Math.round(100 * (1 - es.q))}/100 from ${es.n} run${es.n === 1 ? "" : "s"}` : ""}`
+          + (tc ? `\n${tc.up ? "Up" : "Back"} ${Math.abs(tc.d)}m in trip (last start ${tc.last}m)` : "") + (gx.lines.length ? `\nGear: ${gx.lines.join(" · ")}` : "") + `\n${hist}`;
+        return `<div class="mchip ${p.guess ? "guess" : ""} ${edit ? "edit" : ""}" data-k="${esc(k)}" style="left:${L(p.x)};top:${ln * (100 / NL) + sub * (100 / NL / 3)}%" title="${esc(tip)}">
+          ${silk(r)}<span class="mno">${esc(r.number || "")}</span><span class="mnm">${esc(r.horse)}${fsMark(k)}${tc ? `<span class="mtrip ${tc.up ? "up" : "back"}">${tc.up ? "+" : "−"}${Math.abs(tc.d)}</span>` : ""}${gx.tags.map((t) => `<span class="mgear ${t[1]}">${esc(t[0])}</span>`).join("")}${fin ? `<small>${esc(fin)}</small>` : ""}</span></div>`; }).join("");
       const ticks = Array.from({ length: Math.floor(maxL / 2) + 1 }, (_, i) => i * 2).map((x) => `<span style="left:${L(x)}">${x ? x + "L" : "Lead"}</span>`).join("");
       mapEl.innerHTML = `<div class="mapdir mini">${straight ? "A straight course: no ground lost wide." : cw ? `◀ ${euDir(r0) ? "Right-handed (clockwise)" : "Racing clockwise"}: leaders on the left` : `${euDir(r0) ? "Left-handed (anticlockwise)" : "Racing anticlockwise"}: leaders on the right ▶`}</div>
-        <div class="smap ${cw ? "cw" : "acw"}"><div class="slanes" data-smap>${LANES.map((l, i) => `<div class="slane" style="top:${i * 25}%"><span>${l}</span></div>`).join("")}${chips}</div><div class="sticks">${ticks}</div></div>
-        <p class="pad note" style="padding-top:0">${view === "our" ? "Our Map: from where each horse has settled in its last 10 runs (allowing for its barrier each time) and today's barrier. Horses side by side: lowest barrier on the rail. Faded = no settling data yet. Hover a horse for its settling history."
-          : view === "act" ? "Where they actually were at the 800m (or 400m), and where they finished. Lanes aren't in the data: side-by-side horses are shown by barrier."
+        <div class="smap ${cw ? "cw" : "acw"}"><div class="slanes" data-smap>${LANES.map((l, i) => `<div class="slane" style="top:${i * (100 / NL)}%;height:${100 / NL}%"><span>${l}</span></div>`).join("")}${chips}</div><div class="sticks">${ticks}</div></div>
+        <p class="pad note" style="padding-top:0">${view === "our" ? "Our Map: from where each horse has settled in its last 10 runs (allowing for its barrier each time) and today's barrier. Lanes are by barrier: 1–5 on the fence, 6–10 outside them, 11+ wider - so a horse drawn out but up on the speed shows how far it has to cross. Faded = no settling data yet. Hover a horse for its settling history."
+          : view === "act" ? "Where they actually were at the 800m (or 400m), and where they finished. Lanes are by barrier (1–5, 6–10, 11+)."
           : "My Map: it starts as a copy of Our Map, so just drag the horses you see differently: across = lengths off the lead, down = how wide. First starters wait in the box below for you to slot in. Reset to Our Map puts them all back; Clear empties it to place every horse yourself. Saved in this browser."}</p>`;
       // Our Map: the first starters listed underneath, not guessed onto the map
       const fsl = live.filter((r) => FS.has(r.horse_key)).sort((a, b) => (num(a.number) || 99) - (num(b.number) || 99));
@@ -1704,7 +1729,7 @@
             window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); ghost.remove();
             if (inside(lanes, ev)) {
               const R = lanes.getBoundingClientRect(); let fx = (ev.clientX - R.left - 70) / Math.max(1, R.width - 140); fx = Math.max(0, Math.min(1, fx));
-              mine[k] = { x: Math.max(0, Math.round((cw ? fx : 1 - fx) * maxL * 4) / 4), lane: Math.max(0, Math.min(3, Math.floor((ev.clientY - R.top) / R.height * 4))), guess: false };
+              mine[k] = { x: Math.max(0, Math.round((cw ? fx : 1 - fx) * maxL * 4) / 4), lane: Math.max(0, Math.min(NL - 1, Math.floor((ev.clientY - R.top) / R.height * NL))), guess: false };
               const x0 = Math.min(...Object.values(mine).map((q) => q.x));
               if (x0 > 0) Object.values(mine).forEach((q) => q.x = Math.round((q.x - x0) * 4) / 4);     // someone always leads
             } else if (inside(pool, ev)) delete mine[k];
@@ -2394,7 +2419,11 @@
   // Sporting Almanac ratings: a number for every Australian flat run (1 point = 0.5kg, about the benchmark scale)
   const RATE = {}, rateAsked = {}, OFFICIAL = {};
   // a horse's official handicap rating going into a race on this date: the field's figure for that day, else its latest before
-  const officialOf = (k, date) => { const L = OFFICIAL[k] || []; const x = L.find((o) => o[0] === date) || L.find((o) => o[0] < (date || "9999")); return x ? { v: x[1], date: x[0] } : null; };
+  // official ratings: Racing Australia's, or HKJC's for a Hong Kong race (kept apart, so a namesake can't borrow the other's)
+  const officialOf = (k, date, hk) => { const L = (OFFICIAL[k] || []).filter((o) => (o[2] === "hk") === !!hk);
+    const i = L.findIndex((o) => o[0] === date), j = i >= 0 ? i : L.findIndex((o) => o[0] < (date || "9999")), x = L[j];
+    const prev = x ? L.slice(j + 1).find((o) => o[1] !== x[1]) || null : null;
+    return x ? { v: x[1], date: x[0], hk: !!hk, ch: prev && L[j + 1] && L[j + 1][1] !== x[1] ? x[1] - L[j + 1][1] : 0 } : null; };
   const rateKey = (h) => `${String(h.track || "").toUpperCase()}|${h.date}|${h.race}|${h.horse_key || horseKey(h.horse)}`;
   function loadRatings(keys) {
     keys = [...new Set(keys.flatMap((k) => [k, ...(AKA[k] || [])]).filter((k) => k && !(k in rateAsked)))];
@@ -2468,8 +2497,8 @@
   function rtgFieldCell(r, F, loaded) {
     if (isScr(r)) return "<td></td>";
     if (F.few) return `<td class="mini" title="Not rated: a 2yo race where more than half the field hasn't raced yet">—</td>`;
-    const x = F[r.horse_key], off = officialOf(r.horse_key, r.date);
-    const offLine = off ? `<div class="mini offrtg" title="Official handicap rating (Racing Australia)${off.date === r.date ? " in today's field" : ", as at " + fmtDate(off.date)}">Official ${off.v}</div>` : "";
+    const hk = isHKTrack(r.track, r), x = F[r.horse_key], off = officialOf(r.horse_key, r.date, hk);
+    const offLine = off ? `<div class="mini offrtg" title="Official handicap rating (${hk ? "HKJC" : "Racing Australia"})${off.date === r.date ? " in today's field" : ", as at " + fmtDate(off.date)}${off.ch ? ` - ${off.ch > 0 ? "up" : "down"} ${Math.abs(off.ch)} from the run before` : ""}">${hk ? "HKJC" : "Official"} ${off.v}${off.ch ? ` <span class="${off.ch < 0 ? "pos" : "neg"}">${off.ch > 0 ? "▲" : "▼"}${Math.abs(off.ch)}</span>` : ""}</div>` : "";
     if (!x) return `<td class="mini" title="${loaded ? "No rated run in the last 12 months (first starter, or none in Australia)" : "Loading ratings…"}">${loaded ? "—" : "…"}${offLine}</td>`;
     const w = carried(r);
     if (x.trial) return `<td class="rtgcell rtgtrial${x.rank === 1 ? " rtgbest" : ""}" title="Trial rating ${x.mark}: no rated race yet, so this comes from its last ${esc(x.trial.where)} (${posLabel({ position: x.trial.pos })}, ${x.trial.L > 0 ? "+" : ""}${x.trial.L}L against the average trial winner there, from ${esc(x.trial.how)}). A rough guide until it races.${w ? ` Adjusted for today's ${w}kg: ${Math.round(x.adj)}.` : ""}">
