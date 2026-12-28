@@ -476,6 +476,7 @@ window.TRACKS = {
   "SEDG": ["Sedgefield", "GB", "International"],
   "SEYM": ["Seymour", "VIC", "Provincial"],
   "SHTN": ["Sha Tin", "HK", "International"],
+  "CONGHUA": ["Conghua", "HK", "International"],
   "SING": ["Kranji (Singapore)", "SIN", "International"],
   "SINGAPORE": ["Kranji (Singapore)", "SIN", "International"],
   "KRANJI": ["Kranji (Singapore)", "SIN", "International"],
