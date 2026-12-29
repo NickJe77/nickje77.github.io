@@ -1,6 +1,7 @@
 // Track codes -> [name, state or country, type]. Edit freely: unknown codes show as the code.
 // Types: Metro, Provincial, Country, International.
 window.TRACKS = {
+  "DROU": ["Drouin", "VIC", "Country"],
   "FOXTON": ["Foxton", "NZ", "International"],
   "TE-AWAMUTU": ["Te Awamutu", "NZ", "International"],
   "CAMBRIDGE": ["Cambridge", "NZ", "International"],
@@ -475,6 +476,7 @@ window.TRACKS = {
   "SEDG": ["Sedgefield", "GB", "International"],
   "SEYM": ["Seymour", "VIC", "Provincial"],
   "SHTN": ["Sha Tin", "HK", "International"],
+  "CONGHUA": ["Conghua", "HK", "International"],
   "SING": ["Kranji (Singapore)", "SIN", "International"],
   "SINGAPORE": ["Kranji (Singapore)", "SIN", "International"],
   "KRANJI": ["Kranji (Singapore)", "SIN", "International"],
