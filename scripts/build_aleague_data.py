@@ -207,6 +207,14 @@ def main():
             if not name: continue
             team = normalise_team(scorer.get("team") or "")
             if not team: continue
+            # The match data tags an own goal with the team that BENEFITED,
+            # not the scorer's club. Flip it so the player isn't credited
+            # with a season at the opposing club.
+            if scorer.get("own_goal", False):
+                if team == home_team:
+                    team = away_team
+                elif team == away_team:
+                    team = home_team
             opponent = away_team if team == home_team else (home_team if team == away_team else "")
             p  = get_or_create_player(players_map, name)
             add_team_if_missing(p, team)
