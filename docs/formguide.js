@@ -2194,7 +2194,10 @@
     return FAST_TH.trial[tr.state] ?? FAST_TH.trial.other; };
   // health flags from the stewards' reports (bled / heart / lame / breathing / must trial / heat stress / lost a plate)
   const VET = {}, vetAsked = {};
-  const VET_KIND = { bled: ["🩸", "Bled"], eiph: ["🔬", "EIPH"], heart: ["❤️", "Heart"], lame: ["🦵", "Lame"], breathing: ["🫁", "Breathing"], trial: ["📋", "Must trial / vet cert"], heat: ["🌡", "Heat stress"], plate: ["🧲", "Lost a plate"] };
+  const VET_KIND = { bled: ["🩸", "Bled"], eiph: ["🔬", "EIPH"], heart: ["❤️", "Heart"], lame: ["🦵", "Lame"], breathing: ["🫁", "Breathing"], trial: ["📋", "Must trial / vet cert"], heat: ["🌡", "Heat stress"], plate: ["🧲", "Lost a plate"],
+    cut: ["🩹", "Cuts / abrasions"], galloped: ["🐾", "Galloped on"], headx: ["🤕", "Head trauma"], action: ["🦿", "Action not right"] };
+  // the vet hub on a meeting page, in this order
+  const VET_HUB = ["lame", "cut", "galloped", "bled", "eiph", "headx", "action", "heart", "breathing"];
   function loadVet(d, runs) {
     const keys = [...new Set(runs.map((r) => r.horse_key).filter((k) => k && !vetAsked[d + "|" + k]))];
     if (!keys.length) return Promise.resolve();
@@ -2284,7 +2287,7 @@
     const anchor = $(where.anchor); if (!anchor) return;
     anchor.insertAdjacentHTML(where.pos || "afterend", ` <button id="fastbtn" class="btn fastbtn${HR.length ? "" : " none"}" type="button" title="Runners whose last race was run quicker than the average winning time there (finished 1st to 5th)">⏱ Fast races (${HR.length})</button>`
       + ` <button id="fastbtn2" class="btn fastbtn${HT.length ? "" : " none"}" type="button" title="Runners whose trial or jump-out since their last race was run quicker than the average there">⏱ Fast trials & jump-outs (${HT.length})</button>`);
-    if (where.anchor === "#skbtn") stewHubButtons(card, t, d, goRace, "#fastbtn2", where.after);
+    if (where.anchor === "#skbtn") stewHubButtons(card, t, d, goRace, "#fastbtn2", where.after).then(() => vetHubButton(card, t, d, goRace, where.after)).catch(() => {});
     const fin = (r) => { const p = parseInt(r.position, 10); return p > 0 ? `<b class="${p === 1 ? "pos" : ""}">${p === 1 ? "Won" : p + ["th", "st", "nd", "rd"][(p % 100 > 10 && p % 100 < 14) || p % 10 > 3 ? 0 : p % 10]}</b>${r.starting_odds ? ` <span class="mini">${esc(String(r.starting_odds).startsWith("$") ? r.starting_odds : "$" + r.starting_odds)}</span>` : ""}` : ""; };
     const show = (kind, hits) => {
       const open = $("#fastpanel"); $(".stewpanel")?.remove();
@@ -2333,6 +2336,37 @@
       $(".stewx").onclick = () => $(".stewpanel")?.remove();
       $$(".stewpanel [data-race]").forEach((x) => x.onclick = () => goRace(+x.dataset.race));
     });
+  }
+  // the vet hub, after the stewards' buttons: runners whose LAST start brought a vet finding (lame, cuts, galloped on, bled...)
+  async function vetHubButton(card, t, d, goRace, hostSel) {
+    $("#vetbtn")?.remove(); $(".vetpanel")?.remove();
+    const runs = card.runs.filter((r) => !isScr(r));
+    await loadVet(d, runs);
+    const lastDate = (r) => { const F = FAST[d + "|" + r.horse_key]; const f = F && (F.kind === "run" ? F : F.run); return f ? f.date : (STEW_LAST[r.horse_key] || {}).date || null; };
+    const hits = [];
+    runs.forEach((r) => { const l = (VET[d + "|" + r.horse_key] || []).filter((x) => VET_HUB.includes(x.kind)); if (!l.length) return;
+      const ld = lastDate(r) || l[0].date, at = l.filter((x) => x.date === ld); if (!at.length) return;
+      hits.push({ r, kinds: [...new Set(at.map((x) => x.kind))].sort((a, b) => VET_HUB.indexOf(a) - VET_HUB.indexOf(b)), x: at[0] }); });
+    hits.sort((a, b) => a.r.race - b.r.race || (parseInt(a.r.number) || 99) - (parseInt(b.r.number) || 99));
+    const after = [...$$(".stewbtn")].pop() || $("#fastbtn2"); if (!after) return;
+    after.insertAdjacentHTML("afterend", ` <button id="vetbtn" class="btn fastbtn${hits.length ? "" : " none"}" type="button" title="Runners whose last start brought a vet finding from the stewards: lame, cuts / abrasions, galloped on, bled, EIPH, head trauma, action not right">🩺 Vet (${hits.length})</button>`);
+    let only = "";
+    const draw = () => {
+      const L = only ? hits.filter((h) => h.kinds.includes(only)) : hits;
+      const cnt = (k) => hits.filter((h) => h.kinds.includes(k)).length;
+      const ran = L.filter((x) => parseInt(x.r.position, 10) > 0).length, won = L.filter((x) => parseInt(x.r.position, 10) === 1).length;
+      return `<section class="panel vetpanel stewpanel" data-k="vet"><div class="panelhead">🩺 Vet findings last start at ${esc(track(t, card.runs[0]).name)}${ran ? ` <span class="mini">· ${won} of ${ran} won today</span>` : ""}<button class="btn small vetx" type="button">Close</button></div>
+        <div class="pad"><span class="seg"><button class="filter ${only ? "" : "active"}" data-vk="">All (${hits.length})</button>${VET_HUB.filter((k) => cnt(k)).map((k) => `<button class="filter ${only === k ? "active" : ""}" data-vk="${k}">${VET_KIND[k][0]} ${VET_KIND[k][1]} (${cnt(k)})</button>`).join("")}</span></div>
+        ${L.length ? `<div class="tablewrap"><table class="rtable"><thead><tr><th>Race</th><th>No.</th><th class="name">Horse</th><th class="name">Finding</th><th class="name">From</th><th class="name">Stewards' comment</th>${ran ? "<th>Today</th>" : ""}</tr></thead><tbody>
+        ${L.map(({ r, kinds, x }) => `<tr><td><a href="javascript:void 0" data-race="${r.race}">R${r.race}</a></td><td>${esc(r.number || "")}</td><td class="name"><a href="${horseURL(r.horse, r)}"><b>${esc(r.horse)}</b></a></td>
+          <td class="name">${kinds.map((k) => `<span class="vetchip v-${k}">${VET_KIND[k][0]} ${VET_KIND[k][1]}</span>`).join(" ")}</td>
+          <td class="name mini"><a href="${raceURL(x)}">${fmtDate(x.date)} ${esc(track(x.track).name)} R${x.race}</a></td><td class="name stewtext">${esc(x.text || "")}</td>${ran ? `<td>${parseInt(r.position, 10) > 0 ? (parseInt(r.position, 10) === 1 ? "<b class=\"pos\">Won</b>" : ordinal(parseInt(r.position, 10))) : ""}</td>` : ""}</tr>`).join("")}</tbody></table></div>`
+        : `<p class="pad">No runners here had a vet finding at their last start.</p>`}</section>`; };
+    const open = () => { $(".vetpanel")?.remove(); const host = $(hostSel) || after; host.insertAdjacentHTML("afterend", draw());
+      $(".vetx").onclick = () => $(".vetpanel")?.remove();
+      $$(".vetpanel [data-vk]").forEach((b) => b.onclick = () => { only = b.dataset.vk; open(); });
+      $$(".vetpanel [data-race]").forEach((x) => x.onclick = () => goRace(+x.dataset.race)); };
+    $("#vetbtn").onclick = () => { const was = $(".vetpanel"); $(".stewpanel")?.remove(); $("#fastpanel")?.remove(); if (was) return; open(); };
   }
   // positions in running: where it was at the 800m and the 400m ("12-12" got back and stayed there, "1-1" led all the way)
   // days between runs: backing up (7 or fewer), freshened (28-59), first up (60+), long spell (more than 180)
@@ -3930,9 +3964,10 @@
     return s && h0 && s.date === h0.date && String(s.track).toUpperCase() === String(h0.track).toUpperCase() ? s : null; };
   // the stewards' words that matter, in three groups: an unlucky finish, a bad start, a horse that raced keenly
   const STEW_KW = [
-    ["fin", "Unlucky", /\b(disappointed for (a |clear )?(narrow )?run(ning)?|was checked|crowded for room|raced wide and without cover|blocked|held up|(raced|racing) in restricted room|restricted room|(had )?difficulty obtaining (completely )?clear running|(went to the (line|end of the race) )?(not|unable to be|could not be|without being|not able to be) (fully )?tested|unable to be tested|not (fully )?ridden out( to the finish)?|unable to (be )?(fully )?ridden out|unable to ride out( in (a|the) normal manner)?|(an )?inquiry (was )?adjourned|adjourned inquir(y|ies))\b/gi],
+    ["fin", "Unlucky", /\b(disappointed for (a |clear )?(narrow )?run(ning)?|was checked|crowded for room|blocked|held up|(raced|racing) in restricted room|restricted room|(had )?difficulty obtaining (completely )?clear running|(went to the (line|end of the race) )?(not|unable to be|could not be|without being|not able to be) (fully )?tested|unable to be tested|not (fully )?ridden out( to the finish)?|unable to (be )?(fully )?ridden out|unable to ride out( in (a|the) normal manner)?|(an )?inquiry (was )?adjourned|adjourned inquir(y|ies))\b/gi],
     ["start", "Bad start", /\b((very |slightly )?slow (into stride|to begin)( \(\d+L\))?|jumped (only )?fairly|began (awkwardly|only fairly|poorly)|missed the start|got unbalanced|bound(ed|ing)|knuckl(ed|ing)( badly)?|stumbl(ed|ing)|(nearly|almost) (lost|dislodged) (its |the |his |her )?rider|stood flat[- ]footed)\b/gi],
-    ["run", "Keen", /\b(pull(ed|ing) hard|over ?rac(e|ed|ing)|(commenced to )?rac(ed|ing) (very )?keenly|raced ungenerously|failed to settle)\b/gi]];
+    ["run", "Keen", /\b(pull(ed|ing) (very |too )?(hard|keenly|freely|for (its|his|her) head)|pulling(?! up| out| away| back)|over[- ]?rac(e|ed|es|ing)|(commenced to )?rac(ed|ing) (very |too )?(keenly|fiercely|freely)|raced ungenerously|(failed|refused|reluctant|unwilling|declined) to settle|(would|did) not settle|(was |were )?(very |too )?keen( early| throughout| in the early stages)?|fought (the |its )?rider|hard to (settle|restrain)|over-?raced)\b/gi],
+    ["wide", "Wide, no cover", /\b((raced|racing|was|being|travelled|caught|trapped|three|four|five|six|seven|3|4|5|6|7)[- ]?(w|wd|wide)|wide)\b[^.;]{0,25}?\b(no cover|without (any )?cover|w\/o cover|nc)\b|\bwithout cover\b/gi]];
   const stewTags = (t) => STEW_KW.filter(([, , re]) => { re.lastIndex = 0; return re.test(String(t || "")); }).map(([k, l]) => `<span class="stewtag st-${k}">${l}</span>`).join("");
   const stewHi = (t) => { let h = esc(t || ""); for (const [k, , re] of STEW_KW) h = h.replace(re, (m) => `<mark class="stk st-${k}">${m}</mark>`); return h; };
   const stewLine = (s) => s ? `<div class="mini stew" title="Click to read it all">🗒 <b>Last start:</b> ${stewTags(s.comment)} ${stewHi(s.comment)}</div>` : "";
