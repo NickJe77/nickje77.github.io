@@ -4173,7 +4173,9 @@
       return ` · <span class="avginl" style="${st}" title="${ti}">Avg ${h.replace(/^<td[^>]*>/, "").replace(/<\/td>$/, "")}</span>`; };
     const notable = (r0) => { const t = (String(r0.class || "") + " " + String(r0.race_grade || "")).toUpperCase(), nm = raceName(r0.race_name) || "";
       const g = /GROUP 1|\bG1\b/.test(t) ? "G1" : /GROUP 2|\bG2\b/.test(t) ? "G2" : /GROUP 3|\bG3\b/.test(t) ? "G3" : /LISTED|\bLR\b/.test(t) ? "Listed" : "";
-      return g ? `<span class="gtag">${g}</span> ${esc(nm)}` : /\bcup\b/i.test(nm) ? `<b>${esc(nm)}</b>` : ""; };
+      // the tag says it, so "[Listed Race]" / "(Group 1)" / "(LR)" after the name goes
+      const nm2 = nm.replace(/\s*[\[(]\s*(listed( race)?|lr|group\s*[123]|gr(oup)?\.?\s*[123]|g[123])\s*[\])]\s*/gi, " ").replace(/\s+/g, " ").trim();
+      return g ? `<span class="gtag">${g}</span> ${esc(nm2)}` : /\bcup\b/i.test(nm) ? `<b>${esc(nm)}</b>` : ""; };
     const sBest = {}, sCnt = {};
     for (const k of nums) { if (upR(k)) continue; const w = races[k].find((r) => pos(r) === 1), d0 = num(races[k][0].distance), t0 = w && timeSecs(w.finish_time);
       if (!d0 || !t0) continue; sCnt[d0] = (sCnt[d0] || 0) + 1; if (!sBest[d0] || t0 < sBest[d0].t) sBest[d0] = { k, t: t0 }; }
