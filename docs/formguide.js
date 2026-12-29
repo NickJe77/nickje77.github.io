@@ -2186,7 +2186,9 @@
   // ⏱ ran the fastest time of the day over its trip last start (or, for a first starter, in its last trial / jump-out)
   const FAST = {}, fastAsked = {}, FAST_MIN = 3;          // lengths quicker than the average winning time there
   // the line for a fast run, by what it was and where (set from the --fast-study figures); races only count from 1st to 5th
-  const FAST_TH = { race: { Metro: 3, other: 3 }, trial: { QLD: 3, NSW: 3, other: 3 } };
+  // study (Dec 2026, 3 yrs): race strike rates level off from 2-3L, so raising the line only shrinks the list; QLD trials keep improving to 5L.
+  // 10L+ quicker does worse than 5-10L (mostly odd times / wrong averages), so those aren't flagged
+  const FAST_TH = { race: { Metro: 3, other: 3 }, trial: { QLD: 5, NSW: 3, other: 3 } }, FAST_MAX = 10;
   const fastMin = (v) => { const tr = track(v.track, v);
     if (v.kind === "run") return tr.type === "Metro" ? FAST_TH.race.Metro : FAST_TH.race.other;
     return FAST_TH.trial[tr.state] ?? FAST_TH.trial.other; };
@@ -2253,7 +2255,7 @@
         const B = bestAvg(v, v.kind === "trial" ? AT : AR, v.kind === "run");
         v.L = B.a && B.a.n >= 3 && t !== null ? Math.round((B.a.avg - t) / SECS_PER_LENGTH * 10) / 10 : null;
         v.avg = B.a ? B.a.avg : null; v.avgN = B.a ? B.a.n : 0;
-        v.flagged = v.L !== null && v.L >= fastMin(v) && (v.kind !== "run" || (parseInt(v.position, 10) || 99) <= 5);
+        v.flagged = v.L !== null && v.L >= fastMin(v) && v.L <= FAST_MAX && (v.kind !== "run" || (parseInt(v.position, 10) || 99) <= 5);
         // the winner's figure, for a horse with no time of its own (trials often only time the winner)
         const wt = timeSecs(v.winner_time || (parseInt(v.position, 10) === 1 ? v.time : ""));
         v.LW = B.a && B.a.n >= 3 && wt !== null ? Math.round((B.a.avg - wt) / SECS_PER_LENGTH * 10) / 10 : null;
