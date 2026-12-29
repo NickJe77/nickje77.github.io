@@ -35,18 +35,24 @@ jobs:
         working-directory: docs
         run: node generate-aleague-season-pages.js
 
+      - name: Run player page generator
+        working-directory: docs
+        run: node generate-aleague-player-pages.js
+
       - name: Move generated pages into docs/
         working-directory: docs
         run: |
           mv out-aleague-seasons/*.html .
           rmdir out-aleague-seasons
+          mv out-aleague-players/*.html .
+          rmdir out-aleague-players
 
       - name: Commit and push
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add docs/aleague-*-season.html
+          git add docs/aleague-*-season.html docs/aleague-player-*.html
           git diff --cached --quiet && echo "No changes to commit" && exit 0
-          git commit -m "Regenerate A-League season pages [skip ci]"
+          git commit -m "Regenerate A-League season and player pages [skip ci]"
           git pull --rebase origin main
           git push origin HEAD
