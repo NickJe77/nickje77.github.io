@@ -5423,10 +5423,19 @@
     if (await settleBets(bets)) draw();
   };
 
-  pages["quirky"] = async function () {
-    const box = $("#quirky"); box.innerHTML = `<p class="note pad">Adding up three years of racing… (the first look of the day takes a little while)</p>`;
-    let d; try { d = await get("/api/quirky"); } catch (e) { box.innerHTML = `<p class="note pad">Still working these out. Try again in a minute.</p>`; return; }
-    if (!d || !d.stats) { box.innerHTML = `<p class="note pad">${esc((d && d.error) || "Not ready yet.")}</p>`; return; }
+  pages["quirky"] = async function (ctry) {
+    const box = $("#quirky");
+    // Australia, Hong Kong or Japan (JRA meetings only)
+    const CTRY = [["au", "Australia", "Australian"], ["hk", "Hong Kong", "Hong Kong"], ["jp", "Japan (JRA)", "JRA"]];
+    if (!ctry) { ctry = "au"; try { ctry = localStorage.getItem("fg_qctry") || "au"; } catch (e) {} }
+    if (!CTRY.some((c) => c[0] === ctry)) ctry = "au";
+    try { localStorage.setItem("fg_qctry", ctry); } catch (e) {}
+    const ADJ = CTRY.find((c) => c[0] === ctry)[2], other = ctry !== "au";
+    const cBar = `<div class="pad qctry"><span class="seg">${CTRY.map(([v, t]) => `<button class="filter ${v === ctry ? "active" : ""}" data-qc="${v}">${t}</button>`).join("")}</span></div>`;
+    const wireC = () => box.querySelectorAll(".qctry button").forEach((b) => b.onclick = () => pages["quirky"](b.dataset.qc));
+    box.innerHTML = cBar + `<p class="note pad">Adding up three years of racing… (the first look of the day takes a little while)</p>`; wireC();
+    let d; try { d = await get("/api/quirky" + (other ? "?c=" + ctry : "")); } catch (e) { box.innerHTML = cBar + `<p class="note pad">${other ? "Not built yet - these come with the next overnight run." : "Still working these out. Try again in a minute."}</p>`; wireC(); return; }
+    if (!d || !d.stats) { box.innerHTML = cBar + `<p class="note pad">${esc((d && d.error) || "Not ready yet.")}</p>`; wireC(); return; }
     // every stat three ways: all meetings, metro + provincial + country, or picnic only
     const full = d, SCN = [["all", "All meetings"], ["metro", "Metro"], ["main", "Provincial & country"], ["picnic", "Picnic"]];
     let cur = "all"; try { cur = localStorage.getItem("fg_qscope") || "all"; } catch (e) {}
@@ -5437,19 +5446,19 @@
       ${cur === "picnic" ? `<span class="mini"> Picnic meetings only (much smaller samples, so treat the percentages with care)</span>` : ""}</div>` : "";
     const base = d.stats.find((x) => x.id === "all"), bw = base && base.n ? base.w / base.n : 0;
     const pc = (a, b) => b ? (100 * a / b).toFixed(1) + "%" : "—";
-    const card = (x) => { const wr = x.n ? x.w / x.n : 0, lift = bw ? wr / bw : 0;
+    const card = (x) => { if (other && x.id !== "all" && !x.n) return ""; const wr = x.n ? x.w / x.n : 0, lift = bw ? wr / bw : 0;
       return `<div class="qcard ${x.id === "all" ? "base" : lift >= 1.4 ? "up" : lift <= 0.8 ? "down" : ""}"><div class="qtitle">${esc(x.title)}</div><div class="mini">${esc(x.about)}</div>
         <div class="qbig">${pc(x.w, x.n)}<small> win next start</small></div>
         <div class="qrow"><span>Placed <b>${pc(x.p, x.n)}</b></span><span>Avg SP <b>${x.sp ? "$" + x.sp.toFixed(1) : "—"}</b></span><span title="Level stakes, $1 on each at SP next start">ROI <b class="${x.roi > 0 ? "l6up" : x.roi < 0 ? "l6down" : ""}">${x.roi === null ? "—" : (x.roi > 0 ? "+" : "") + x.roi + "%"}</b></span></div>
         <div class="mini">${x.n.toLocaleString()} horses${x.id !== "all" && bw ? ` · ${lift.toFixed(1)}× the usual strike rate` : ""}</div></div>`; };
     const dayBase = (d.day || []).find((x) => x.id === "all"), dbw = dayBase && dayBase.n ? dayBase.w / dayBase.n : 0;
-    const dcard = (x) => { const wr = x.n ? x.w / x.n : 0, lift = dbw ? wr / dbw : 0, few = x.n < 50;
+    const dcard = (x) => { if (other && x.id !== "all" && !x.n) return ""; const wr = x.n ? x.w / x.n : 0, lift = dbw ? wr / dbw : 0, few = x.n < 50;
       return `<div class="qcard ${x.id === "all" ? "base" : few ? "" : lift >= 1.4 ? "up" : lift <= 0.8 ? "down" : ""}"><div class="qtitle">${esc(x.title)}</div><div class="mini">${esc(x.about)}</div>
         <div class="qbig">${pc(x.w, x.n)}<small> win on the day</small></div>
         <div class="qrow"><span>Placed <b>${pc(x.p, x.n)}</b></span><span>Avg SP <b>${x.sp ? "$" + x.sp.toFixed(1) : "—"}</b></span><span title="Level stakes, $1 on each at SP">ROI <b class="${x.roi > 0 ? "l6up" : x.roi < 0 ? "l6down" : ""}">${x.roi === null ? "—" : (x.roi > 0 ? "+" : "") + x.roi + "%"}</b></span></div>
         <div class="mini">${x.n.toLocaleString()} runs${x.id !== "all" && dbw && x.n ? ` · ${lift.toFixed(1)}× the usual strike rate` : ""}${few && x.id !== "all" ? " · small sample" : ""}</div></div>`; };
     const S = d.same || {}, tbl = (title, about, rows, head, f) => `<section class="panel qpanel"><div class="panelhead">${title}</div>${about ? `<p class="qabout">${about}</p>` : ""}<div class="tablewrap"><table class="rtable qtable"><thead><tr>${head.map((h) => `<th>${h}</th>`).join("")}</tr></thead><tbody>${rows.map(f).join("") || `<tr><td>—</td></tr>`}</tbody></table></div></section>`;
-    box.innerHTML = scBar + `<section class="panel"><div class="panelhead">How they go next start</div><p class="mini pad" style="padding-bottom:0">Every Australian race since ${esc(fmtDate(d.from))}. Each card: horses that did something at one start, and how they went at their very next start. Green = clearly better than the usual runner, red = worse.</p>
+    box.innerHTML = cBar + scBar + `<section class="panel"><div class="panelhead">How they go next start</div><p class="mini pad" style="padding-bottom:0">Every ${ADJ} race since ${esc(fmtDate(d.from))}. Each card: horses that did something at one start, and how they went at their very next start. Green = clearly better than the usual runner, red = worse.</p>
         <div class="qgrid pad">${d.stats.map(card).join("")}</div></section>
       <section class="panel"><div class="panelhead">On the day</div><div class="qgrid pad">
         <div class="qcard"><div class="qtitle">Favourites</div><div class="qbig">${pc(S.fw, S.fn)}<small> win</small></div><div class="mini">${(S.fn || 0).toLocaleString()} favourites</div></div>
@@ -5460,12 +5469,12 @@
       ${d.day ? (() => { const groups = []; d.day.forEach((x) => { const g = x.group || ""; let G = groups.find((y) => y.g === g); if (!G) groups.push(G = { g, l: [] }); G.l.push(x); });
         const base = d.day.find((x) => x.id === "all");
         return groups.map((G, i) => `<section class="panel"><div class="panelhead">${G.g ? esc(G.g) + ": how they go on the day" : "Angles: how they go on the day"}</div>${i === 0
-          ? `<p class="mini pad" style="padding-bottom:0">Did the horse win <i>that</i> race? Australian races since ${esc(fmtDate(d.from))}. Gear changes from the published gear lists, so blinkers and gelding counts start when those lists do. Firmers and drifters from the opening price in the weekly price files.</p>` : ""}
+          ? `<p class="mini pad" style="padding-bottom:0">Did the horse win <i>that</i> race? ${ADJ} races since ${esc(fmtDate(d.from))}. Gear changes from the published gear lists, so blinkers and gelding counts start when those lists do. Firmers and drifters from the opening price in the weekly price files.</p>` : ""}
         <div class="qgrid pad">${(G.g && base ? [base, ...G.l] : G.l).map(dcard).join("")}</div></section>`).join(""); })() : ""}
       ${(d.settle || []).length ? (() => { const B = [["b1", "Barriers 1-5"], ["b5", "6-9"], ["b10", "10-14"], ["b15", "15 and wider"]], TT = [["all", "All tracks"], ["dry", "Firm & Good"], ["wet", "Soft & Heavy"], ["syn", "Synthetic"]];
         const at = (bb, tt) => d.settle.find((x) => x.bb === bb && x.tt === tt);
         const cell = (x) => !x || !x.n ? "<td>—</td>" : `<td title="${x.n} runs"><b>${x.avg}</b> <span class="mini">avg spot</span><br><span class="mini">led ${pc(x.l, x.n)} · handy (1st-3rd) ${pc(x.on, x.n)} · back (8th+) ${pc(x.bk, x.n)} · won ${pc(x.w, x.n)}</span></td>`;
-        return `<section class="panel"><div class="panelhead">Where they settle, by barrier</div><p class="mini pad" style="padding-bottom:0">Position at the 800m (the 1200m in races of 1400m and up), Australian races since ${esc(fmtDate(d.from))}.</p>
+        return `<section class="panel"><div class="panelhead">Where they settle, by barrier</div><p class="mini pad" style="padding-bottom:0">Position at the 800m (the 1200m in races of 1400m and up), ${ADJ} races since ${esc(fmtDate(d.from))}.</p>
           <div class="tablewrap"><table class="rtable qtable"><thead><tr><th class="name">Barrier</th>${TT.map(([, l]) => `<th>${l}</th>`).join("")}</tr></thead><tbody>${
             B.map(([bb, l]) => `<tr><td class="name"><b>${l}</b></td>${TT.map(([tt]) => cell(at(bb, tt))).join("")}</tr>`).join("")}</tbody></table></div></section>`; })() : ""}
       ${(() => { const B = d.boards || {}, roiTd = (x) => `<td class="${x.roi > 0 ? "l6up" : x.roi < 0 ? "l6down" : ""}">${x.roi === null ? "—" : (x.roi > 0 ? "+" : "") + x.roi + "%"}</td>`;
@@ -5473,16 +5482,17 @@
           (x) => `<tr><td class="name">${esc(pname(x.who))}</td><td>${x.n}</td><td>${x.w}</td><td><b>${pc(x.w, x.n)}</b></td><td>${pc(x.p, x.n)}</td>${roiTd(x)}</tr>`) : "";
         return one(B.barTrainers, "Trainers with bar plates on", "Bar, egg bar or half bar plates on (from the gear changes), 10+ runs, best strike rate first. Last 3 years.", "Trainer")
           + ((B.multi || []).length ? `<section class="panel"><div class="panelhead">Stables with more than one runner: favoured v least favoured</div>
-              <p class="mini pad" style="padding-bottom:0">Races where the trainer had two or more runners. "First home" = finished in front of its stablemates (won the race or not); "won the race" = actually won. Busiest stables first. Australian races, last 3 years.</p>
+              <p class="mini pad" style="padding-bottom:0">Races where the trainer had two or more runners. "First home" = finished in front of its stablemates (won the race or not); "won the race" = actually won. Busiest stables first. ${ADJ} races, last 3 years.</p>
               <div class="tablewrap"><table class="rtable qtable"><thead><tr><th class="name">Trainer</th><th>Races</th><th title="Finished in front of its stablemates, won or not">Favoured: first home</th><th>won the race</th><th>placed</th><th>ROI</th><th title="Finished in front of its stablemates, won or not">Least favoured: first home</th><th>won the race</th><th>placed</th><th>ROI</th></tr></thead><tbody>${
               B.multi.map((x) => `<tr><td class="name">${esc(pname(x.who))}</td><td>${x.fn}</td><td><b>${pc(x.fh || 0, x.fn)}</b></td><td>${pc(x.fw, x.fn)}</td><td>${pc(x.fp, x.fn)}</td>${roiTd({ roi: x.froi })}<td><b>${pc(x.lh || 0, x.ln)}</b></td><td>${pc(x.lw, x.ln)}</td><td>${pc(x.lp, x.ln)}</td>${roiTd({ roi: x.lroi })}</tr>`).join("")
               }</tbody></table></div></section>` : "")
-          + `<div class="qtwo">${one(B.lastJockeys, "Jockeys: winners on their last ride of the day", "Each jockey's final ride on the card, most winners first. Australian meetings, last 3 years.", "Jockey")}${one(B.lastTrainers, "Trainers: winners with their last runner of the day", "Each stable's final runner on the card, most winners first. Australian meetings, last 3 years.", "Trainer")}</div>`; })()}
+          + `<div class="qtwo">${one(B.lastJockeys, "Jockeys: winners on their last ride of the day", "Each jockey's final ride on the card, most winners first. ${ADJ} meetings, last 3 years.", "Jockey")}${one(B.lastTrainers, "Trainers: winners with their last runner of the day", "Each stable's final runner on the card, most winners first. ${ADJ} meetings, last 3 years.", "Trainer")}</div>`; })()}
       ${(d.blinkSires || []).length ? tbl("Best sires with blinkers on first time", "Their progeny with blinkers on for the first time, 15+ runs, best strike rate first. Last 3 years.", d.blinkSires, ["Sire", "Runs", "Wins", "Win %", "Placed %", "ROI"],
           (x) => `<tr><td class="name">${esc(x.sire)}</td><td>${x.n}</td><td>${x.w}</td><td><b>${pc(x.w, x.n)}</b></td><td>${pc(x.p, x.n)}</td><td class="${x.roi > 0 ? "l6up" : x.roi < 0 ? "l6down" : ""}">${x.roi === null ? "—" : (x.roi > 0 ? "+" : "") + x.roi + "%"}</td></tr>`) : ""}
       <p class="note pad">Worked out once a day. ROI = profit or loss from $1 on every horse at its starting price next start. Click a column heading to sort by it.</p>`;
     qSortable(box);
     box.querySelectorAll(".qscope button").forEach((b) => b.onclick = () => { const y = window.scrollY; draw(b.dataset.sc); window.scrollTo(0, y); });
+    wireC();
     };
     draw(cur);
   };
