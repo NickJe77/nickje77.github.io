@@ -3910,7 +3910,7 @@
     draw();
   };
   // ---------------------------------------------- stewards' reports (every Australian state)
-  const STEW_STATES = new Set(["VIC", "NSW", "ACT", "QLD", "SA", "WA", "TAS", "NT"]);
+  const STEW_STATES = new Set(["VIC", "NSW", "ACT", "QLD", "SA", "WA", "TAS", "NT", "HK"]);
   const stewMeet = {};
   const stewardsFor = (t, d) => stewMeet[t + "|" + d] ||= get(`/api/stewards?track=${encodeURIComponent(t)}&date=${d}`).catch(() => null);
   const STEW_LAST = {};
@@ -3928,8 +3928,8 @@
     return s && h0 && s.date === h0.date && String(s.track).toUpperCase() === String(h0.track).toUpperCase() ? s : null; };
   // the stewards' words that matter, in three groups: an unlucky finish, a bad start, a horse that raced keenly
   const STEW_KW = [
-    ["fin", "Unlucky", /\b(disappointed for (a |clear )?(narrow )?run(ning)?|blocked|held up|(raced|racing) in restricted room|restricted room|(had )?difficulty obtaining (completely )?clear running|(went to the (line|end of the race) )?(not|unable to be|could not be|without being|not able to be) (fully )?tested|unable to be tested|not (fully )?ridden out( to the finish)?|unable to (be )?(fully )?ridden out|unable to ride out( in (a|the) normal manner)?|(an )?inquiry (was )?adjourned|adjourned inquir(y|ies))\b/gi],
-    ["start", "Bad start", /\b((very |slightly )?slow (into stride|to begin)( \(\d+L\))?|bound(ed|ing)|knuckl(ed|ing)( badly)?|stumbl(ed|ing)|(nearly|almost) (lost|dislodged) (its |the |his |her )?rider|stood flat[- ]footed)\b/gi],
+    ["fin", "Unlucky", /\b(disappointed for (a |clear )?(narrow )?run(ning)?|was checked|crowded for room|raced wide and without cover|blocked|held up|(raced|racing) in restricted room|restricted room|(had )?difficulty obtaining (completely )?clear running|(went to the (line|end of the race) )?(not|unable to be|could not be|without being|not able to be) (fully )?tested|unable to be tested|not (fully )?ridden out( to the finish)?|unable to (be )?(fully )?ridden out|unable to ride out( in (a|the) normal manner)?|(an )?inquiry (was )?adjourned|adjourned inquir(y|ies))\b/gi],
+    ["start", "Bad start", /\b((very |slightly )?slow (into stride|to begin)( \(\d+L\))?|jumped (only )?fairly|began (awkwardly|only fairly|poorly)|missed the start|got unbalanced|bound(ed|ing)|knuckl(ed|ing)( badly)?|stumbl(ed|ing)|(nearly|almost) (lost|dislodged) (its |the |his |her )?rider|stood flat[- ]footed)\b/gi],
     ["run", "Keen", /\b(pull(ed|ing) hard|over ?rac(e|ed|ing)|(commenced to )?rac(ed|ing) (very )?keenly|raced ungenerously|failed to settle)\b/gi]];
   const stewTags = (t) => STEW_KW.filter(([, , re]) => { re.lastIndex = 0; return re.test(String(t || "")); }).map(([k, l]) => `<span class="stewtag st-${k}">${l}</span>`).join("");
   const stewHi = (t) => { let h = esc(t || ""); for (const [k, , re] of STEW_KW) h = h.replace(re, (m) => `<mark class="stk st-${k}">${m}</mark>`); return h; };
