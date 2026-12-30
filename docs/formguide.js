@@ -1298,10 +1298,16 @@
       ${dists.map((dd) => `${S1 ? `<tr class="mogo"><td rowspan="2"><b>${dd}m</b><div class="mini">${live.filter((r) => num(r.distance) === dd).map((r) => r.race).filter((v, i, a) => a.indexOf(v) === i).map((n) => "R" + n).join(" ")}</div></td><td class="name"><b>${gName}</b> <span class="mini">today</span></td>${settleRow(dd, S1, gName)}</tr><tr><td class="name mini">Any track</td>${settleRow(dd, S0, "Any")}</tr>`
         : `<tr><td><b>${dd}m</b></td><td class="name mini">Any track</td>${settleRow(dd, S0, "Any")}</tr>`}`).join("")}</tbody></table></div>
       <p class="mini pad" style="margin:0">Where the winners were in the running here (at the 800m, or the 1200m in races of 1400m+), for each distance on today's card. Most common spot in bold.</p>`;
-    let tab = "people";
+    // a dropdown: closed unless opened (and it stays the way it was left)
+    let tab = "people", open = false;
+    try { open = localStorage.getItem("fg_moopen") === "1"; } catch (e) {}
     const draw = () => {
-      host.innerHTML = `<div class="panelhead">The meeting at a glance <span class="seg motabs">${[["people", "All jockeys & trainers"], ["best", "Best today"], ["settle", "Where winners settle"]].map(([k, l]) => `<button class="filter ${tab === k ? "active" : ""}" data-tab="${k}">${l}</button>`).join("")}</span></div>
-        ${tab === "people" ? peopleTab() : tab === "best" ? best : settle}`;
+      host.innerHTML = `<div class="panelhead mohead" role="button" tabindex="0" aria-expanded="${open}"><span><span class="mocaret">${open ? "▾" : "▸"}</span> The meeting at a glance <span class="mini">· all jockeys & trainers, best today, where winners settle</span></span>
+        ${open ? `<span class="seg motabs">${[["people", "All jockeys & trainers"], ["best", "Best today"], ["settle", "Where winners settle"]].map(([k, l]) => `<button class="filter ${tab === k ? "active" : ""}" data-tab="${k}">${l}</button>`).join("")}</span>` : ""}</div>
+        ${!open ? "" : tab === "people" ? peopleTab() : tab === "best" ? best : settle}`;
+      const hd = host.querySelector(".mohead");
+      hd.onclick = (e) => { if (e.target.closest("[data-tab]")) return; open = !open; try { localStorage.setItem("fg_moopen", open ? "1" : "0"); } catch (x) {} draw(); };
+      hd.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); hd.onclick(e); } };
       host.querySelectorAll("[data-tab]").forEach((b) => b.onclick = () => { tab = b.dataset.tab; draw(); });
       host.querySelectorAll("[data-who]").forEach((b) => b.onclick = () => { who = b.dataset.who; draw(); });
       host.querySelectorAll(".motab th[data-k]").forEach((b) => b.onclick = () => { sortK = b.dataset.k; draw(); });
