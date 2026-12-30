@@ -1249,9 +1249,12 @@
   async function meetingOverview(host, t, d, card) {
     if (!host) return;
     const live = card.runs.filter((r) => !isScr(r)); if (!live.length) return;
-    let J; try { J = await get(`/api/jt-stats?track=${encodeURIComponent(t)}&date=${d}&v=3`); } catch (e) { return; }
+    // the bar shows straight away (the jockey / trainer figures take a few seconds)
+    host.innerHTML = `<div class="panelhead mohead"><span><span class="mocaret">▸</span> The meeting at a glance <span class="mini">· loading…</span></span></div>`; host.classList.remove("hidden");
+    let J; try { J = await get(`/api/jt-stats?track=${encodeURIComponent(t)}&date=${d}&v=3`); } catch (e) { J = null; }
+    if (!J || !J.runners) { host.innerHTML = `<div class="panelhead mohead"><span><span class="mocaret">▸</span> The meeting at a glance <span class="mini">· couldn't load the figures just now, refresh to try again</span></span></div>`; return; }
     const R = (J && J.runners || []).filter((x) => live.some((r) => Number(r.race) === Number(x.race) && String(r.number) === String(x.number)));
-    if (!R.length) return;
+    if (!R.length) { host.innerHTML = `<div class="panelhead mohead"><span><span class="mocaret">▸</span> The meeting at a glance <span class="mini">· no jockey / trainer figures for this meeting yet</span></span></div>`; return; }
     const g0 = going(card.runs[0] || {}), n0 = parseInt((card.runs[0] || {}).track_condition_numeric, 10);
     const gk = /^syn/i.test(g0) ? "syn" : n0 >= 6 || /heavy/i.test(g0) ? "wet" : n0 >= 1 ? "dry" : "";
     const dists = [...new Set(live.map((r) => num(r.distance)).filter(Boolean))].sort((a, b) => a - b);
