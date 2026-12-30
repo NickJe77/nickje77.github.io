@@ -1193,6 +1193,35 @@
   }
 
   // ---- barrier trials and jump-outs (kept apart from race form): the horse page's Trials tab
+  // ---- the season's top 100 earners (Australian racing from 1 August): everyone, 2yos, 3yos, 4yo+ (the horse page's front)
+  async function topEarners(after) {
+    if (!after) return;
+    const box = document.createElement("section"); box.className = "panel"; box.id = "topearn"; after.insertAdjacentElement("afterend", box);
+    box.innerHTML = `<div class="panelhead">Top 100 earners this season</div><p class="pad note">Adding up the season…</p>`;
+    const today = todayISO(), y0 = Number(today.slice(0, 4)) - (Number(today.slice(5, 7)) < 8 ? 1 : 0);
+    let season = y0, age = "all", sortK = "prize", D = {};
+    const load = async () => D[season] ||= await get(`/api/top-earners?season=${season}`).catch(() => null);
+    const draw = async () => {
+      const X = await load();
+      if (!X || !X.lists) { box.innerHTML = `<div class="panelhead">Top 100 earners</div><p class="pad note">Couldn't load that just now.</p>`; return; }
+      const L = [...(X.lists[age] || [])].sort((a, b) => sortK === "prize" ? b.prize - a.prize : sortK === "w" ? b.w - a.w || b.prize - a.prize : sortK === "st" ? b.st - a.st : sortK === "sr" ? (b.w / b.st) - (a.w / a.st) : 0);
+      const th = (k, l) => `<th class="sortth${sortK === k ? " on" : ""}" data-k="${k}">${l}${sortK === k ? " ▾" : ""}</th>`;
+      const sexW = { C: "colt", F: "filly", G: "gelding", H: "horse", M: "mare", R: "rig" };
+      box.innerHTML = `<div class="panelhead tkhead"><span>Top 100 earners · ${X.season}/${String(X.season + 1).slice(2)} season <span class="mini">(Australian racing, ${fmtDate(X.from)} to ${fmtDate(X.to)})</span></span>
+        <span><span class="seg">${[["all", "All"], ["2", "2yo"], ["3", "3yo"], ["4", "4yo+"]].map(([k, l]) => `<button class="filter ${age === k ? "active" : ""}" data-age="${k}">${l}</button>`).join("")}</span>
+        <select class="field" id="teseason">${Array.from({ length: Math.max(1, y0 - 2022) }, (_, i) => y0 - i).map((y) => `<option value="${y}" ${y === season ? "selected" : ""}>${y}/${String(y + 1).slice(2)}</option>`).join("")}</select></span></div>
+        <div class="tablewrap"><table class="motab"><thead><tr><th>#</th><th class="name">Horse</th><th>Age / sex</th>${th("st", "Starts")}${th("w", "Record")}${th("sr", "Win %")}${th("prize", "Prize money")}<th class="name">Trainer</th><th class="name">Sire</th><th class="name">Dam (dam's sire)</th></tr></thead><tbody>
+        ${L.map((x, i) => `<tr><td>${i + 1}</td><td class="name"><a href="${horseURL(x.horse)}"><b>${esc(x.horse)}</b></a></td><td>${x.age ? x.age + "yo" : ""} ${esc(sexW[x.sex] || "")}</td><td>${x.st}</td>
+          <td>${x.w}-${x.s}-${x.t}</td><td>${Math.round(100 * x.w / x.st)}%</td><td><b>$${x.prize.toLocaleString()}</b></td><td class="name">${x.trainer ? personLink("trainer", x.trainer) : ""}</td>
+          <td class="name">${esc(x.sire || "")}</td><td class="name">${esc(x.dam || "")}${x.damsire ? ` <span class="mini">(${esc(x.damsire)})</span>` : ""}</td></tr>`).join("") || `<tr><td colspan="10">No earners yet.</td></tr>`}</tbody></table></div>
+        <p class="mini pad">Prize money from Australian races this season, as recorded in the results. Record = wins-seconds-thirds. Click a horse for its race record.</p>`;
+      box.querySelectorAll("[data-age]").forEach((b) => b.onclick = () => { age = b.dataset.age; draw(); });
+      box.querySelectorAll("th[data-k]").forEach((b) => b.onclick = () => { sortK = b.dataset.k; draw(); });
+      $("#teseason").onchange = (e) => { season = Number(e.target.value); box.querySelector(".motab")?.classList.add("loading"); draw(); };
+    };
+    draw();
+  }
+  let HTRIALS = [];
   async function loadTrials(name, groupRuns, entries) {
     const box = $('[data-tabcontent="trials"]'); if (!box) return;
     let T = [];
@@ -1204,7 +1233,8 @@
       T = anz ? T.filter((t) => trainerKeys(t.trainer).some((k) => ks.has(k))) : [];
     }
     const b = $('[data-panel="trials"]'); if (b) b.textContent = T.length ? `Trials (${T.length})` : "Trials";
-    if (!T.length) { box.innerHTML = `<h3>Trial History</h3><p class="note">No barrier trials or jump-outs on record (trials are kept from mid 2024).</p>`; return; }
+    HTRIALS = T;
+    if (!T.length) { box.innerHTML = `<h3>Trial History</h3><p class="note">No barrier trials or jump-outs on record (trials are kept from mid 2024).</p>`; return T; }
     const trs = [...new Set(T.map((t) => String(t.track).toUpperCase()))];
     const avgs = Object.assign({}, ...(await Promise.all(Array.from({ length: Math.ceil(trs.length / 60) }, (_, i) =>
       get("/api/avgtimes?table=trials&tracks=" + encodeURIComponent(trs.slice(i * 60, i * 60 + 60).join(","))).catch(() => ({}))))));
@@ -3088,7 +3118,7 @@
   // ---------------------------------------------- Apprentices (Australia)
   pages["apprentices"] = async function () {
     loading($("#abody"));
-    let data; try { data = await get("/api/apprentices"); } catch (e) { return fail($("#abody"), e); }
+    let data; try { data = await get("/api/apprentices?v=5"); } catch (e) { return fail($("#abody"), e); }
     const all = (data && data.apprentices) || [];
     const SET = ["Leader", "On Pace", "Midfield", "Off Pace", "Backmarker"];
     const pct = (w, n) => n ? Math.round(1000 * w / n) / 10 : null;
@@ -3107,6 +3137,7 @@
         ["Place %", (a) => a.place, (a) => a.place + "%"], ["ROI", (a) => a.roi ?? -999, (a) => roiTxt(a.roi)], ["A/E", (a) => a.ae ?? -1, (a) => aeTxt(a.ae)],
         ["Metro", (a) => a.metro ? (a.metro.rides ? a.metro.strike : -1) : -1, (a) => a.metro && a.metro.rides ? `${a.metro.wins}/${a.metro.rides} <span class="mini">${a.metro.strike}%</span>` : "—", "", "all"],
         ["Last 50", (a) => a.last50.strike, (a) => `${a.last50.wins} wins <span class="mini">${a.last50.strike}%</span>`],
+        ["Wet tracks", (a) => a.wet && a.wet.rides >= 5 ? a.wet.strike : -1, (a) => a.wet && a.wet.rides ? `<span title="Soft 5 to heavy 10: wins / rides, place ${a.wet.place}%">${a.wet.wins}/${a.wet.rides} <span class="mini">${a.wet.strike}%</span></span>` : "—"],
         ["Rides most for", (a) => a.trainers[0] ? a.trainers[0].rides : 0, (a) => a.trainers.map((t) => `${personLink("trainer", t.name)} <span class="mini">${t.wins}/${t.rides}</span>`).join("<br>") || "—", "name"],
         ["Rides to come", (a) => a.upcoming, (a) => a.upcoming || "—"]],
       settle: [["Rider", (a) => a.name, name, "name"], ["State", (a) => a.state, (a) => esc(a.state || "—")], ["Claim", (a) => a.claim, (a) => a.claim + "kg"], ["Rides", (a) => a.rides, (a) => a.rides],
@@ -3798,6 +3829,8 @@
       ["12m place %", (x) => pct(x.y.p, x.y.r), (x) => pct(x.y.p, x.y.r) + "%"], ["12m ROI", (x) => x.y.roi ?? -999, (x) => roiTxt(x.y.roi)], ["12m A/E", (x) => x.y.ae ?? -1, (x) => aeTxt(x.y.ae)],
       [S.who === "jockey" ? "Rode leaders" : "Leaders", (x) => x.y.lr || 0, (x) => x.y.lr || "—"],
       ["On leaders", (x) => x.y.lr >= 5 ? pct(x.y.lw, x.y.lr) : -1, (x) => x.y.lr ? `<b>${x.y.lw}/${x.y.lr}</b> <span class="mini">${pct(x.y.lw, x.y.lr)}%</span>` : "—"],
+      // wet tracks (soft 5 to heavy 10) over the last 12 months
+      ["Wet tracks", (x) => x.wet && x.wet.r >= 5 ? pct(x.wet.w, x.wet.r) : -1, (x) => x.wet && x.wet.r ? `<span title="Soft 5 to heavy 10, last 12 months: wins / ${S.who === "jockey" ? "rides" : "runners"}, place ${pct(x.wet.p, x.wet.r)}%"><b>${x.wet.w}/${x.wet.r}</b> <span class="mini">${pct(x.wet.w, x.wet.r)}%</span></span>` : "—"],
       ["Last", (x) => x.last, (x) => `<span class="mini">${fmtDate(x.last)}</span>`]];
     const minFor = { l50: 50, l150: 150, y: 50 };
     const drawL = () => {
@@ -3819,7 +3852,7 @@
     };
     const loadL = async () => { $("#jtlb").innerHTML = `<tr><td colspan="12" class="mini">Loading…</td></tr>`;
       L = null;
-      for (let i = 1; i <= 3 && !L; i++) { try { L = await get(`/api/jt-leaders?v=4&who=${S.who}&state=${S.state}&region=${isEU(S.state) ? "all" : S.region}`); }
+      for (let i = 1; i <= 3 && !L; i++) { try { L = await get(`/api/jt-leaders?v=5&who=${S.who}&state=${S.state}&region=${isEU(S.state) ? "all" : S.region}`); }
         catch (e) { if (i === 3) { $("#jtlb").innerHTML = `<tr><td colspan="12">Couldn't load that just now. Try again in a minute.<div class="mini">Server said: ${esc(e.message || String(e))}</div></td></tr>`; return; }
           $("#jtlb").innerHTML = `<tr><td colspan="12" class="mini">Adding up the year's results… (${i + 1} of 3)</td></tr>`; await new Promise((ok) => setTimeout(ok, 2000 * i)); } }
       drawL(); };
@@ -3904,6 +3937,91 @@
     $$("#jtboards button").forEach((x) => x.onclick = () => showBoard(x.dataset.b));
     showBoard(S.board);
   }
+  // ------------------------------------------------------------ Racetracks: one track, everything at once
+  pages["tracks"] = async function () {
+    const AUS = new Set(["VIC", "NSW", "QLD", "SA", "WA", "TAS", "ACT", "NT"]);
+    const codes = Object.entries(TRACKS).filter(([c, t]) => AUS.has(String(t[1]).toUpperCase()));
+    const names = [...new Set(codes.map(([c, t]) => t[0]))].sort();
+    $("#tklist").innerHTML = names.map((n) => `<option value="${esc(n)}">`).join("");
+    const q = new URLSearchParams(location.search);
+    const codeOf = (v) => { v = String(v || "").trim(); if (!v) return ""; const up = v.toUpperCase(); if (TRACKS[up]) return up;
+      const k = nameKey(v), hit = codes.find(([c, t]) => nameKey(t[0]) === k); return hit ? hit[0] : ""; };
+    $("#tkfind").onsubmit = (e) => { e.preventDefault(); const c = codeOf($("#tktrack").value);
+      if (!c) { $("#tkbody").innerHTML = `<div class="pad note">Pick a track from the list as you type.</div>`; return; }
+      location.search = `?track=${encodeURIComponent(c)}&period=${$("#tkperiod").value}`; };
+    const code = codeOf(q.get("track")), period = q.get("period") === "24" ? "24" : "12";
+    $("#tkperiod").value = period;
+    if (!code) {
+      $("#tkbody").innerHTML = `<section class="panel"><div class="panelhead">Tracks by state</div><div class="pad tkstates">${["VIC", "NSW", "QLD", "SA", "WA", "TAS", "ACT", "NT"].map((st) => { const L = codes.filter(([c, t]) => String(t[1]).toUpperCase() === st).sort((a, b) => a[1][0].localeCompare(b[1][0]));
+        return L.length ? `<div><b>${st}</b><div class="tklist">${[...new Map(L.map(([c, t]) => [t[0], c])).entries()].map(([n, c]) => `<a href="?track=${encodeURIComponent(c)}">${esc(n)}</a>`).join("")}</div></div>` : ""; }).join("")}</div></section>`;
+      return;
+    }
+    const T = track(code), all = sameTrackCodes(code, { track: code });
+    $("#tktrack").value = T.name; $("#tktitle").textContent = T.name; $("#tkcrumb").textContent = T.name; document.title = `${T.name} | Racetracks | The Sporting Almanac`;
+    $("#tksub").textContent = `${T.state || ""} · ${isClockwise({ track: code }) ? "clockwise (right-handed)" : "anticlockwise (left-handed)"} · the last ${period === "24" ? "2 years" : "12 months"}`;
+    $("#tkbody").innerHTML = `<div class="pad note">Adding up every race here…</div>`;
+    let H; try { H = await get(`/api/track-hub?track=${encodeURIComponent(all.join(","))}&period=${period}`); } catch (e) { H = null; }
+    if (!H || !H.meetings) { $("#tkbody").innerHTML = `<div class="pad note">Couldn't load that just now. Try again in a minute.</div>`; return; }
+    if (!H.meetings.length) { $("#tkbody").innerHTML = `<div class="pad note">No races here in that time.</div>`; return; }
+    const hasSyn = H.meetings.some((m) => m.g === "syn");
+    let g = "all", tab = "jockey", sortK = "w", railF = "all", openRail = "";
+    const pc = (o, k = "w") => o && o.r ? Math.round(100 * o[k] / o.r) : -1;
+    const GL = { all: "All tracks", dry: "Dry (F1–G4)", wet: "Wet (S5–H10)", syn: "Synthetic" };
+    const peopleTab = (who) => { const L = H.people[who].filter((o) => o[g] && o[g].r);
+      const v = (o, k) => { const x = o[g]; return k === "name" ? 0 : k === "wp" ? pc(x) : k === "pp" ? pc(x, "p") : k === "roi" ? (x.roi == null ? -999 : x.roi) : x[k]; };
+      L.sort((a, b) => sortK === "name" ? a.name.localeCompare(b.name) : v(b, sortK) - v(a, sortK) || b[g].w - a[g].w);
+      const th = (k, l) => `<th class="sortth${sortK === k ? " on" : ""}" data-k="${k}">${l}${sortK === k ? " ▾" : ""}</th>`;
+      return `<p class="mini pad" style="margin:0">${L.length} ${who === "jockey" ? "jockeys" : "trainers"} with a runner here (${GL[g].toLowerCase()}). Click a heading to sort, best first. Green: 20%+ wins from 5+ ${who === "jockey" ? "rides" : "runners"}.</p>
+        <div class="tablewrap"><table class="motab"><thead><tr><th class="name sortth${sortK === "name" ? " on" : ""}" data-k="name">${who === "jockey" ? "Jockey" : "Trainer"}</th>${th("r", who === "jockey" ? "Rides" : "Runners")}${th("w", "Wins")}${th("p", "Placed")}${th("wp", "Win %")}${th("pp", "Place %")}${th("prize", "Prize money")}${th("roi", "ROI")}${g === "all" ? "<th>Dry</th><th>Wet</th>" : ""}</tr></thead><tbody>
+        ${L.map((o) => { const x = o[g], good = x.r >= 5 && pc(x) >= 20; const mini = (y) => y && y.r ? `${y.w}/${y.r} <span class="mini">${pc(y)}%</span>` : "–";
+          return `<tr><td class="name"><a class="plink" href="${personURL(who, o.name)}">${esc(pname(personName(o.name)))}</a></td><td>${x.r}</td><td><b>${x.w}</b></td><td>${x.p}</td><td class="${good ? "mogood" : ""}">${pc(x)}%</td><td>${pc(x, "p")}%</td><td>$${x.prize.toLocaleString()}</td>
+            <td class="${x.roi > 0 ? "pos" : ""}">${x.roi == null ? "–" : (x.roi > 0 ? "+" : "") + x.roi + "%"}</td>${g === "all" ? `<td>${mini(o.dry)}</td><td>${mini(o.wet)}</td>` : ""}</tr>`; }).join("")}</tbody></table></div>`; };
+    const barTab = () => { const B = H.barriers[g] || {}, groups = ["≤1100m", "1200m", "1400m", "1600m", "1800–2100m", "2200m+"].filter((k) => B[k]);
+      if (!groups.length) return `<p class="pad note">No barrier figures for ${GL[g].toLowerCase()}.</p>`;
+      return groups.map((dg) => { const z = B[dg], bs = Object.keys(z).map(Number).sort((a, b) => a - b).filter((b) => z[b].r >= 3);
+        const best = Math.max(...bs.map((b) => pc(z[b])));
+        return `<div class="pad"><b>${dg}</b> <span class="mini">· ${bs.reduce((a, b) => a + z[b].w, 0)} races</span></div><div class="tablewrap"><table class="motab tkbars"><thead><tr><th>Barrier</th>${bs.map((b) => `<th>${b}</th>`).join("")}</tr></thead><tbody>
+          <tr><td class="name">Wins / runners</td>${bs.map((b) => `<td>${z[b].w}/${z[b].r}</td>`).join("")}</tr>
+          <tr><td class="name">Win %</td>${bs.map((b) => `<td class="${pc(z[b]) === best && z[b].w >= 2 ? "mobest" : pc(z[b]) >= 15 ? "mogood" : ""}">${pc(z[b])}%</td>`).join("")}</tr>
+          <tr><td class="name">Place %</td>${bs.map((b) => `<td>${pc(z[b], "p")}%</td>`).join("")}</tr></tbody></table></div>`; }).join("") + `<p class="mini pad">Barriers with 3+ runners. Best win strike rate in bold, 15%+ shaded.</p>`; };
+    const sRow = (o) => { if (!o || o.races < 3) return `<td colspan="${SETTLE.length + 1}" class="mini">not enough races</td>`; const b = Math.max(...SETTLE.map((k) => o[k]));
+      return SETTLE.map((k) => `<td class="${o[k] === b ? "mobest" : ""}">${Math.round(100 * o[k] / o.races)}%</td>`).join("") + `<td class="mini">${o.races}</td>`; };
+    const settleTab = () => { const ds = Object.keys(H.settle).map(Number).sort((a, b) => a - b).filter((d) => H.settle[d][g] && H.settle[d][g].races >= 3);
+      return ds.length ? `<div class="tablewrap"><table class="motab mosettle"><thead><tr><th>Distance</th>${SETTLE.map((k) => `<th>${k}</th>`).join("")}<th>Races</th></tr></thead><tbody>
+        ${ds.map((d) => `<tr><td><b>${d}m</b></td>${sRow(H.settle[d][g])}</tr>`).join("")}</tbody></table></div><p class="mini pad">Where the winners were in the running (at the 800m, or the 1200m in races of 1400m+), ${GL[g].toLowerCase()}. Most common in bold.</p>`
+        : `<p class="pad note">Not enough races for ${GL[g].toLowerCase()}.</p>`; };
+    const railTab = () => { const rk = Object.keys(H.byRail).filter((k) => railF === "all" || (railF === "true" ? k === "True" : k !== "True"))
+        .sort((a, b) => (a === "True" ? -1 : b === "True" ? 1 : parseFloat(a.slice(1)) - parseFloat(b.slice(1))));
+      const M = (k) => H.meetings.filter((m) => m.rk === k && (g === "all" || m.g === g));
+      return `<div class="pad"><span class="seg">${[["all", "All rails"], ["true", "True"], ["out", "Out"]].map(([v, l]) => `<button class="filter ${railF === v ? "active" : ""}" data-rail="${v}">${l}</button>`).join("")}</span></div>
+        ${rk.length ? `<div class="tablewrap"><table class="motab"><thead><tr><th class="name">Rail</th><th>Meetings</th>${SETTLE.map((k) => `<th>${k}</th>`).join("")}<th>Races</th><th>Winners' barriers 1–5 / 6–10 / 11+</th></tr></thead><tbody>
+        ${rk.map((k) => { const o = H.byRail[k][g], ms = M(k); if (!ms.length && !o) return "";
+          return `<tr class="tkrail${openRail === k ? " open" : ""}" data-rk="${esc(k)}"><td class="name"><b>${esc(k)}</b> <span class="mini">${openRail === k ? "▾" : "▸"}</span></td><td>${ms.length}</td>${sRow(o)}<td>${o && o.races ? `${Math.round(100 * o.bIn / o.races)}% / ${Math.round(100 * o.bMid / o.races)}% / ${Math.round(100 * o.bOut / o.races)}%` : "–"}</td></tr>
+            ${openRail === k ? `<tr><td colspan="${SETTLE.length + 4}" class="mini">${ms.map((m) => `<a href="${meetingURL(code, m.date)}">${fmtDate(m.date)}</a> ${esc(goingShort(m.going, m.gn))}`).join(" · ") || "No meetings on this kind of track"}</td></tr>` : ""}`; }).join("")}</tbody></table></div>
+        <p class="mini pad">Click a rail for its meetings. Rails come from the results and fields; a meeting with no rail recorded isn't counted here.</p>` : `<p class="pad note">No rails recorded here.</p>`}`; };
+    const meetTab = () => { const L = H.meetings.filter((m) => g === "all" || m.g === g);
+      return `<div class="tablewrap"><table class="motab"><thead><tr><th>Date</th><th>Races</th><th>Going</th><th class="name">Rail</th><th></th></tr></thead><tbody>
+        ${L.map((m) => `<tr><td><a href="${meetingURL(code, m.date)}"><b>${fmtDate(m.date)}</b></a></td><td>${m.races}</td><td>${esc(goingShort(m.going, m.gn) || "—")}</td><td class="name">${esc(m.rail || "—")}</td><td><a href="${meetingURL(code, m.date)}">Results & stewards →</a></td></tr>`).join("")}</tbody></table></div>`; };
+    const infoTab = async () => { const recs = await loadTrackRecords(code).catch(() => []);
+      return `<div class="pad"><p><b>${esc(T.name)}</b> · ${esc(T.state || "")} · races ${isClockwise({ track: code }) ? "clockwise (right-handed)" : "anticlockwise (left-handed)"}</p>
+        <p class="mini">${H.meetings.length} meetings in the last ${period === "24" ? "2 years" : "12 months"}: ${H.meetings.filter((m) => m.g === "dry").length} dry, ${H.meetings.filter((m) => m.g === "wet").length} wet${hasSyn ? `, ${H.meetings.filter((m) => m.g === "syn").length} synthetic` : ""}.</p></div>
+        ${recs.length ? `<div class="pad"><b>Track records</b></div><div class="tablewrap"><table class="motab"><thead><tr><th>Distance</th><th>Surface</th><th>Time</th><th class="name">Horse</th><th>Date</th></tr></thead><tbody>
+          ${recs.slice().sort((a, b) => a.dist - b.dist).map((x) => `<tr><td>${x.dist}m</td><td>${esc(x.surface || "")}</td><td><b>${esc(x.time || "")}</b></td><td class="name">${esc(x.horse || "")}</td><td>${esc(x.date || "")}</td></tr>`).join("")}</tbody></table></div><p class="mini pad">Track records from punters.com.au.</p>` : ""}
+        <p class="mini pad">Straight length and a track map aren't in the database yet.</p>`; };
+    const TABS = [["jockey", "Jockeys"], ["trainer", "Trainers"], ["bar", "Barriers"], ["settle", "Where winners settle"], ["rail", "Rails"], ["meet", "Meetings"], ["info", "Track info"]];
+    const draw = async () => {
+      const body = tab === "jockey" || tab === "trainer" ? peopleTab(tab) : tab === "bar" ? barTab() : tab === "settle" ? settleTab() : tab === "rail" ? railTab() : tab === "meet" ? meetTab() : await infoTab();
+      $("#tkbody").innerHTML = `<section class="panel"><div class="panelhead tkhead"><span class="seg">${TABS.map(([k, l]) => `<button class="filter ${tab === k ? "active" : ""}" data-tab="${k}">${l}</button>`).join("")}</span>
+        <span class="seg">${["all", "dry", "wet"].concat(hasSyn ? ["syn"] : []).map((k) => `<button class="filter ${g === k ? "active" : ""}" data-g="${k}">${GL[k]}</button>`).join("")}</span></div>${body}</section>`;
+      const box = $("#tkbody");
+      box.querySelectorAll("[data-tab]").forEach((b) => b.onclick = () => { tab = b.dataset.tab; sortK = "w"; draw(); });
+      box.querySelectorAll("[data-g]").forEach((b) => b.onclick = () => { g = b.dataset.g; draw(); });
+      box.querySelectorAll("th[data-k]").forEach((b) => b.onclick = () => { sortK = b.dataset.k; draw(); });
+      box.querySelectorAll("[data-rail]").forEach((b) => b.onclick = () => { railF = b.dataset.rail; draw(); });
+      box.querySelectorAll("tr[data-rk]").forEach((b) => b.onclick = () => { openRail = openRail === b.dataset.rk ? "" : b.dataset.rk; draw(); });
+    };
+    draw();
+  };
   async function personTrials(type, name) {
     let box = $("#ptrials"); if (!box) { $("#pbody").insertAdjacentHTML("afterend", `<div id="ptrials"></div>`); box = $("#ptrials"); }
     const L = await get(`/api/person-trials?type=${type}&name=${encodeURIComponent(name)}`).catch(() => []);
@@ -4818,6 +4936,7 @@
     if (!name) {
       $$("#main > :not(.crumb):not(.controls)").forEach((el) => el.classList.add("hidden"));
       $("#hsearch").focus();
+      topEarners($("#main .controls"));
       return;
     }
     $("#horseName").textContent = name.toUpperCase();
@@ -4888,7 +5007,7 @@
       `<tr style="${isScr(e) ? "opacity:.45;text-decoration:line-through" : ""}"><td>${fmtDate(e.date)}</td><td>${!e.start_time || /^12:00\s*am$/i.test(fmtTime(e.start_time)) ? "—" : esc(fmtTime(e.start_time))}</td><td>${esc(track(e.track, e).name)}</td><td class="name"><a href="${raceURL(e)}">${esc(raceName(e.race_name)) || "Race " + e.race}</a>${isScr(e) ? "" : stagePill(fieldStage([e]), e.date)}</td><td>${dash(e.distance)}</td><td>${dash(e.number)}</td><td>${dash(e.barrier)}</td><td>${wt(e)}</td><td>${dash(e.jockey)}</td></tr>`).join("")}</tbody></table></div>`
       : `<p class="note">No upcoming starts in the next few days.</p>`);
     if (entries.length) { const b = $('[data-panel="entries"]'); if (b) b.textContent = `Entries (${entries.length})`; }
-    loadTrials(name, groups.length > 1 || newcomer ? runs : null, entries);
+    loadTrials(name, groups.length > 1 || newcomer ? runs : null, entries).then(() => { if (window.__fgTrialsReady) window.__fgTrialsReady(); }).catch(() => {});
     const next = entries.find((e) => !isScr(e)) || entries[0];
     const star = (disp) => { const on = !!book()[disp]; $("#star").textContent = on ? "★" : "☆"; $("#star").classList.toggle("on", on); };
     if (!runs.length) {
@@ -4974,6 +5093,12 @@
       <p>Days between last two runs: <b>${prev ? days(prev.date, last.date) : "—"}</b></p>`;
 
     let scope = "all", avgs = null, stew = {}, tc = { lo: 1, hi: 10, syn: true };
+    let withTrials = false; try { withTrials = localStorage.getItem("fg_withtrials") === "1"; } catch (e) {}
+    { const f = $('[data-tabcontent="form"] .filters');
+      if (f && !$("#withtrials")) { f.insertAdjacentHTML("beforeend", ` <button class="filter hidden${withTrials ? " active" : ""}" id="withtrials" type="button" title="Show barrier trials and jump-outs in among the runs, by date (they never count in the record or stats)">+ Trials & jump-outs</button>`);
+        $("#withtrials").onclick = () => { withTrials = !withTrials; $("#withtrials").classList.toggle("active", withTrials); try { localStorage.setItem("fg_withtrials", withTrials ? "1" : "0"); } catch (e) {} renderForm(); }; }
+      window.__fgTrialsReady = () => { if (!HTRIALS.length) return; const b = $("#withtrials"); if (b) b.classList.remove("hidden"); if (withTrials) renderForm(); };
+      if (HTRIALS.length) setTimeout(window.__fgTrialsReady, 0); }
     // track rating of a run, 1 (Firm) to 10 (Heavy); overseas runs without a number go by the going word
     const tcNum = (r) => { const n = parseInt(r.track_condition_numeric, 10), g = going(r);
       if (g === "Synthetic") return "syn"; if (n >= 1 && n <= 10) return n;
@@ -5011,7 +5136,15 @@
       const shown = list.filter(tcOk), list0 = list;
       { const el = $("#tcrec"); if (el) { const st = shown.filter((r) => pos(r)), w = st.filter((r) => pos(r) === 1).length, s2 = st.filter((r) => pos(r) === 2).length, s3 = st.filter((r) => pos(r) === 3).length;
         el.innerHTML = tcAll() ? "" : `· <b>${st.length}: ${w}-${s2}-${s3}</b> on these tracks`; } }
-      $("#formrows").innerHTML = shown.map((r) => {
+      // trials and jump-outs in among the runs, by date (they never count in the record or stats)
+      const tri = withTrials ? HTRIALS : [];
+      const triRow = (t) => { const p = pos(t), jo = /jump/i.test(t.race_name || ""), u = `trials.html?date=${t.date}&track=${encodeURIComponent(t.track)}#heat${t.race}`;
+        const oth = (t.top || []).filter((x) => x.horse_key !== horseKey(t.horse)).slice(0, 2).map((x) => `${posLabel(x)} ${esc(x.horse)}`).join(", ");
+        return `<tr class="trialrow"><td><a href="${u}">${fmtDate(t.date)}</a></td><td></td><td>${esc(track(t.track, t).name)}</td>
+          <td colspan="21" class="name"><span class="pill">${jo ? "Jump-out" : "Trial"}</span> <a href="${u}"><b>${p ? posLabel(t) : dash(t.position)}</b>${t.starters ? "/" + esc(t.starters) : ""}</a>
+          · ${dash(t.distance)}m · ${goCode(t)}${p !== 1 && t.margin ? ` · ${esc(mgn(t.margin))}L` : ""}${runTime(t.finish_time) !== "—" ? ` · ${runTime(t.finish_time)}` : ""} · ${personLink("jockey", t.jockey)}${oth ? ` <span class="mini">· ${oth}</span>` : ""}</td></tr>`; };
+      const triBefore = (k) => tri.filter((t) => k === 0 ? t.date > shown[0].date : t.date > shown[k].date && t.date <= shown[k - 1].date).map(triRow).join("");
+      $("#formrows").innerHTML = shown.map((r, k) => triBefore(k) + (() => {
         const i = runs.indexOf(r), p = runs[i + 1];
         return `<tr class="${pos(r) === 1 ? "win" : ""}"><td><a href="${meetingURL(r.track, r.date)}" title="Every result at this meeting">${fmtDate(r.date)}</a></td>${gapTd(p ? daysBetween(r.date, p.date) : null)}<td><a href="${meetingURL(r.track, r.date)}">${esc(track(r.track).name)}</a></td>
           <td class="name"><a href="${raceURL(r)}">${esc(raceName(r.race_name)) || "Race " + r.race}</a>${replayLink(r)}${r.aka ? ` <span class="akatag" title="Raced under its other name">as ${esc(r.aka)}</span>` : ""}</td><td>${dash(r.distance)}</td><td>${esc(goingLabel(r)) || "—"}</td><td>${esc(classLabel(r)) || "—"}</td>
@@ -5024,7 +5157,7 @@
           // a line between preparations (60+ days off), double for a long spell (more than 180 days)
           + stableRow(r, p, 24)
           + ((g) => g >= 60 ? `<tr class="rbbreak${g > 180 ? " long" : ""}"><td colspan="24"><span>${g} days${g > 180 ? " · long spell" : " · spell"}</span></td></tr>` : "")(p ? days(p.date, r.date) : 0);
-      }).join("") || `<tr><td colspan="21">${list0.length && !tcAll() ? "No runs on that track rating." : `No ${scope === "aus" ? "Australian" : "international"} runs.`}</td></tr>`;
+      })()).join("") + (tri.length && shown.length ? tri.filter((t) => t.date <= shown[shown.length - 1].date).map(triRow).join("") : "") || `<tr><td colspan="21">${list0.length && !tcAll() ? "No runs on that track rating." : `No ${scope === "aus" ? "Australian" : "international"} runs.`}</td></tr>`;
     }
     $$("[data-scope]").forEach((b) => b.onclick = () => { $$("[data-scope]").forEach((x) => x.classList.toggle("active", x === b)); scope = b.dataset.scope; renderForm(); });
     renderForm();
