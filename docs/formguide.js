@@ -1353,10 +1353,11 @@
     : c <= 67 ? ["🌧", "Rain"] : c <= 77 ? ["🌨", "Snow"] : c <= 82 ? ["🌦", "Showers"] : c <= 86 ? ["🌨", "Snow showers"] : ["⛈", "Storms"];
   // track map: the course outline from OpenStreetMap, drawn as a picture (main course thick, inner tracks thin)
   async function trackMap(after, code, dists, r0, d) {
-    if (!window.FG_TRACK_MAPS) return;   // shelved for now (OpenStreetMap too patchy); set window.FG_TRACK_MAPS = true to bring them back
     let m; try { m = await get(`/api/track-maps?track=${encodeURIComponent(code)}`); } catch (e) { return; }
-    const shapes = ((m && m.shapes) || []).slice(0, 1);   // the race course only: the others are training tracks
-    if (!shapes.length || !(m.finish || m.stand)) return;   // no winning post yet: no map (a map without its post isn't much use)
+    // only maps checked by hand on the track-maps check page (right shape, finish post set) are shown
+    if (!m || m.ok !== 1 || !m.finish) return;
+    const shapes = (m.shapes || []).filter((x, i) => !(m.hide || []).includes(i));
+    if (!shapes.length) return;
     const rings = (x) => [...x.outer, ...(x.inner || [])];
     const all = shapes.flatMap((x) => rings(x).flat()), lat0 = all.reduce((a, p) => a + p[0], 0) / all.length, k = Math.cos(lat0 * Math.PI / 180);
     const xy = (p) => [p[1] * k, -p[0]];
@@ -1397,10 +1398,17 @@
       // the way they run down the straight (last 200m), for the wind
       const [s1x, s1y] = mPt(at(sF - dir * 200)), [s2x, s2y] = mPt(at(sF));
       HOME = [s2x - s1x, s2y - s1y];
+      // a start set by hand (chutes) is used as is; otherwise measured back along the rail, unless that lands on a bend,
+      // where a real start would be on a chute: those aren't guessed
+      const heading = (sArc) => { const [a1, b1] = mPt(at(sArc - 25)), [a2, b2] = mPt(at(sArc + 25)); return Math.atan2(b2 - b1, a2 - a1); };
+      const onBend = (sArc) => { let dA = Math.abs(heading(sArc - 40) - heading(sArc + 40)); if (dA > Math.PI) dA = 2 * Math.PI - dA; return dA > 0.35; };
+      const hand = m.starts || {}, missing = [];
       [...new Set(dists.map((d) => parseInt(d, 10)).filter((d) => d >= 700 && d <= 4000))].sort((a, b) => a - b).forEach((d, j) => {
-        const [x, y] = sv(at(sF - dir * d));
+        let p = hand[d] ? sv(hand[d]) : null;
+        if (!p) { const sA = sF - dir * d; if (onBend(sA)) { missing.push(d); return; } p = sv(at(sA)); }
+        const [x, y] = p;
         marks += `<circle cx="${x}" cy="${y}" r="5" class="tmstart"/><text x="${x + 7}" y="${y + (j % 2 ? 14 : -6)}" class="tmlab">${d}m</text>`; });
-      note = `Starts are approximate${m.finish ? "" : " (finish post placed opposite the grandstand)"}, measured back along the inside rail, racing ${cw ? "clockwise" : "anticlockwise"}. Starts on a straight course aren't shown. `;
+      note = `Starts measured back along the inside rail from the winning post, racing ${cw ? "clockwise" : "anticlockwise"}${missing.length ? `; not marked (start on a chute, not set yet): ${missing.map((d) => d + "m").join(", ")}` : ""}. `;
     } else if ((dists || []).length) note = "Finish post not known for this track yet, so starts aren't marked. ";
     let windHtml = "", WIND = "";
     try {
@@ -3937,6 +3945,51 @@
     $$("#jtboards button").forEach((x) => x.onclick = () => showBoard(x.dataset.b));
     showBoard(S.board);
   }
+  // our own drawing of a course from its facts: a stadium shape with the right circumference and home straight, the
+  // winning post, the way they run, and the distance back from the post every 200m (chutes and odd shapes aren't known)
+  function trackSchematic(f, cw, dists) {
+    const C = Number(f.circ) || 0, S0 = Number(f.straight) || 0; if (!(C > 400)) return "";
+    let S = S0 || C * 0.2, r = (C - 2 * S) / (2 * Math.PI);
+    if (r < C * 0.08) { r = C * 0.08; S = (C - 2 * Math.PI * r) / 2; }
+    const W = 680, pad = 90, k = (W - 2 * pad) / (S + 2 * r), H = Math.round(2 * r * k + 2 * pad + 20);
+    const cx1 = pad + r * k, cx2 = pad + (r + S) * k, top = pad, bot = pad + 2 * r * k, cy = (top + bot) / 2, R = r * k;
+    // the post at the end of the home straight (along the bottom); the run goes left to right there when anticlockwise
+    const postX = cw ? cx1 : cx2;
+    // a point d metres back from the post, travelling against the run
+    const at = (d) => { d = ((d % C) + C) % C; const seg = [S, Math.PI * r, S, Math.PI * r];
+      // walking backwards from the post: along the home straight, round the turn, down the back straight, round the other turn
+      let x, y, i = 0; while (i < 4 && d > seg[i]) { d -= seg[i]; i++; }
+      const sgn = cw ? 1 : -1;                       // + = moving right along the bottom when walking backwards (clockwise run)
+      if (i === 0) { x = postX + sgn * d * k; y = bot; }
+      else if (i === 1) { const a = d / r, ccx = cw ? cx2 : cx1; x = ccx + sgn * Math.sin(a) * R; y = cy + Math.cos(a) * R; }
+      else if (i === 2) { x = (cw ? cx2 : cx1) - sgn * d * k; y = top; }
+      else { const a = d / r, ccx = cw ? cx1 : cx2; x = ccx - sgn * Math.sin(a) * R; y = cy - Math.cos(a) * R; }
+      return [x, y]; };
+    const outer = `M${cx1},${top} L${cx2},${top} A${R},${R} 0 0 1 ${cx2},${bot} L${cx1},${bot} A${R},${R} 0 0 1 ${cx1},${top} Z`;
+    // the 200m markers (small, inside the track), and a flag at the start of every distance raced here, outside it
+    const marks = []; for (let d = 200; d < C; d += 200) marks.push(d);
+    const out = (x, y, o) => { const dx = x - (x < cx1 ? cx1 : x > cx2 ? cx2 : x), dy = y - cy, m = Math.hypot(dx, x < cx1 || x > cx2 ? dy : (y < cy ? -1 : 1)) || 1;
+      return x < cx1 || x > cx2 ? [x + dx / m * o, y + dy / m * o] : [x, y + (y < cy ? -o : o)]; };
+    const lab = (d) => { const [x, y] = at(d), [ix, iy] = out(x, y, -16);
+      return `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="1.8" fill="#64748b"/>${d % 400 ? "" : `<text x="${ix.toFixed(1)}" y="${(iy + 4).toFixed(1)}" text-anchor="middle" font-size="9" fill="#64748b">${d}</text>`}`; };
+    const D = [...new Set((dists || []).map(Number).filter((d) => d >= 700 && d <= 4000))].sort((a, b) => a - b);
+    let placed = [];
+    const flag = (d) => { const [x, y] = at(d); let o = 20; const near = () => placed.some(([px, py]) => Math.hypot(px - lx, py - ly) < 30);
+      let [lx, ly] = out(x, y, o); while (near() && o < 80) { o += 15; [lx, ly] = out(x, y, o); } placed.push([lx, ly]);
+      return `<line x1="${x.toFixed(1)}" y1="${y.toFixed(1)}" x2="${lx.toFixed(1)}" y2="${ly.toFixed(1)}" stroke="#1d4ed8" stroke-width="1"/><circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="4.5" fill="#1d4ed8" stroke="#fff" stroke-width="1.5"/>
+        <text x="${lx.toFixed(1)}" y="${(ly + (ly < cy ? -3 : 11)).toFixed(1)}" text-anchor="middle" font-size="11" font-weight="700" fill="#1d4ed8">${d}${d > C ? "*" : ""}</text>`; };
+    const ax = cw ? postX + 90 : postX - 90, arrow = cw ? `M${ax},${bot + 26} l-40,0 m0,0 l8,-5 m-8,5 l8,5` : `M${ax},${bot + 26} l40,0 m0,0 l-8,-5 m8,5 l-8,5`;
+    return `<svg viewBox="0 0 ${W} ${H}" class="tkmap" role="img" aria-label="Track map">
+      <path d="${outer}" fill="#ecfdf5" stroke="#16a34a" stroke-width="10" stroke-linejoin="round"/>
+      <path d="M${cw ? cx2 : cx1},${bot} L${cw ? cx1 : cx2},${bot}" stroke="#15803d" stroke-width="10"/>
+      <line x1="${postX}" y1="${bot - 16}" x2="${postX}" y2="${bot + 16}" stroke="#dc2626" stroke-width="3"/><text x="${postX}" y="${bot - 22}" text-anchor="middle" font-size="12" font-weight="700" fill="#dc2626">Finish post</text>
+      ${marks.map(lab).join("")}
+      ${D.map(flag).join("")}
+      <path d="${arrow}" stroke="#334155" stroke-width="2" fill="none"/>
+      <text x="${(cx1 + cx2) / 2}" y="${cy + 4}" text-anchor="middle" font-size="13" fill="#166534">${C}m round · straight ${S0 || "?"}m</text>
+      <text x="${(cx1 + cx2) / 2}" y="${bot + 30}" text-anchor="middle" font-size="11" fill="#334155">home straight</text>
+    </svg>`;
+  }
   // ------------------------------------------------------------ Racetracks: one track, everything at once
   pages["tracks"] = async function () {
     const AUS = new Set(["VIC", "NSW", "QLD", "SA", "WA", "TAS", "ACT", "NT"]);
@@ -4003,11 +4056,15 @@
       return `<div class="tablewrap"><table class="motab"><thead><tr><th>Date</th><th>Races</th><th>Going</th><th class="name">Rail</th><th></th></tr></thead><tbody>
         ${L.map((m) => `<tr><td><a href="${meetingURL(code, m.date)}"><b>${fmtDate(m.date)}</b></a></td><td>${m.races}</td><td>${esc(goingShort(m.going, m.gn) || "—")}</td><td class="name">${esc(m.rail || "—")}</td><td><a href="${meetingURL(code, m.date)}">Results & stewards →</a></td></tr>`).join("")}</tbody></table></div>`; };
     const infoTab = async () => { const recs = await loadTrackRecords(code).catch(() => []);
-      return `<div class="pad"><p><b>${esc(T.name)}</b> · ${esc(T.state || "")} · races ${isClockwise({ track: code }) ? "clockwise (right-handed)" : "anticlockwise (left-handed)"}</p>
+      const F = ((await get(`/api/track-facts?track=${encodeURIComponent(all.join(","))}`).catch(() => [])) || [])[0];
+      const cw = F && F.dir ? F.dir === "clockwise" : isClockwise({ track: code });
+      setTimeout(() => { const a = $("#tkmapat"); if (a) trackMap(a, code, Object.keys(H.settle), { track: code }, null); }, 0);
+      return `<div id="tkmapat"></div><div class="pad"><p><b>${esc(T.name)}</b> · ${esc(T.state || "")} · races ${cw ? "clockwise (right-handed)" : "anticlockwise (left-handed)"}${F ? ` · <b>${F.circ ? F.circ + "m" : "?"}</b> round · home straight <b>${F.straight ? F.straight + "m" : "?"}</b>` : ""}</p>
+
         <p class="mini">${H.meetings.length} meetings in the last ${period === "24" ? "2 years" : "12 months"}: ${H.meetings.filter((m) => m.g === "dry").length} dry, ${H.meetings.filter((m) => m.g === "wet").length} wet${hasSyn ? `, ${H.meetings.filter((m) => m.g === "syn").length} synthetic` : ""}.</p></div>
         ${recs.length ? `<div class="pad"><b>Track records</b></div><div class="tablewrap"><table class="motab"><thead><tr><th>Distance</th><th>Surface</th><th>Time</th><th class="name">Horse</th><th>Date</th></tr></thead><tbody>
           ${recs.slice().sort((a, b) => a.dist - b.dist).map((x) => `<tr><td>${x.dist}m</td><td>${esc(x.surface || "")}</td><td><b>${esc(x.time || "")}</b></td><td class="name">${esc(x.horse || "")}</td><td>${esc(x.date || "")}</td></tr>`).join("")}</tbody></table></div><p class="mini pad">Track records from punters.com.au.</p>` : ""}
-        <p class="mini pad">Straight length and a track map aren't in the database yet.</p>`; };
+        ${F ? "" : `<p class="mini pad">No size for this track yet, so no map.</p>`}`; };
     const TABS = [["jockey", "Jockeys"], ["trainer", "Trainers"], ["bar", "Barriers"], ["settle", "Where winners settle"], ["rail", "Rails"], ["meet", "Meetings"], ["info", "Track info"]];
     const draw = async () => {
       const body = tab === "jockey" || tab === "trainer" ? peopleTab(tab) : tab === "bar" ? barTab() : tab === "settle" ? settleTab() : tab === "rail" ? railTab() : tab === "meet" ? meetTab() : await infoTab();
@@ -6044,4 +6101,18 @@
     };
     load(); setInterval(load, 120000);
   }
+})();
+
+// keep the header over the horse-name column pinned too, so it lines up with the sticky names
+(function () {
+  const tag = () => document.querySelectorAll(".tablewrap table").forEach((t) => {
+    const row = t.tBodies[0] && t.tBodies[0].rows[0]; if (!row || !t.tHead) return;
+    const i = [...row.cells].findIndex((c) => c.querySelector(":scope > .horsecell") || (c.classList.contains("name") && c.querySelector('a[href*="horse"]')));
+    if (i < 0) return;
+    const hr = t.tHead.rows[t.tHead.rows.length - 1]; const th = hr && hr.cells[i];
+    if (th && !th.classList.contains("stickname")) th.classList.add("stickname");
+  });
+  let q = 0; const run = () => { if (!q) q = requestAnimationFrame(() => { q = 0; tag(); }); };
+  new MutationObserver(run).observe(document.documentElement, { childList: true, subtree: true });
+  document.addEventListener("DOMContentLoaded", run);
 })();
