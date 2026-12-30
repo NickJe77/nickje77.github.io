@@ -1082,19 +1082,28 @@
   const pLink = (type, n, short) => { const t = String(n || "").trim(); if (!t || t === "-" || t === "—") return "";
     return `<a class="rblink plink" href="${personURL(type, t)}">${esc(short ? shortJ(t) : pname(t))}</a>`; };
   // the winning time, how it compares with the other races over the trip today, and the track rating race by race
-  async function raceTimeBox(box, r0) {
+  async function raceTimeBox(box, r0, all) {
     if (!box) return;
     const M = await meetingResults(r0.track, r0.date); if (!M || !M.races) return;
+    // each winner against the average winner of its class here (track, distance, going), and the day's average of those:
+    // a track racing quick or slow
+    const avgs = all ? await get("/api/avgtimes?tracks=" + encodeURIComponent(String(r0.track).toUpperCase())).catch(() => ({})) : {};
+    const winOf = (n) => (all || []).find((r) => Number(r.race) === Number(n) && pos(r) === 1);
+    const Lof = (n) => { const w = winOf(n); return w ? lengthsVsAvg(w, avgs) : null; };
+    const Ls = M.races.map((x) => Lof(x.race)).filter((v) => v !== null), dayL = Ls.length >= 2 ? Math.round(Ls.reduce((a, b) => a + b, 0) / Ls.length * 10) / 10 : null;
+    const Lt = (v) => v === null ? "" : `<span class="${v > 0 ? "pos" : v < 0 ? "neg" : ""}">${v > 0 ? "+" : v < 0 ? "−" : ""}${Math.abs(v).toFixed(1)}L</span>`;
     const me = M.races.find((x) => Number(x.race) === Number(r0.race)); if (!me) { box.innerHTML = ""; return; }
     const w = me.placed.find((p) => String(p.pos) === "1"); const t = w && timeSecs(w.time);
     const cls = (x) => esc(classLabel({ class: x.class, race_grade: x.race_grade, race_name: x.race_name }) || "");
     const same = M.races.filter((x) => x !== me && num(x.distance) === num(me.distance)).map((x) => ({ x, w: x.placed.find((p) => String(p.pos) === "1") }))
       .map((o) => ({ ...o, t: o.w && timeSecs(o.w.time) })).filter((o) => o.t);
-    const diff = (a) => { if (!t) return ""; const d = a - t; return Math.abs(d) < 0.005 ? "same time" : `${Math.abs(d).toFixed(2)}s ${d > 0 ? "slower" : "quicker"}`; };
+    const diff = (a) => { if (!t) return ""; const d = a - t; return Math.abs(d) < 0.005 ? "same time" : `${d > 0 ? "−" : "+"}${(Math.abs(d) / SECS_PER_LENGTH).toFixed(1)}L, ${Math.abs(d).toFixed(2)}s ${d > 0 ? "slower" : "quicker"}`; };
+    const myL = Lof(r0.race);
     const changed = new Set(M.races.map((x) => goingShort(x.going, x.rating))).size > 1;
     box.innerHTML = `<div class="rtime">
-      <p><b>Winning time ${t ? runTime(w.time) : "—"}</b>${me.going ? ` · ${esc(goingShort(me.going, me.rating))}` : ""}${w && w.pir && (w.pir[0] || w.pir[1]) ? ` · winner's run ${esc(pirTxt({ pos_800: w.pir[0], pos_400: w.pir[1] }))}` : ""}</p>
+      <p><b>Winning time ${t ? runTime(w.time) : "—"}</b> <span class="mini">${cls(me)}</span>${myL !== null ? ` · ${Lt(myL)} <span class="mini">vs the average ${cls(me)} winner here</span>` : ""}${me.going ? ` · ${esc(goingShort(me.going, me.rating))}` : ""}${w && w.pir && (w.pir[0] || w.pir[1]) ? ` · winner's run ${esc(pirTxt({ pos_800: w.pir[0], pos_400: w.pir[1] }))}` : ""}</p>
       ${same.length ? `<p class="mini">Other ${num(me.distance)}m races today: ${same.map((o) => `<a href="${raceURL({ track: r0.track, date: r0.date, race: o.x.race })}">R${o.x.race}</a> ${cls(o.x)} <b>${runTime(o.w.time)}</b>${t ? ` <span class="mini">(${diff(o.t)})</span>` : ""}`).join(" · ")}</p>` : ""}
+      ${Ls.length >= 2 ? `<p class="mini">Every race today against its class average: ${M.races.map((x) => ((v) => v === null ? "" : `<span class="${Number(x.race) === Number(r0.race) ? "rtnow" : ""}">R${x.race} ${cls(x)} ${Lt(v)}</span>`)(Lof(x.race))).filter(Boolean).join(" · ")} · <b>track average ${Lt(dayL)}</b>${dayL !== null && Math.abs(dayL) >= 1.5 ? ` <b>(racing ${dayL > 0 ? "quick" : "slow"})</b>` : ""}</p>` : ""}
       <p class="mini">Track through the day${changed ? " <b>(changed)</b>" : ""}: ${M.races.map((x) => `<span class="${Number(x.race) === Number(r0.race) ? "rtnow" : ""}">R${x.race} ${esc(goingShort(x.going, x.rating)) || "—"}</span>`).join(" · ")}</p></div>`;
   }
   // jockey & trainer stats for one race: the trainer's and jockey's last 50 / last 150 / last 12 months / at this track,
@@ -1150,7 +1159,7 @@
   async function raceExtras(host, runs, allRuns, up) {
     const r0 = runs[0], d = r0.date, code = String(r0.track).toUpperCase(), tr = track(r0.track, r0), dist = num(r0.distance);
     host.innerHTML = `<div class="extras"><div data-settle><p class="mini">Loading where winners settle…</p></div>${up ? "" : `<div data-rtime></div><div data-placed></div><div data-wout></div>`}</div>`;
-    if (!up) { placedSettled($("[data-placed]", host), runs); raceTimeBox($("[data-rtime]", host), r0); }
+    if (!up) { placedSettled($("[data-placed]", host), runs); raceTimeBox($("[data-rtime]", host), r0, allRuns); }
     const key = code + "|" + d;
     const c = (extrasCache[key] ||= {
       settled: get(`/api/settled?tracks=${encodeURIComponent(sameTrackCodes(r0.track, r0).join(","))}&dists=${[...new Set(allRuns.map((r) => num(r.distance)).filter(Boolean))].join(",")}`).catch(() => ({})),
@@ -1235,6 +1244,70 @@
     host.classList.remove("hidden");
   }
 
+  // ------------------------------------------------------------ the whole meeting at a glance: every jockey and trainer riding /
+  // running here today (sortable), the best combinations and current form, and where winners settle over today's distances
+  async function meetingOverview(host, t, d, card) {
+    if (!host) return;
+    const live = card.runs.filter((r) => !isScr(r)); if (!live.length) return;
+    let J; try { J = await get(`/api/jt-stats?track=${encodeURIComponent(t)}&date=${d}&v=3`); } catch (e) { return; }
+    const R = (J && J.runners || []).filter((x) => live.some((r) => Number(r.race) === Number(x.race) && String(r.number) === String(x.number)));
+    if (!R.length) return;
+    const g0 = going(card.runs[0] || {}), n0 = parseInt((card.runs[0] || {}).track_condition_numeric, 10);
+    const gk = /^syn/i.test(g0) ? "syn" : n0 >= 6 || /heavy/i.test(g0) ? "wet" : n0 >= 1 ? "dry" : "";
+    const dists = [...new Set(live.map((r) => num(r.distance)).filter(Boolean))].sort((a, b) => a - b);
+    const codes = sameTrackCodes(t, card.runs[0]).join(",");
+    const [S0, S1] = await Promise.all([get(`/api/settled?tracks=${encodeURIComponent(codes)}&dists=${dists.join(",")}`).catch(() => ({})),
+      gk ? get(`/api/settled?tracks=${encodeURIComponent(codes)}&dists=${dists.join(",")}&g=${gk}`).catch(() => ({})) : Promise.resolve(null)]);
+    const pc = (s) => s && s.r ? Math.round(100 * s.w / s.r) : -1;
+    const st = (s) => s && s.r ? `<b>${s.w}/${s.r}</b> <span class="mini">${pc(s)}%${s.p != null ? " · pl " + Math.round(100 * s.p / s.r) + "%" : ""}</span>` : "–";
+    // one row per person: the stats are the same on each of their rides, so take the first; races they ride / run in today
+    const people = (who) => { const m = new Map();
+      for (const x of R) { const n = who === "jockey" ? x.jockey : x.trainer; if (!n) continue; const k = who === "jockey" ? personName(n).toLowerCase() : stableKey(n);
+        const o = m.get(k) || m.set(k, { name: n, races: [], x }).get(k); o.races.push(x.race); }
+      return [...m.values()].map((o) => ({ ...o, races: [...new Set(o.races)].sort((a, b) => a - b),
+        s: who === "jockey" ? { l50: o.x.j50, l150: o.x.j150, y: o.x.j12, trk: o.x.jTrk } : { l50: o.x.t50, l150: o.x.t150, y: o.x.t12, trk: o.x.tTrk } })); };
+    const P = { jockey: people("jockey"), trainer: people("trainer") };
+    let who = "jockey", sortK = "l50";
+    const sv = (o, k) => k === "rides" ? o.races.length : k === "name" ? 0 : pc(o.s[k]);
+    const peopleTab = () => { const L = [...P[who]].sort((a, b) => sortK === "name" ? String(a.name).localeCompare(b.name) : sv(b, sortK) - sv(a, sortK) || (b.s[sortK === "rides" ? "l50" : sortK]?.w || 0) - (a.s[sortK === "rides" ? "l50" : sortK]?.w || 0));
+      const th = (k, l, tip) => `<th class="sortth${sortK === k ? " on" : ""}" data-k="${k}" title="${tip}">${l}${sortK === k ? " ▾" : ""}</th>`;
+      return `<div class="pad mosub"><span class="seg"><button class="filter ${who === "jockey" ? "active" : ""}" data-who="jockey">Jockeys (${P.jockey.length})</button><button class="filter ${who === "trainer" ? "active" : ""}" data-who="trainer">Trainers (${P.trainer.length})</button></span> <span class="mini">Click a heading to sort, best first</span></div>
+        <div class="tablewrap"><table class="motab"><thead><tr><th class="name sortth${sortK === "name" ? " on" : ""}" data-k="name">${who === "jockey" ? "Jockey" : "Trainer"}</th>${th("rides", who === "jockey" ? "Rides today" : "Runners today", "How many today, and in which races")}${th("l50", "Last 50", "Wins from the last 50, win and place strike rate")}${th("l150", "Last 150", "Wins from the last 150")}${th("y", "12 months", "The last 12 months")}${th("trk", "@ this track", "The last 12 months at this track")}</tr></thead><tbody>
+        ${L.map((o) => `<tr><td class="name"><a class="plink" href="${personURL(who, o.name)}"><b>${esc(pname(o.name))}</b></a></td><td><b>${o.races.length}</b> <span class="mini">${o.races.map((n) => "R" + n).join(" ")}</span></td>
+          ${["l50", "l150", "y", "trk"].map((k) => `<td class="${pc(o.s[k]) >= 20 && o.s[k].w >= 2 ? "mogood" : ""}">${st(o.s[k])}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`; };
+    // the best today (2 or more wins in the sample; green at 20%+ strike rate)
+    const top = (list, key, n = 5) => list.filter((x) => x[key] && x[key].w >= 2).sort((a, b) => pc(b[key]) - pc(a[key]) || b[key].w - a[key].w).slice(0, n);
+    const uniq = (list, kf) => { const seen = new Set(); return list.filter((x) => { const k = kf(x); if (seen.has(k)) return false; seen.add(k); return true; }); };
+    const jtList = uniq(R, (x) => personName(x.jockey).toLowerCase() + "|" + stableKey(x.trainer));
+    const runsOf = (x, f) => R.filter(f).map((y) => `R${y.race}`).join(" ");
+    const card5 = (title, tip, rows) => `<div class="mocard"><h4 title="${esc(tip)}">${title}</h4>${rows.length ? `<ol>${rows.join("")}</ol>` : `<p class="mini">Nothing with 2+ wins in the sample.</p>`}</div>`;
+    const li = (main, sub, s) => `<li class="${pc(s) >= 20 ? "mogoodli" : ""}"><span>${main}${sub ? ` <span class="mini">${sub}</span>` : ""}</span><span>${st(s)}</span></li>`;
+    const jtSame = (x) => (y) => personName(y.jockey) === personName(x.jockey) && stableKey(y.trainer) === stableKey(x.trainer);
+    const best = `<div class="mocards">
+      ${card5("Jockey & trainer · together", "This jockey and trainer together, last 12 months", top(jtList, "jt12").map((x) => li(`${esc(shortJ(x.jockey))} / ${esc(pname(x.trainer))}`, runsOf(x, jtSame(x)), x.jt12)))}
+      ${card5("Jockey & trainer · at this track", "Together at this track, last 12 months", top(jtList, "jtTrk").map((x) => li(`${esc(shortJ(x.jockey))} / ${esc(pname(x.trainer))}`, runsOf(x, jtSame(x)), x.jtTrk)))}
+      ${card5("Jockey on this horse", "The jockey's record on the horse they ride today", top(R, "jh").map((x) => li(`${esc(x.horse)}`, `R${x.race} · ${esc(shortJ(x.jockey))}`, x.jh)))}
+      ${card5("Trainers · last 50", "Trainers here today in the best current form: their last 50 runners", top(uniq(R, (x) => stableKey(x.trainer)), "t50").map((x) => li(`<a class="plink" href="${personURL("trainer", x.trainer)}">${esc(pname(x.trainer))}</a>`, runsOf(x, (y) => stableKey(y.trainer) === stableKey(x.trainer)), x.t50)))}
+      ${card5("Jockeys · last 50", "Jockeys here today in the best current form: their last 50 rides", top(uniq(R, (x) => personName(x.jockey).toLowerCase()), "j50").map((x) => li(`<a class="plink" href="${personURL("jockey", x.jockey)}">${esc(pname(x.jockey))}</a>`, runsOf(x, (y) => personName(y.jockey) === personName(x.jockey)), x.j50)))}
+    </div><p class="mini pad" style="margin:0">Only records with 2 or more wins; shaded green at a 20%+ strike rate.</p>`;
+    // where winners settle over each of today's distances, on today's kind of track and on any
+    const settleRow = (dd, S, lab) => { const o = S && S[dd]; if (!o || o.races < 3) return `<td colspan="6" class="mini">${lab}: not enough races</td>`;
+      const b = Math.max(...SETTLE.map((k) => o[k])); return SETTLE.map((k) => `<td class="${o[k] === b ? "mobest" : ""}">${Math.round(100 * o[k] / o.races)}%</td>`).join("") + `<td class="mini">${o.races}</td>`; };
+    const gName = { dry: "Dry (F1–S5)", wet: "Wet (S5–H10)", syn: "Synthetic" }[gk] || "";
+    const settle = `<div class="tablewrap"><table class="motab mosettle"><thead><tr><th>Distance</th><th class="name">Track</th>${SETTLE.map((k) => `<th>${k}</th>`).join("")}<th>Races</th></tr></thead><tbody>
+      ${dists.map((dd) => `${S1 ? `<tr class="mogo"><td rowspan="2"><b>${dd}m</b><div class="mini">${live.filter((r) => num(r.distance) === dd).map((r) => r.race).filter((v, i, a) => a.indexOf(v) === i).map((n) => "R" + n).join(" ")}</div></td><td class="name"><b>${gName}</b> <span class="mini">today</span></td>${settleRow(dd, S1, gName)}</tr><tr><td class="name mini">Any track</td>${settleRow(dd, S0, "Any")}</tr>`
+        : `<tr><td><b>${dd}m</b></td><td class="name mini">Any track</td>${settleRow(dd, S0, "Any")}</tr>`}`).join("")}</tbody></table></div>
+      <p class="mini pad" style="margin:0">Where the winners were in the running here (at the 800m, or the 1200m in races of 1400m+), for each distance on today's card. Most common spot in bold.</p>`;
+    let tab = "people";
+    const draw = () => {
+      host.innerHTML = `<div class="panelhead">The meeting at a glance <span class="seg motabs">${[["people", "All jockeys & trainers"], ["best", "Best today"], ["settle", "Where winners settle"]].map(([k, l]) => `<button class="filter ${tab === k ? "active" : ""}" data-tab="${k}">${l}</button>`).join("")}</span></div>
+        ${tab === "people" ? peopleTab() : tab === "best" ? best : settle}`;
+      host.querySelectorAll("[data-tab]").forEach((b) => b.onclick = () => { tab = b.dataset.tab; draw(); });
+      host.querySelectorAll("[data-who]").forEach((b) => b.onclick = () => { who = b.dataset.who; draw(); });
+      host.querySelectorAll(".motab th[data-k]").forEach((b) => b.onclick = () => { sortK = b.dataset.k; draw(); });
+    };
+    draw(); host.classList.remove("hidden");
+  }
   // ------------------------------------------------------------ rail history: last 5 meetings here, and where the winners came from
   // weather at an Australian track: rain in the last 24 and 48 hours (before now, or before a past race day), now and race day
   const WX = (c) => c === 0 ? ["☀️", "Clear"] : c <= 2 ? ["🌤", "Partly cloudy"] : c === 3 ? ["☁️", "Overcast"] : c <= 48 ? ["🌫", "Fog"] : c <= 57 ? ["🌦", "Drizzle"]
@@ -4101,6 +4174,7 @@
     trackLeaders($("#leaders"), t, card.runs[0], card.runs);
     railHistory($("#railhist"), t, card.runs[0], d);
     todaysBest($("#bestpanel"), nums, races, card.history, upR, t, d);
+    meetingOverview($("#meetover"), t, d, card);
     // Racing Australia's description of the meeting: "Metro · TAB meeting · Melbourne Racing Club"
     get(`/api/meeting-info?date=${d}&track=${encodeURIComponent(t)}`).then((mi) => { const x = (mi && mi.meetings || [])[0]; if (!x || !$("#meta")) return;
       const bits = [x.type, x.tab && x.tab.replace(/\s*MEETING$/i, "").replace(/^TAB$/i, "TAB").replace(/^NON[- ]?TAB$/i, "Non-TAB") + " meeting", x.club].filter(Boolean);
