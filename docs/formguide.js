@@ -1578,6 +1578,7 @@
   // lanes by barrier (after scratchings): 1-5 on the fence, 6-10 outside them, 11+ outside those. Across is still where it
   // settles, so a leader from barrier 9 sits up front in the outside lane, and you can see the work it has to do to cross
   const LANES = ["Rail (barriers 1–5)", "Outside (6–10)", "Wide (11+)"], NL = LANES.length;
+  const RUNL = ["On the fence", "2 wide", "3 wide", "4 wide", "5 wide +"];   // the rows on Our Map / actual
   const laneOfBar = (b) => !(b > 0) ? 1 : b <= 5 ? 0 : b <= 10 ? 1 : 2;
   const settleQ = (h) => { const d = num(h.distance) || 0, p12 = num(h.pos_1200), p8 = num(h.pos_800) ?? num(h.pos_400), n = num(h.starters);
     const s = d >= 1400 && p12 > 0 ? p12 : p8; return s > 0 && n >= 4 && s <= n ? (s - 1) / (n - 1) : null; };
@@ -1831,11 +1832,11 @@
           ${silk(r)}<span class="mno">${esc(r.number || "")}</span><span class="mnm">${esc(r.horse)}${fsMark(k)}${tc ? `<span class="mtrip ${tc.up ? "up" : "back"}">${tc.up ? "+" : "−"}${Math.abs(tc.d)}</span>` : ""}${gx.tags.map((t) => `<span class="mgear ${t[1]}">${esc(t[0])}</span>`).join("")}${fin ? `<small>${esc(fin)}</small>` : ""}</span></div>`; }).join("");
       const ticks = Array.from({ length: Math.floor(maxL / 2) + 1 }, (_, i) => i * 2).map((x) => `<span style="left:${L(x)}">${x ? x + "L" : "Lead"}</span>`).join("");
       mapEl.innerHTML = `<div class="mapdir mini">${straight ? "A straight course: no ground lost wide." : cw ? `◀ ${euDir(r0) ? "Right-handed (clockwise)" : "Racing clockwise"}: leaders on the left` : `${euDir(r0) ? "Left-handed (anticlockwise)" : "Racing anticlockwise"}: leaders on the right ▶`}</div>
-        <div class="smap ${cw ? "cw" : "acw"}"><div class="slanes" data-smap>${LANES.map((l, i) => `<div class="slane" style="top:${i * (100 / NL)}%;height:${100 / NL}%"><span>${l}</span></div>`).join("")}${chips}</div><div class="sticks">${ticks}</div></div>
-        <p class="pad note" style="padding-top:0">${view === "our" ? "Our Map: from where each horse has settled in its last 10 runs (allowing for its barrier each time) and today's barrier. Lanes are by barrier: 1–5 on the fence, 6–10 outside them, 11+ wider - so a horse drawn out but up on the speed shows how far it has to cross. Faded = no settling data yet. Hover a horse for its settling history."
-          : view === "act" ? "Where they actually were at the 800m (or 400m), and where they finished. Lanes are by barrier (1–5, 6–10, 11+)."
+        <div class="smap ${cw ? "cw" : "acw"}"><div class="slanes" data-smap>${(edit ? LANES : RUNL).map((l, i, A) => `<div class="slane" style="top:${i * (100 / A.length)}%;height:${100 / A.length}%"><span>${l}</span></div>`).join("")}${chips}</div><div class="sticks">${ticks}</div></div>
+        <p class="pad note" style="padding-top:0">${view === "our" ? "Our Map: from where each horse has settled in its last 10 runs (allowing for its barrier each time) and today's barrier. Rows are how wide they run: a horse drawn inside sits inside any horse drawn outside it that's with it, and a wider-drawn horse only crosses in if it's 2 lengths clear. Faded = no settling data yet. Hover a horse for its settling history."
+          : view === "act" ? "Where they actually were at the 800m (or 400m), and where they finished. Rows are how wide, by the same rule: the inside draw stays inside unless 2 lengths clear."
           : "My Map: it starts as a copy of Our Map, so just drag the horses you see differently: across = lengths off the lead, down = how wide. First starters wait in the box below for you to slot in. Reset to Our Map puts them all back; Clear empties it to place every horse yourself. Saved in this browser."}</p>`;
-      layChips(mapEl);
+      layChips(mapEl, !edit);
       // Our Map: the first starters listed underneath, not guessed onto the map
       const fsl = live.filter((r) => FS.has(r.horse_key)).sort((a, b) => (num(a.number) || 99) - (num(b.number) || 99));
       if (view === "our" && fsl.length) mapEl.insertAdjacentHTML("beforeend", `<div class="mpool fsrow"><div class="mini"><b>First starter${fsl.length === 1 ? "" : "s"}</b>: no race form to place ${fsl.length === 1 ? "it" : "them"} by. In the race ${fsl.length === 1 ? "it runs" : "they run"} from midfield; on My Map you can slot ${fsl.length === 1 ? "it" : "them"} in where you like.</div>
@@ -1851,22 +1852,27 @@
     // within a lane, the lower barrier is always inside: horses within 2 lengths of each other sit side by side with the
     // inside draw on the inner row (a wider horse can only take the inner row if it's 2+ lengths clear, as in a race).
     // Uses each chip's real width, so a long name doesn't sit on top of its neighbour.
-    function layChips(el) {
+    // Our Map / actual: rows are where they run - on the fence, 2 wide, 3 wide... Placed in barrier order, so a horse
+    // drawn inside is always inside a horse drawn outside it when they're together. A wider-drawn horse only gets in
+    // (to the fence, or any lane) if it's 2+ lengths clear of the inside-drawn horses there - as in a race, it can't cut
+    // across them. Each chip's real width counts too, so a long name doesn't sit on its neighbour.
+    // My Map keeps the barrier lanes you drag between (two or three rows inside each).
+    function layChips(el, run) {
       const box = $("[data-smap]", el); if (!box) return;
-      if (!box.__ro && window.ResizeObserver) { let w0 = box.clientWidth; box.__ro = new ResizeObserver(() => { if (box.clientWidth && box.clientWidth !== w0) { w0 = box.clientWidth; layChips(el); } }); box.__ro.observe(box); }
+      if (!box.__ro && window.ResizeObserver) { let w0 = box.clientWidth; box.__ro = new ResizeObserver(() => { if (box.clientWidth && box.clientWidth !== w0) { w0 = box.clientWidth; layChips(el, run); } }); box.__ro.observe(box); }
       if (!box.clientWidth) return;
-      const by = {}; $$(".mchip", box).forEach((c) => (by[c.dataset.ln] ||= []).push(c));
-      for (const [ln, list] of Object.entries(by)) {
-        list.sort((a, b) => (+a.dataset.bar) - (+b.dataset.bar) || (+a.dataset.x) - (+b.dataset.x));
-        const rows = [[], [], []];
-        for (const c of list) {
+      const cs = $$(".mchip", box), ord = (a, b) => (+a.dataset.bar) - (+b.dataset.bar) || (+a.dataset.x) - (+b.dataset.x);
+      const put = (list, nrows, topOf) => { const rows = Array.from({ length: nrows }, () => []);
+        for (const c of list.sort(ord)) {
           const o = { x: +c.dataset.x, cx: c.offsetLeft, w: c.offsetWidth };
           const hits = (row) => row.filter((q) => Math.abs(q.cx - o.cx) < (q.w + o.w) / 2 + 4 || Math.abs(q.x - o.x) < 2).length;
           let sub = rows.findIndex((row) => !hits(row));
-          if (sub < 0) sub = rows.map(hits).reduce((bi, h, i, a) => h < a[bi] ? i : bi, 0);
-          rows[sub].push(o); c.style.top = `${(+ln) * (100 / NL) + sub * (100 / NL / 3)}%`;
-        }
-      }
+          if (sub < 0) sub = nrows - 1;
+          rows[sub].push(o); c.style.top = topOf(sub);
+        } };
+      if (run) { put(cs, RUNL.length, (i) => `${i * (100 / RUNL.length)}%`); return; }
+      const by = {}; cs.forEach((c) => (by[c.dataset.ln] ||= []).push(c));
+      for (const [ln, list] of Object.entries(by)) put(list, 3, (i) => `${(+ln) * (100 / NL) + i * (100 / NL / 3)}%`);
     }
     // drag a horse from the box onto the map, around the map, or back into the box (mouse or finger)
     function bindDrag(lanes, pool, maxL) {
