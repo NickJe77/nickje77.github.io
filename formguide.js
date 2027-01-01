@@ -319,7 +319,7 @@
   }
   // racebook: "(first start for X, previously Y)" after the trainer, only at the first start for the new stable
   const firstForTrainer = (r, hist) => { const st = stableStint(r && r.trainer, hist);
-    return st && st.n === 0 ? ` <span class="rbnewtr">(first start for ${esc(pname(r.trainer))}, previously ${esc(pname(st.from))})</span>` : ""; };
+    return st && st.n < 3 ? `<div class="rbnewtr">(New tr: ex ${esc(pname(st.from))}${st.n ? ` · ${ordStart(st.n + 1)} start` : ""})</div>` : ""; };
   const ordStart = (n) => ["", "1st", "2nd", "3rd"][n] || n + "th";
   const arrivalsFor = {};
   const stableArrivals = (t) => arrivalsFor[stableKey(t)] ||= get(`/api/stable-arrivals?trainer=${encodeURIComponent(t)}`).catch(() => null);
@@ -780,6 +780,7 @@
     if (/\blisted\b/i.test(t)) return "LR";
     m = t.match(/\bClass\s*(\d)\b|\bCL\s*(\d)\b/i); if (m) return "C" + (m[1] || m[2]);
     m = t.match(/\b(?:Rating|RTG|Rated)\s*(\d+\s*-\s*\d+)/i); if (m) return "R" + m[1].replace(/\s+/g, "");
+    m = String(r.class || "").match(/^\s*(\d{1,2})\s*-\s*(\d{2,3})\s*$/); if (m) return "R" + m[1] + "-" + m[2];
     m = t.match(/\bGroup\s*([123])\b/i); if (m) return "G" + m[1];
     if (/\blisted\b/i.test(t)) return "LR";
     if (/\bmaiden\b|\bmdn\b/i.test(t)) return "MDN";
@@ -1069,20 +1070,41 @@
   const MRES = {};
   const meetingResults = (t, d) => MRES[String(t).toUpperCase() + "|" + d] ||= get(`/api/meeting-results?track=${encodeURIComponent(t)}&date=${d}`).catch(() => null);
   const goingShort = (g, n) => { const w = String(g || "").trim(); if (!w) return ""; const k = /^syn/i.test(w) ? "Syn" : w[0].toUpperCase(); return k + (n && k !== "Syn" ? n : ""); };
+  // a run's going, short (G4, S5, H8, Syn) with the full rating on hover
+  const goCode = (h) => { const full = goingLabel(h); if (!full) return "—"; const c = goingShort(going(h), h.track_condition_numeric && h.track_condition_numeric !== "0" ? h.track_condition_numeric : "");
+    return `<span title="${esc(full)}">${esc(c || full)}</span>`; };
+  // the gear changes that matter, in bold: blinkers / visors / winkers first time or again, gelded, bar plates or Equicast off
+  const KEY_GEAR = /\b(blinkers?|visors?|winkers?)\b.*\b(first time|1st time|again|back on|re-?fitted)\b|\bgelded\b|\b(egg ?bar|half ?bar|bar) plates?\b.*\b(off|removed)\b|\bequicast\b.*\b(off|removed)\b/i;
+  const gearHi = (g) => String(g || "").split(/\s*[,;]\s*/).filter(Boolean).map((x) => KEY_GEAR.test(x) ? `<b class="keygear">${esc(x)}</b>` : esc(x)).join(", ");
+  // a line in a horse's form where it changed stables: the runs below it were for the old trainer
+  const stableRow = (h, older, cols) => older && h.trainer && older.trainer && !sameStable(h.trainer, older.trainer)
+    ? `<tr class="rbbreak stablebrk"><td colspan="${cols}"><span>New stable: ${esc(pname(h.trainer))} <small>(ex ${esc(pname(older.trainer))})</small></span></td></tr>` : "";
+  // a person's name as a link to their page (jockey / trainer), short form for jockeys in the racebook
+  const pLink = (type, n, short) => { const t = String(n || "").trim(); if (!t || t === "-" || t === "—") return "";
+    return `<a class="rblink plink" href="${personURL(type, t)}">${esc(short ? shortJ(t) : pname(t))}</a>`; };
   // the winning time, how it compares with the other races over the trip today, and the track rating race by race
-  async function raceTimeBox(box, r0) {
+  async function raceTimeBox(box, r0, all) {
     if (!box) return;
     const M = await meetingResults(r0.track, r0.date); if (!M || !M.races) return;
+    // each winner against the average winner of its class here (track, distance, going), and the day's average of those:
+    // a track racing quick or slow
+    const avgs = all ? await get("/api/avgtimes?tracks=" + encodeURIComponent(String(r0.track).toUpperCase())).catch(() => ({})) : {};
+    const winOf = (n) => (all || []).find((r) => Number(r.race) === Number(n) && pos(r) === 1);
+    const Lof = (n) => { const w = winOf(n); return w ? lengthsVsAvg(w, avgs) : null; };
+    const Ls = M.races.map((x) => Lof(x.race)).filter((v) => v !== null), dayL = Ls.length >= 2 ? Math.round(Ls.reduce((a, b) => a + b, 0) / Ls.length * 10) / 10 : null;
+    const Lt = (v) => v === null ? "" : `<span class="${v > 0 ? "pos" : v < 0 ? "neg" : ""}">${v > 0 ? "+" : v < 0 ? "−" : ""}${Math.abs(v).toFixed(1)}L</span>`;
     const me = M.races.find((x) => Number(x.race) === Number(r0.race)); if (!me) { box.innerHTML = ""; return; }
     const w = me.placed.find((p) => String(p.pos) === "1"); const t = w && timeSecs(w.time);
     const cls = (x) => esc(classLabel({ class: x.class, race_grade: x.race_grade, race_name: x.race_name }) || "");
     const same = M.races.filter((x) => x !== me && num(x.distance) === num(me.distance)).map((x) => ({ x, w: x.placed.find((p) => String(p.pos) === "1") }))
       .map((o) => ({ ...o, t: o.w && timeSecs(o.w.time) })).filter((o) => o.t);
-    const diff = (a) => { if (!t) return ""; const d = a - t; return Math.abs(d) < 0.005 ? "same time" : `${Math.abs(d).toFixed(2)}s ${d > 0 ? "slower" : "quicker"}`; };
+    const diff = (a) => { if (!t) return ""; const d = a - t; return Math.abs(d) < 0.005 ? "same time" : `${d > 0 ? "−" : "+"}${(Math.abs(d) / SECS_PER_LENGTH).toFixed(1)}L, ${Math.abs(d).toFixed(2)}s ${d > 0 ? "slower" : "quicker"}`; };
+    const myL = Lof(r0.race);
     const changed = new Set(M.races.map((x) => goingShort(x.going, x.rating))).size > 1;
     box.innerHTML = `<div class="rtime">
-      <p><b>Winning time ${t ? runTime(w.time) : "—"}</b>${me.going ? ` · ${esc(goingShort(me.going, me.rating))}` : ""}${w && w.pir && (w.pir[0] || w.pir[1]) ? ` · winner's run ${esc(pirTxt({ pos_800: w.pir[0], pos_400: w.pir[1] }))}` : ""}</p>
+      <p><b>Winning time ${t ? runTime(w.time) : "—"}</b> <span class="mini">${cls(me)}</span>${myL !== null ? ` · ${Lt(myL)} <span class="mini">vs the average ${cls(me)} winner here</span>` : ""}${me.going ? ` · ${esc(goingShort(me.going, me.rating))}` : ""}${w && w.pir && (w.pir[0] || w.pir[1]) ? ` · winner's run ${esc(pirTxt({ pos_800: w.pir[0], pos_400: w.pir[1] }))}` : ""}</p>
       ${same.length ? `<p class="mini">Other ${num(me.distance)}m races today: ${same.map((o) => `<a href="${raceURL({ track: r0.track, date: r0.date, race: o.x.race })}">R${o.x.race}</a> ${cls(o.x)} <b>${runTime(o.w.time)}</b>${t ? ` <span class="mini">(${diff(o.t)})</span>` : ""}`).join(" · ")}</p>` : ""}
+      ${Ls.length >= 2 ? `<p class="mini">Every race today against its class average: ${M.races.map((x) => ((v) => v === null ? "" : `<span class="${Number(x.race) === Number(r0.race) ? "rtnow" : ""}">R${x.race} ${cls(x)} ${Lt(v)}</span>`)(Lof(x.race))).filter(Boolean).join(" · ")} · <b>track average ${Lt(dayL)}</b>${dayL !== null && Math.abs(dayL) >= 1.5 ? ` <b>(racing ${dayL > 0 ? "quick" : "slow"})</b>` : ""}</p>` : ""}
       <p class="mini">Track through the day${changed ? " <b>(changed)</b>" : ""}: ${M.races.map((x) => `<span class="${Number(x.race) === Number(r0.race) ? "rtnow" : ""}">R${x.race} ${esc(goingShort(x.going, x.rating)) || "—"}</span>`).join(" · ")}</p></div>`;
   }
   // jockey & trainer stats for one race: the trainer's and jockey's last 50 / last 150 / last 12 months / at this track,
@@ -1138,7 +1160,7 @@
   async function raceExtras(host, runs, allRuns, up) {
     const r0 = runs[0], d = r0.date, code = String(r0.track).toUpperCase(), tr = track(r0.track, r0), dist = num(r0.distance);
     host.innerHTML = `<div class="extras"><div data-settle><p class="mini">Loading where winners settle…</p></div>${up ? "" : `<div data-rtime></div><div data-placed></div><div data-wout></div>`}</div>`;
-    if (!up) { placedSettled($("[data-placed]", host), runs); raceTimeBox($("[data-rtime]", host), r0); }
+    if (!up) { placedSettled($("[data-placed]", host), runs); raceTimeBox($("[data-rtime]", host), r0, allRuns); }
     const key = code + "|" + d;
     const c = (extrasCache[key] ||= {
       settled: get(`/api/settled?tracks=${encodeURIComponent(sameTrackCodes(r0.track, r0).join(","))}&dists=${[...new Set(allRuns.map((r) => num(r.distance)).filter(Boolean))].join(",")}`).catch(() => ({})),
@@ -1172,6 +1194,35 @@
   }
 
   // ---- barrier trials and jump-outs (kept apart from race form): the horse page's Trials tab
+  // ---- the season's top 100 earners (Australian racing from 1 August): everyone, 2yos, 3yos, 4yo+ (the horse page's front)
+  async function topEarners(after) {
+    if (!after) return;
+    const box = document.createElement("section"); box.className = "panel"; box.id = "topearn"; after.insertAdjacentElement("afterend", box);
+    box.innerHTML = `<div class="panelhead">Top 100 earners this season</div><p class="pad note">Adding up the season…</p>`;
+    const today = todayISO(), y0 = Number(today.slice(0, 4)) - (Number(today.slice(5, 7)) < 8 ? 1 : 0);
+    let season = y0, age = "all", sortK = "prize", D = {};
+    const load = async () => D[season] ||= await get(`/api/top-earners?season=${season}`).catch(() => null);
+    const draw = async () => {
+      const X = await load();
+      if (!X || !X.lists) { box.innerHTML = `<div class="panelhead">Top 100 earners</div><p class="pad note">Couldn't load that just now.</p>`; return; }
+      const L = [...(X.lists[age] || [])].sort((a, b) => sortK === "prize" ? b.prize - a.prize : sortK === "w" ? b.w - a.w || b.prize - a.prize : sortK === "st" ? b.st - a.st : sortK === "sr" ? (b.w / b.st) - (a.w / a.st) : 0);
+      const th = (k, l) => `<th class="sortth${sortK === k ? " on" : ""}" data-k="${k}">${l}${sortK === k ? " ▾" : ""}</th>`;
+      const sexW = { C: "colt", F: "filly", G: "gelding", H: "horse", M: "mare", R: "rig" };
+      box.innerHTML = `<div class="panelhead tkhead"><span>Top 100 earners · ${X.season}/${String(X.season + 1).slice(2)} season <span class="mini">(Australian racing, ${fmtDate(X.from)} to ${fmtDate(X.to)})</span></span>
+        <span><span class="seg">${[["all", "All"], ["2", "2yo"], ["3", "3yo"], ["4", "4yo+"]].map(([k, l]) => `<button class="filter ${age === k ? "active" : ""}" data-age="${k}">${l}</button>`).join("")}</span>
+        <select class="field" id="teseason">${Array.from({ length: Math.max(1, y0 - 2022) }, (_, i) => y0 - i).map((y) => `<option value="${y}" ${y === season ? "selected" : ""}>${y}/${String(y + 1).slice(2)}</option>`).join("")}</select></span></div>
+        <div class="tablewrap"><table class="motab"><thead><tr><th>#</th><th class="name">Horse</th><th>Age / sex</th>${th("st", "Starts")}${th("w", "Record")}${th("sr", "Win %")}${th("prize", "Prize money")}<th class="name">Trainer</th><th class="name">Sire</th><th class="name">Dam (dam's sire)</th></tr></thead><tbody>
+        ${L.map((x, i) => `<tr><td>${i + 1}</td><td class="name"><a href="${horseURL(x.horse)}"><b>${esc(x.horse)}</b></a></td><td>${x.age ? x.age + "yo" : ""} ${esc(sexW[x.sex] || "")}</td><td>${x.st}</td>
+          <td>${x.w}-${x.s}-${x.t}</td><td>${Math.round(100 * x.w / x.st)}%</td><td><b>$${x.prize.toLocaleString()}</b></td><td class="name">${x.trainer ? personLink("trainer", x.trainer) : ""}</td>
+          <td class="name">${esc(x.sire || "")}</td><td class="name">${esc(x.dam || "")}${x.damsire ? ` <span class="mini">(${esc(x.damsire)})</span>` : ""}</td></tr>`).join("") || `<tr><td colspan="10">No earners yet.</td></tr>`}</tbody></table></div>
+        <p class="mini pad">Prize money from Australian races this season, as recorded in the results. Record = wins-seconds-thirds. Click a horse for its race record.</p>`;
+      box.querySelectorAll("[data-age]").forEach((b) => b.onclick = () => { age = b.dataset.age; draw(); });
+      box.querySelectorAll("th[data-k]").forEach((b) => b.onclick = () => { sortK = b.dataset.k; draw(); });
+      $("#teseason").onchange = (e) => { season = Number(e.target.value); box.querySelector(".motab")?.classList.add("loading"); draw(); };
+    };
+    draw();
+  }
+  let HTRIALS = [];
   async function loadTrials(name, groupRuns, entries) {
     const box = $('[data-tabcontent="trials"]'); if (!box) return;
     let T = [];
@@ -1183,7 +1234,8 @@
       T = anz ? T.filter((t) => trainerKeys(t.trainer).some((k) => ks.has(k))) : [];
     }
     const b = $('[data-panel="trials"]'); if (b) b.textContent = T.length ? `Trials (${T.length})` : "Trials";
-    if (!T.length) { box.innerHTML = `<h3>Trial History</h3><p class="note">No barrier trials or jump-outs on record (trials are kept from mid 2024).</p>`; return; }
+    HTRIALS = T;
+    if (!T.length) { box.innerHTML = `<h3>Trial History</h3><p class="note">No barrier trials or jump-outs on record (trials are kept from mid 2024).</p>`; return T; }
     const trs = [...new Set(T.map((t) => String(t.track).toUpperCase()))];
     const avgs = Object.assign({}, ...(await Promise.all(Array.from({ length: Math.ceil(trs.length / 60) }, (_, i) =>
       get("/api/avgtimes?table=trials&tracks=" + encodeURIComponent(trs.slice(i * 60, i * 60 + 60).join(","))).catch(() => ({}))))));
@@ -1223,16 +1275,90 @@
     host.classList.remove("hidden");
   }
 
+  // ------------------------------------------------------------ the whole meeting at a glance: every jockey and trainer riding /
+  // running here today (sortable), the best combinations and current form, and where winners settle over today's distances
+  async function meetingOverview(host, t, d, card) {
+    if (!host) return;
+    const live = card.runs.filter((r) => !isScr(r)); if (!live.length) return;
+    // the bar shows straight away (the jockey / trainer figures take a few seconds)
+    host.innerHTML = `<div class="panelhead mohead"><span><span class="mocaret">▸</span> The meeting at a glance <span class="mini">· loading…</span></span></div>`; host.classList.remove("hidden");
+    let J; try { J = await get(`/api/jt-stats?track=${encodeURIComponent(t)}&date=${d}&v=3`); } catch (e) { J = null; }
+    if (!J || !J.runners) { host.innerHTML = `<div class="panelhead mohead"><span><span class="mocaret">▸</span> The meeting at a glance <span class="mini">· couldn't load the figures just now, refresh to try again</span></span></div>`; return; }
+    const R = (J && J.runners || []).filter((x) => live.some((r) => Number(r.race) === Number(x.race) && String(r.number) === String(x.number)));
+    if (!R.length) { host.innerHTML = `<div class="panelhead mohead"><span><span class="mocaret">▸</span> The meeting at a glance <span class="mini">· no jockey / trainer figures for this meeting yet</span></span></div>`; return; }
+    const g0 = going(card.runs[0] || {}), n0 = parseInt((card.runs[0] || {}).track_condition_numeric, 10);
+    const gk = /^syn/i.test(g0) ? "syn" : n0 >= 6 || /heavy/i.test(g0) ? "wet" : n0 >= 1 ? "dry" : "";
+    const dists = [...new Set(live.map((r) => num(r.distance)).filter(Boolean))].sort((a, b) => a - b);
+    const codes = sameTrackCodes(t, card.runs[0]).join(",");
+    const [S0, S1] = await Promise.all([get(`/api/settled?tracks=${encodeURIComponent(codes)}&dists=${dists.join(",")}`).catch(() => ({})),
+      gk ? get(`/api/settled?tracks=${encodeURIComponent(codes)}&dists=${dists.join(",")}&g=${gk}`).catch(() => ({})) : Promise.resolve(null)]);
+    const pc = (s) => s && s.r ? Math.round(100 * s.w / s.r) : -1;
+    const st = (s) => s && s.r ? `<b>${s.w}/${s.r}</b> <span class="mini">${pc(s)}%${s.p != null ? " · pl " + Math.round(100 * s.p / s.r) + "%" : ""}</span>` : "–";
+    // one row per person: the stats are the same on each of their rides, so take the first; races they ride / run in today
+    const people = (who) => { const m = new Map();
+      for (const x of R) { const n = who === "jockey" ? x.jockey : x.trainer; if (!n) continue; const k = who === "jockey" ? personName(n).toLowerCase() : stableKey(n);
+        const o = m.get(k) || m.set(k, { name: n, races: [], x }).get(k); o.races.push(x.race); }
+      return [...m.values()].map((o) => ({ ...o, races: [...new Set(o.races)].sort((a, b) => a - b),
+        s: who === "jockey" ? { l50: o.x.j50, l150: o.x.j150, y: o.x.j12, trk: o.x.jTrk } : { l50: o.x.t50, l150: o.x.t150, y: o.x.t12, trk: o.x.tTrk } })); };
+    const P = { jockey: people("jockey"), trainer: people("trainer") };
+    let who = "jockey", sortK = "l50";
+    const sv = (o, k) => k === "rides" ? o.races.length : k === "name" ? 0 : pc(o.s[k]);
+    const peopleTab = () => { const L = [...P[who]].sort((a, b) => sortK === "name" ? String(a.name).localeCompare(b.name) : sv(b, sortK) - sv(a, sortK) || (b.s[sortK === "rides" ? "l50" : sortK]?.w || 0) - (a.s[sortK === "rides" ? "l50" : sortK]?.w || 0));
+      const th = (k, l, tip) => `<th class="sortth${sortK === k ? " on" : ""}" data-k="${k}" title="${tip}">${l}${sortK === k ? " ▾" : ""}</th>`;
+      return `<div class="pad mosub"><span class="seg"><button class="filter ${who === "jockey" ? "active" : ""}" data-who="jockey">Jockeys (${P.jockey.length})</button><button class="filter ${who === "trainer" ? "active" : ""}" data-who="trainer">Trainers (${P.trainer.length})</button></span> <span class="mini">Click a heading to sort, best first</span></div>
+        <div class="tablewrap"><table class="motab"><thead><tr><th class="name sortth${sortK === "name" ? " on" : ""}" data-k="name">${who === "jockey" ? "Jockey" : "Trainer"}</th>${th("rides", who === "jockey" ? "Rides today" : "Runners today", "How many today, and in which races")}${th("l50", "Last 50", "Wins from the last 50, win and place strike rate")}${th("l150", "Last 150", "Wins from the last 150")}${th("y", "12 months", "The last 12 months")}${th("trk", "@ this track", "The last 12 months at this track")}</tr></thead><tbody>
+        ${L.map((o) => `<tr><td class="name"><a class="plink" href="${personURL(who, o.name)}"><b>${esc(pname(o.name))}</b></a></td><td><b>${o.races.length}</b> <span class="mini">${o.races.map((n) => "R" + n).join(" ")}</span></td>
+          ${["l50", "l150", "y", "trk"].map((k) => `<td class="${pc(o.s[k]) >= 20 && o.s[k].w >= 2 ? "mogood" : ""}">${st(o.s[k])}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`; };
+    // the best today (2 or more wins in the sample; green at 20%+ strike rate)
+    const top = (list, key, n = 5) => list.filter((x) => x[key] && x[key].w >= 2).sort((a, b) => pc(b[key]) - pc(a[key]) || b[key].w - a[key].w).slice(0, n);
+    const uniq = (list, kf) => { const seen = new Set(); return list.filter((x) => { const k = kf(x); if (seen.has(k)) return false; seen.add(k); return true; }); };
+    const jtList = uniq(R, (x) => personName(x.jockey).toLowerCase() + "|" + stableKey(x.trainer));
+    const runsOf = (x, f) => R.filter(f).map((y) => `R${y.race}`).join(" ");
+    const card5 = (title, tip, rows) => `<div class="mocard"><h4 title="${esc(tip)}">${title}</h4>${rows.length ? `<ol>${rows.join("")}</ol>` : `<p class="mini">Nothing with 2+ wins in the sample.</p>`}</div>`;
+    const li = (main, sub, s) => `<li class="${pc(s) >= 20 ? "mogoodli" : ""}"><span>${main}${sub ? ` <span class="mini">${sub}</span>` : ""}</span><span>${st(s)}</span></li>`;
+    const jtSame = (x) => (y) => personName(y.jockey) === personName(x.jockey) && stableKey(y.trainer) === stableKey(x.trainer);
+    const best = `<div class="mocards">
+      ${card5("Jockey & trainer · together", "This jockey and trainer together, last 12 months", top(jtList, "jt12").map((x) => li(`${esc(shortJ(x.jockey))} / ${esc(pname(x.trainer))}`, runsOf(x, jtSame(x)), x.jt12)))}
+      ${card5("Jockey & trainer · at this track", "Together at this track, last 12 months", top(jtList, "jtTrk").map((x) => li(`${esc(shortJ(x.jockey))} / ${esc(pname(x.trainer))}`, runsOf(x, jtSame(x)), x.jtTrk)))}
+      ${card5("Jockey on this horse", "The jockey's record on the horse they ride today", top(R, "jh").map((x) => li(`${esc(x.horse)}`, `R${x.race} · ${esc(shortJ(x.jockey))}`, x.jh)))}
+      ${card5("Trainers · last 50", "Trainers here today in the best current form: their last 50 runners", top(uniq(R, (x) => stableKey(x.trainer)), "t50").map((x) => li(`<a class="plink" href="${personURL("trainer", x.trainer)}">${esc(pname(x.trainer))}</a>`, runsOf(x, (y) => stableKey(y.trainer) === stableKey(x.trainer)), x.t50)))}
+      ${card5("Jockeys · last 50", "Jockeys here today in the best current form: their last 50 rides", top(uniq(R, (x) => personName(x.jockey).toLowerCase()), "j50").map((x) => li(`<a class="plink" href="${personURL("jockey", x.jockey)}">${esc(pname(x.jockey))}</a>`, runsOf(x, (y) => personName(y.jockey) === personName(x.jockey)), x.j50)))}
+    </div><p class="mini pad" style="margin:0">Only records with 2 or more wins; shaded green at a 20%+ strike rate.</p>`;
+    // where winners settle over each of today's distances, on today's kind of track and on any
+    const settleRow = (dd, S, lab) => { const o = S && S[dd]; if (!o || o.races < 3) return `<td colspan="6" class="mini">${lab}: not enough races</td>`;
+      const b = Math.max(...SETTLE.map((k) => o[k])); return SETTLE.map((k) => `<td class="${o[k] === b ? "mobest" : ""}">${Math.round(100 * o[k] / o.races)}%</td>`).join("") + `<td class="mini">${o.races}</td>`; };
+    const gName = { dry: "Dry (F1–S5)", wet: "Wet (S5–H10)", syn: "Synthetic" }[gk] || "";
+    const settle = `<div class="tablewrap"><table class="motab mosettle"><thead><tr><th>Distance</th><th class="name">Track</th>${SETTLE.map((k) => `<th>${k}</th>`).join("")}<th>Races</th></tr></thead><tbody>
+      ${dists.map((dd) => `${S1 ? `<tr class="mogo"><td rowspan="2"><b>${dd}m</b><div class="mini">${live.filter((r) => num(r.distance) === dd).map((r) => r.race).filter((v, i, a) => a.indexOf(v) === i).map((n) => "R" + n).join(" ")}</div></td><td class="name"><b>${gName}</b> <span class="mini">today</span></td>${settleRow(dd, S1, gName)}</tr><tr><td class="name mini">Any track</td>${settleRow(dd, S0, "Any")}</tr>`
+        : `<tr><td><b>${dd}m</b></td><td class="name mini">Any track</td>${settleRow(dd, S0, "Any")}</tr>`}`).join("")}</tbody></table></div>
+      <p class="mini pad" style="margin:0">Where the winners were in the running here (at the 800m, or the 1200m in races of 1400m+), for each distance on today's card. Most common spot in bold.</p>`;
+    // a dropdown: closed unless opened (and it stays the way it was left)
+    let tab = "people", open = false;
+    try { open = localStorage.getItem("fg_moopen") === "1"; } catch (e) {}
+    const draw = () => {
+      host.innerHTML = `<div class="panelhead mohead" role="button" tabindex="0" aria-expanded="${open}"><span><span class="mocaret">${open ? "▾" : "▸"}</span> The meeting at a glance <span class="mini">· all jockeys & trainers, best today, where winners settle</span></span>
+        ${open ? `<span class="seg motabs">${[["people", "All jockeys & trainers"], ["best", "Best today"], ["settle", "Where winners settle"]].map(([k, l]) => `<button class="filter ${tab === k ? "active" : ""}" data-tab="${k}">${l}</button>`).join("")}</span>` : ""}</div>
+        ${!open ? "" : tab === "people" ? peopleTab() : tab === "best" ? best : settle}`;
+      const hd = host.querySelector(".mohead");
+      hd.onclick = (e) => { if (e.target.closest("[data-tab]")) return; open = !open; try { localStorage.setItem("fg_moopen", open ? "1" : "0"); } catch (x) {} draw(); };
+      hd.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); hd.onclick(e); } };
+      host.querySelectorAll("[data-tab]").forEach((b) => b.onclick = () => { tab = b.dataset.tab; draw(); });
+      host.querySelectorAll("[data-who]").forEach((b) => b.onclick = () => { who = b.dataset.who; draw(); });
+      host.querySelectorAll(".motab th[data-k]").forEach((b) => b.onclick = () => { sortK = b.dataset.k; draw(); });
+    };
+    draw(); host.classList.remove("hidden");
+  }
   // ------------------------------------------------------------ rail history: last 5 meetings here, and where the winners came from
   // weather at an Australian track: rain in the last 24 and 48 hours (before now, or before a past race day), now and race day
   const WX = (c) => c === 0 ? ["☀️", "Clear"] : c <= 2 ? ["🌤", "Partly cloudy"] : c === 3 ? ["☁️", "Overcast"] : c <= 48 ? ["🌫", "Fog"] : c <= 57 ? ["🌦", "Drizzle"]
     : c <= 67 ? ["🌧", "Rain"] : c <= 77 ? ["🌨", "Snow"] : c <= 82 ? ["🌦", "Showers"] : c <= 86 ? ["🌨", "Snow showers"] : ["⛈", "Storms"];
   // track map: the course outline from OpenStreetMap, drawn as a picture (main course thick, inner tracks thin)
   async function trackMap(after, code, dists, r0, d) {
-    if (!window.FG_TRACK_MAPS) return;   // shelved for now (OpenStreetMap too patchy); set window.FG_TRACK_MAPS = true to bring them back
     let m; try { m = await get(`/api/track-maps?track=${encodeURIComponent(code)}`); } catch (e) { return; }
-    const shapes = ((m && m.shapes) || []).slice(0, 1);   // the race course only: the others are training tracks
-    if (!shapes.length || !(m.finish || m.stand)) return;   // no winning post yet: no map (a map without its post isn't much use)
+    // only maps checked by hand on the track-maps check page (right shape, finish post set) are shown
+    if (!m || m.ok !== 1 || !m.finish) return;
+    const shapes = (m.shapes || []).filter((x, i) => !(m.hide || []).includes(i));
+    if (!shapes.length) return;
     const rings = (x) => [...x.outer, ...(x.inner || [])];
     const all = shapes.flatMap((x) => rings(x).flat()), lat0 = all.reduce((a, p) => a + p[0], 0) / all.length, k = Math.cos(lat0 * Math.PI / 180);
     const xy = (p) => [p[1] * k, -p[0]];
@@ -1273,10 +1399,17 @@
       // the way they run down the straight (last 200m), for the wind
       const [s1x, s1y] = mPt(at(sF - dir * 200)), [s2x, s2y] = mPt(at(sF));
       HOME = [s2x - s1x, s2y - s1y];
+      // a start set by hand (chutes) is used as is; otherwise measured back along the rail, unless that lands on a bend,
+      // where a real start would be on a chute: those aren't guessed
+      const heading = (sArc) => { const [a1, b1] = mPt(at(sArc - 25)), [a2, b2] = mPt(at(sArc + 25)); return Math.atan2(b2 - b1, a2 - a1); };
+      const onBend = (sArc) => { let dA = Math.abs(heading(sArc - 40) - heading(sArc + 40)); if (dA > Math.PI) dA = 2 * Math.PI - dA; return dA > 0.35; };
+      const hand = m.starts || {}, missing = [];
       [...new Set(dists.map((d) => parseInt(d, 10)).filter((d) => d >= 700 && d <= 4000))].sort((a, b) => a - b).forEach((d, j) => {
-        const [x, y] = sv(at(sF - dir * d));
+        let p = hand[d] ? sv(hand[d]) : null;
+        if (!p) { const sA = sF - dir * d; if (onBend(sA)) { missing.push(d); return; } p = sv(at(sA)); }
+        const [x, y] = p;
         marks += `<circle cx="${x}" cy="${y}" r="5" class="tmstart"/><text x="${x + 7}" y="${y + (j % 2 ? 14 : -6)}" class="tmlab">${d}m</text>`; });
-      note = `Starts are approximate${m.finish ? "" : " (finish post placed opposite the grandstand)"}, measured back along the inside rail, racing ${cw ? "clockwise" : "anticlockwise"}. Starts on a straight course aren't shown. `;
+      note = `Starts measured back along the inside rail from the winning post, racing ${cw ? "clockwise" : "anticlockwise"}${missing.length ? `; not marked (start on a chute, not set yet): ${missing.map((d) => d + "m").join(", ")}` : ""}. `;
     } else if ((dists || []).length) note = "Finish post not known for this track yet, so starts aren't marked. ";
     let windHtml = "", WIND = "";
     try {
@@ -1445,6 +1578,7 @@
   // lanes by barrier (after scratchings): 1-5 on the fence, 6-10 outside them, 11+ outside those. Across is still where it
   // settles, so a leader from barrier 9 sits up front in the outside lane, and you can see the work it has to do to cross
   const LANES = ["Rail (barriers 1–5)", "Outside (6–10)", "Wide (11+)"], NL = LANES.length;
+  const RUNL = ["On the fence", "2 wide", "3 wide", "4 wide", "5 wide +"];   // the rows on Our Map / actual
   const laneOfBar = (b) => !(b > 0) ? 1 : b <= 5 ? 0 : b <= 10 ? 1 : 2;
   const settleQ = (h) => { const d = num(h.distance) || 0, p12 = num(h.pos_1200), p8 = num(h.pos_800) ?? num(h.pos_400), n = num(h.starters);
     const s = d >= 1400 && p12 > 0 ? p12 : p8; return s > 0 && n >= 4 && s <= n ? (s - 1) / (n - 1) : null; };
@@ -1694,14 +1828,15 @@
         const gx = mapGear(r), tc = tripChange(r, (history || {})[k]);
         const tip = `${r.number ? r.number + ". " : ""}${r.horse} (barrier ${barTxt(r)})${fin}\n${es ? `Early speed ${Math.round(100 * (1 - es.q))}/100 from ${es.n} run${es.n === 1 ? "" : "s"}` : ""}`
           + (tc ? `\n${tc.up ? "Up" : "Back"} ${Math.abs(tc.d)}m in trip (last start ${tc.last}m)` : "") + (gx.lines.length ? `\nGear: ${gx.lines.join(" · ")}` : "") + `\n${hist}`;
-        return `<div class="mchip ${p.guess ? "guess" : ""} ${edit ? "edit" : ""}" data-k="${esc(k)}" style="left:${L(p.x)};top:${ln * (100 / NL) + sub * (100 / NL / 3)}%" title="${esc(tip)}">
+        return `<div class="mchip ${p.guess ? "guess" : ""} ${edit ? "edit" : ""}" data-k="${esc(k)}" data-ln="${ln}" data-x="${p.x}" data-bar="${num(r.barrier) || 99}" style="left:${L(p.x)};top:${ln * (100 / NL) + sub * (100 / NL / 3)}%" title="${esc(tip)}">
           ${silk(r)}<span class="mno">${esc(r.number || "")}</span><span class="mnm">${esc(r.horse)}${fsMark(k)}${tc ? `<span class="mtrip ${tc.up ? "up" : "back"}">${tc.up ? "+" : "−"}${Math.abs(tc.d)}</span>` : ""}${gx.tags.map((t) => `<span class="mgear ${t[1]}">${esc(t[0])}</span>`).join("")}${fin ? `<small>${esc(fin)}</small>` : ""}</span></div>`; }).join("");
       const ticks = Array.from({ length: Math.floor(maxL / 2) + 1 }, (_, i) => i * 2).map((x) => `<span style="left:${L(x)}">${x ? x + "L" : "Lead"}</span>`).join("");
       mapEl.innerHTML = `<div class="mapdir mini">${straight ? "A straight course: no ground lost wide." : cw ? `◀ ${euDir(r0) ? "Right-handed (clockwise)" : "Racing clockwise"}: leaders on the left` : `${euDir(r0) ? "Left-handed (anticlockwise)" : "Racing anticlockwise"}: leaders on the right ▶`}</div>
-        <div class="smap ${cw ? "cw" : "acw"}"><div class="slanes" data-smap>${LANES.map((l, i) => `<div class="slane" style="top:${i * (100 / NL)}%;height:${100 / NL}%"><span>${l}</span></div>`).join("")}${chips}</div><div class="sticks">${ticks}</div></div>
-        <p class="pad note" style="padding-top:0">${view === "our" ? "Our Map: from where each horse has settled in its last 10 runs (allowing for its barrier each time) and today's barrier. Lanes are by barrier: 1–5 on the fence, 6–10 outside them, 11+ wider - so a horse drawn out but up on the speed shows how far it has to cross. Faded = no settling data yet. Hover a horse for its settling history."
-          : view === "act" ? "Where they actually were at the 800m (or 400m), and where they finished. Lanes are by barrier (1–5, 6–10, 11+)."
+        <div class="smap ${cw ? "cw" : "acw"}"><div class="slanes" data-smap>${(edit ? LANES : RUNL).map((l, i, A) => `<div class="slane" style="top:${i * (100 / A.length)}%;height:${100 / A.length}%"><span>${l}</span></div>`).join("")}${chips}</div><div class="sticks">${ticks}</div></div>
+        <p class="pad note" style="padding-top:0">${view === "our" ? "Our Map: from where each horse has settled in its last 10 runs (allowing for its barrier each time) and today's barrier. Rows are how wide they run: a horse drawn inside sits inside any horse drawn outside it that's with it, and a wider-drawn horse only crosses in if it's 2 lengths clear. Faded = no settling data yet. Hover a horse for its settling history."
+          : view === "act" ? "Where they actually were at the 800m (or 400m), and where they finished. Rows are how wide, by the same rule: the inside draw stays inside unless 2 lengths clear."
           : "My Map: it starts as a copy of Our Map, so just drag the horses you see differently: across = lengths off the lead, down = how wide. First starters wait in the box below for you to slot in. Reset to Our Map puts them all back; Clear empties it to place every horse yourself. Saved in this browser."}</p>`;
+      layChips(mapEl, !edit);
       // Our Map: the first starters listed underneath, not guessed onto the map
       const fsl = live.filter((r) => FS.has(r.horse_key)).sort((a, b) => (num(a.number) || 99) - (num(b.number) || 99));
       if (view === "our" && fsl.length) mapEl.insertAdjacentHTML("beforeend", `<div class="mpool fsrow"><div class="mini"><b>First starter${fsl.length === 1 ? "" : "s"}</b>: no race form to place ${fsl.length === 1 ? "it" : "them"} by. In the race ${fsl.length === 1 ? "it runs" : "they run"} from midfield; on My Map you can slot ${fsl.length === 1 ? "it" : "them"} in where you like.</div>
@@ -1713,6 +1848,31 @@
           ${left.map((r) => `<span class="pchip" data-k="${esc(r.horse_key)}" title="${esc(r.horse)} (barrier ${barTxt(r)})${FS.has(r.horse_key) ? ": first starter" : ""}">${silk(r)}<span class="mno">${esc(r.number || "")}</span><span class="mnm">${esc(r.horse)}${fsMark(r.horse_key)}</span><small>b${esc(barTxt(r))}</small></span>`).join("")}</div>`);
         bindDrag($("[data-smap]", mapEl), $("[data-pool]", mapEl), maxL);
       }
+    }
+    // within a lane, the lower barrier is always inside: horses within 2 lengths of each other sit side by side with the
+    // inside draw on the inner row (a wider horse can only take the inner row if it's 2+ lengths clear, as in a race).
+    // Uses each chip's real width, so a long name doesn't sit on top of its neighbour.
+    // Our Map / actual: rows are where they run - on the fence, 2 wide, 3 wide... Placed in barrier order, so a horse
+    // drawn inside is always inside a horse drawn outside it when they're together. A wider-drawn horse only gets in
+    // (to the fence, or any lane) if it's 2+ lengths clear of the inside-drawn horses there - as in a race, it can't cut
+    // across them. Each chip's real width counts too, so a long name doesn't sit on its neighbour.
+    // My Map keeps the barrier lanes you drag between (two or three rows inside each).
+    function layChips(el, run) {
+      const box = $("[data-smap]", el); if (!box) return;
+      if (!box.__ro && window.ResizeObserver) { let w0 = box.clientWidth; box.__ro = new ResizeObserver(() => { if (box.clientWidth && box.clientWidth !== w0) { w0 = box.clientWidth; layChips(el, run); } }); box.__ro.observe(box); }
+      if (!box.clientWidth) return;
+      const cs = $$(".mchip", box), ord = (a, b) => (+a.dataset.bar) - (+b.dataset.bar) || (+a.dataset.x) - (+b.dataset.x);
+      const put = (list, nrows, topOf) => { const rows = Array.from({ length: nrows }, () => []);
+        for (const c of list.sort(ord)) {
+          const o = { x: +c.dataset.x, cx: c.offsetLeft, w: c.offsetWidth };
+          const hits = (row) => row.filter((q) => Math.abs(q.cx - o.cx) < (q.w + o.w) / 2 + 4 || Math.abs(q.x - o.x) < 2).length;
+          let sub = rows.findIndex((row) => !hits(row));
+          if (sub < 0) sub = nrows - 1;
+          rows[sub].push(o); c.style.top = topOf(sub);
+        } };
+      if (run) { put(cs, RUNL.length, (i) => `${i * (100 / RUNL.length)}%`); return; }
+      const by = {}; cs.forEach((c) => (by[c.dataset.ln] ||= []).push(c));
+      for (const [ln, list] of Object.entries(by)) put(list, 3, (i) => `${(+ln) * (100 / NL) + i * (100 / NL / 3)}%`);
     }
     // drag a horse from the box onto the map, around the map, or back into the box (mouse or finger)
     function bindDrag(lanes, pool, maxL) {
@@ -2088,7 +2248,7 @@
       ${rowsOf.length ? `<div class="tablewrap"><table class="hdform"><thead><tr><th>Date</th><th title="Days since its previous run: 28-59 freshened, 60+ first up, over 180 a long spell, 7 or fewer backing up">Days</th><th class="name">Track</th><th>Dist</th><th>Going</th><th>Class</th><th>Finish</th><th>Margin</th><th title="Sporting Almanac rating for the run">Rtg</th><th>Bar</th><th>Wt</th><th class="name">Jockey</th><th>Settled</th><th title="Positions in running: at the 800m, then the 400m">PIR</th><th>SP</th><th>Time</th></tr></thead><tbody>
         ${rowsOf.map(({ h, t }) => t ? dtriRow(t) : `<tr class="${pos(h) === 1 ? "win" : ""}"><td><a href="${meetingURL(h.track, h.date)}" title="Every result at this meeting">${esc(fmtDate(h.date))}</a></td>${gapTd(prior[prior.indexOf(h) + 1] ? daysBetween(h.date, prior[prior.indexOf(h) + 1].date) : null)}<td class="name">${esc(track(h.track, h).name)}${h.aka ? ` <span class="akatag" title="Raced under its other name">as ${esc(h.aka)}</span>` : ""}</td><td>${dash(h.distance)}</td>
           <td>${esc(goingLabel(h)) || "—"}</td><td>${esc(classLabel(h) || "")}</td><td><a href="${raceURL(h)}" title="Open the race"><b>${posLabel(h)}</b>${h.starters ? `<span class="mini">/${esc(h.starters)}</span>` : ""}</a>${formBadges(h, prior[prior.indexOf(h) + 1] || null)}</td>
-          <td>${marginTxt(h)}</td>${rtgTd(h)}<td>${dash(h.barrier)}</td><td>${dash(h.weight)}</td><td class="name">${esc(pname(h.jockey) || "—")}</td><td>${settledWord(h) || "—"}</td><td>${pirCell(h) || "—"}</td>${spCell(h)}<td class="mtpick" data-i="${last.indexOf(h)}">${goldTime(h, timeCell(h))}${l600Txt(h)}</td></tr>`).join("")}
+          <td>${marginTxt(h)}</td>${rtgTd(h)}<td>${dash(h.barrier)}</td><td>${dash(h.weight)}</td><td class="name">${esc(pname(h.jockey) || "—")}</td><td>${settledWord(h) || "—"}</td><td>${pirCell(h) || "—"}</td>${spCell(h)}<td class="mtpick" data-i="${last.indexOf(h)}">${goldTime(h, timeCell(h))}${l600Txt(h)}</td></tr>${stableRow(h, prior[prior.indexOf(h) + 1], 18)}`).join("")}
       </tbody></table></div><div class="mtimes" data-mt="${esc(JSON.stringify(last.map((h) => [h.track, h.date, num(h.distance), h.race, posLabel(h) || ""])))}" data-sel="0"><p class="mini">Loading winning times…</p></div>` : `<p class="note">First starter — no race record yet.</p>`}${vetNotes(r)}
       <p class="mini" style="margin:6px 0 0"><a href="${horseURL(r.horse, r)}">Full profile for ${esc(r.horse)} →</a></p></div>`;
   }
@@ -2194,7 +2354,10 @@
     return FAST_TH.trial[tr.state] ?? FAST_TH.trial.other; };
   // health flags from the stewards' reports (bled / heart / lame / breathing / must trial / heat stress / lost a plate)
   const VET = {}, vetAsked = {};
-  const VET_KIND = { bled: ["🩸", "Bled"], eiph: ["🔬", "EIPH"], heart: ["❤️", "Heart"], lame: ["🦵", "Lame"], breathing: ["🫁", "Breathing"], trial: ["📋", "Must trial / vet cert"], heat: ["🌡", "Heat stress"], plate: ["🧲", "Lost a plate"] };
+  const VET_KIND = { bled: ["🩸", "Bled"], eiph: ["🔬", "EIPH"], heart: ["❤️", "Heart"], lame: ["🦵", "Lame"], breathing: ["🫁", "Breathing"], trial: ["📋", "Must trial / vet cert"], heat: ["🌡", "Heat stress"], plate: ["🧲", "Lost a plate"],
+    cut: ["🩹", "Cuts / abrasions"], galloped: ["🐾", "Galloped on"], headx: ["🤕", "Head trauma"], action: ["🦿", "Action not right"] };
+  // the vet hub on a meeting page, in this order
+  const VET_HUB = ["lame", "cut", "galloped", "bled", "eiph", "headx", "action", "heart", "breathing"];
   function loadVet(d, runs) {
     const keys = [...new Set(runs.map((r) => r.horse_key).filter((k) => k && !vetAsked[d + "|" + k]))];
     if (!keys.length) return Promise.resolve();
@@ -2230,7 +2393,9 @@
   function loadFast(d, runs) {
     const mine = [...new Set(runs.filter((r) => !isScr(r)).map((r) => r.horse_key).filter(Boolean))];
     const keys = mine.filter((k) => !(d + "|" + k in fastAsked));
-    const waiting = [...new Set(mine.filter((k) => fastWait[d + "|" + k]).map((k) => fastWait[d + "|" + k]))];
+    // the race-morning locked ratings for these meetings come with it (every page that rates a field loads this)
+    const pre = [...new Set(runs.map((r) => String(r.track || "").toUpperCase()).filter(Boolean))].map((t) => loadPre(t, d));
+    const waiting = [...new Set(mine.filter((k) => fastWait[d + "|" + k]).map((k) => fastWait[d + "|" + k])), ...pre];
     if (!keys.length) return Promise.all(waiting).then(() => {});
     keys.forEach((k) => fastAsked[d + "|" + k] = 1);
     const p = loadFastNow(d, keys).finally(() => keys.forEach((k) => delete fastWait[d + "|" + k]));
@@ -2284,7 +2449,7 @@
     const anchor = $(where.anchor); if (!anchor) return;
     anchor.insertAdjacentHTML(where.pos || "afterend", ` <button id="fastbtn" class="btn fastbtn${HR.length ? "" : " none"}" type="button" title="Runners whose last race was run quicker than the average winning time there (finished 1st to 5th)">⏱ Fast races (${HR.length})</button>`
       + ` <button id="fastbtn2" class="btn fastbtn${HT.length ? "" : " none"}" type="button" title="Runners whose trial or jump-out since their last race was run quicker than the average there">⏱ Fast trials & jump-outs (${HT.length})</button>`);
-    if (where.anchor === "#skbtn") stewHubButtons(card, t, d, goRace, "#fastbtn2", where.after);
+    if (where.anchor === "#skbtn") stewHubButtons(card, t, d, goRace, "#fastbtn2", where.after).then(() => vetHubButton(card, t, d, goRace, where.after)).catch(() => {});
     const fin = (r) => { const p = parseInt(r.position, 10); return p > 0 ? `<b class="${p === 1 ? "pos" : ""}">${p === 1 ? "Won" : p + ["th", "st", "nd", "rd"][(p % 100 > 10 && p % 100 < 14) || p % 10 > 3 ? 0 : p % 10]}</b>${r.starting_odds ? ` <span class="mini">${esc(String(r.starting_odds).startsWith("$") ? r.starting_odds : "$" + r.starting_odds)}</span>` : ""}` : ""; };
     const show = (kind, hits) => {
       const open = $("#fastpanel"); $(".stewpanel")?.remove();
@@ -2333,6 +2498,37 @@
       $(".stewx").onclick = () => $(".stewpanel")?.remove();
       $$(".stewpanel [data-race]").forEach((x) => x.onclick = () => goRace(+x.dataset.race));
     });
+  }
+  // the vet hub, after the stewards' buttons: runners whose LAST start brought a vet finding (lame, cuts, galloped on, bled...)
+  async function vetHubButton(card, t, d, goRace, hostSel) {
+    $("#vetbtn")?.remove(); $(".vetpanel")?.remove();
+    const runs = card.runs.filter((r) => !isScr(r));
+    await loadVet(d, runs);
+    const lastDate = (r) => { const F = FAST[d + "|" + r.horse_key]; const f = F && (F.kind === "run" ? F : F.run); return f ? f.date : (STEW_LAST[r.horse_key] || {}).date || null; };
+    const hits = [];
+    runs.forEach((r) => { const l = (VET[d + "|" + r.horse_key] || []).filter((x) => VET_HUB.includes(x.kind)); if (!l.length) return;
+      const ld = lastDate(r) || l[0].date, at = l.filter((x) => x.date === ld); if (!at.length) return;
+      hits.push({ r, kinds: [...new Set(at.map((x) => x.kind))].sort((a, b) => VET_HUB.indexOf(a) - VET_HUB.indexOf(b)), x: at[0] }); });
+    hits.sort((a, b) => a.r.race - b.r.race || (parseInt(a.r.number) || 99) - (parseInt(b.r.number) || 99));
+    const after = [...$$(".stewbtn")].pop() || $("#fastbtn2"); if (!after) return;
+    after.insertAdjacentHTML("afterend", ` <button id="vetbtn" class="btn fastbtn${hits.length ? "" : " none"}" type="button" title="Runners whose last start brought a vet finding from the stewards: lame, cuts / abrasions, galloped on, bled, EIPH, head trauma, action not right">🩺 Vet (${hits.length})</button>`);
+    let only = "";
+    const draw = () => {
+      const L = only ? hits.filter((h) => h.kinds.includes(only)) : hits;
+      const cnt = (k) => hits.filter((h) => h.kinds.includes(k)).length;
+      const ran = L.filter((x) => parseInt(x.r.position, 10) > 0).length, won = L.filter((x) => parseInt(x.r.position, 10) === 1).length;
+      return `<section class="panel vetpanel stewpanel" data-k="vet"><div class="panelhead">🩺 Vet findings last start at ${esc(track(t, card.runs[0]).name)}${ran ? ` <span class="mini">· ${won} of ${ran} won today</span>` : ""}<button class="btn small vetx" type="button">Close</button></div>
+        <div class="pad"><span class="seg"><button class="filter ${only ? "" : "active"}" data-vk="">All (${hits.length})</button>${VET_HUB.filter((k) => cnt(k)).map((k) => `<button class="filter ${only === k ? "active" : ""}" data-vk="${k}">${VET_KIND[k][0]} ${VET_KIND[k][1]} (${cnt(k)})</button>`).join("")}</span></div>
+        ${L.length ? `<div class="tablewrap"><table class="rtable"><thead><tr><th>Race</th><th>No.</th><th class="name">Horse</th><th class="name">Finding</th><th class="name">From</th><th class="name">Stewards' comment</th>${ran ? "<th>Today</th>" : ""}</tr></thead><tbody>
+        ${L.map(({ r, kinds, x }) => `<tr><td><a href="javascript:void 0" data-race="${r.race}">R${r.race}</a></td><td>${esc(r.number || "")}</td><td class="name"><a href="${horseURL(r.horse, r)}"><b>${esc(r.horse)}</b></a></td>
+          <td class="name">${kinds.map((k) => `<span class="vetchip v-${k}">${VET_KIND[k][0]} ${VET_KIND[k][1]}</span>`).join(" ")}</td>
+          <td class="name mini"><a href="${raceURL(x)}">${fmtDate(x.date)} ${esc(track(x.track).name)} R${x.race}</a></td><td class="name stewtext">${esc(x.text || "")}</td>${ran ? `<td>${parseInt(r.position, 10) > 0 ? (parseInt(r.position, 10) === 1 ? "<b class=\"pos\">Won</b>" : ordinal(parseInt(r.position, 10))) : ""}</td>` : ""}</tr>`).join("")}</tbody></table></div>`
+        : `<p class="pad">No runners here had a vet finding at their last start.</p>`}</section>`; };
+    const open = () => { $(".vetpanel")?.remove(); const host = $(hostSel) || after; host.insertAdjacentHTML("afterend", draw());
+      $(".vetx").onclick = () => $(".vetpanel")?.remove();
+      $$(".vetpanel [data-vk]").forEach((b) => b.onclick = () => { only = b.dataset.vk; open(); });
+      $$(".vetpanel [data-race]").forEach((x) => x.onclick = () => goRace(+x.dataset.race)); };
+    $("#vetbtn").onclick = () => { const was = $(".vetpanel"); $(".stewpanel")?.remove(); $("#fastpanel")?.remove(); if (was) return; open(); };
   }
   // positions in running: where it was at the 800m and the 400m ("12-12" got back and stayed there, "1-1" led all the way)
   // days between runs: backing up (7 or fewer), freshened (28-59), first up (60+), long spell (more than 180)
@@ -2486,14 +2682,42 @@
     if (prior.length < 10 || prior.some((h) => pos(h) === 1)) return 0;
     return Math.min(8, 3 + (prior.length - 10) * 0.5);
   }
+  // ---- the lock: the first time a race's ratings are fully worked out once the final field is out (before it starts) they're
+  // saved, and from then on every page shows that saved version - before the race, in the results and in the record.
+  // Only a scratching changes the order (the rest move up).
+  const PRE = {}, preAsked = {}, prePosted = {};
+  function loadPre(t, d) {
+    const k = t + "|" + d; if (k in preAsked) return preAsked[k];
+    return preAsked[k] = get(`/api/pre-ratings?track=${encodeURIComponent(t)}&date=${d}`).then((x) => { PRE[k] = x && typeof x === "object" ? x : {}; })
+      .catch(() => { PRE[k] = {}; });
+  }
+  function lockRace(pk, race, out, r0) {
+    const id = pk + "|" + race; if (prePosted[id]) return; prePosted[id] = 1;
+    const rows = Object.fromEntries(Object.entries(out).map(([k, x]) => [k, { mark: x.mark, raw: x.raw, pen: x.pen, adj: x.adj, last: x.last, best: x.best, n: x.n, ...(x.trial ? { trial: x.trial } : {}) }]));
+    fetch(API + "/api/pre-ratings", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ track: String(r0.track).toUpperCase(), date: r0.date, race: Number(race), rows }) })
+      .then((x) => x.json()).then((j) => { if (j && j.saved) (PRE[pk] ||= {})[race] = rows; else if (j && j.ok) { delete preAsked[pk]; loadPre(String(r0.track).toUpperCase(), r0.date); } })
+      .catch(() => { delete prePosted[id]; });
+  }
   function fieldRatings(runs, history) {
     const out = {};
+    const live0 = runs.filter((r) => !isScr(r)), r0 = live0[0] || runs[0];
+    const pk = r0 ? String(r0.track || "").toUpperCase() + "|" + r0.date : "", L = pk && PRE[pk] ? PRE[pk][r0.race] : null;
+    if (L) {   // locked on race morning: shown as saved; ranks over the runners still in it
+      live0.forEach((r) => { const x = L[r.horse_key]; if (x && isFinite(+x.adj)) out[r.horse_key] = { ...x }; });
+      Object.entries(out).sort((a, b) => b[1].adj - a[1].adj).forEach(([k, x], i, A) => { x.rank = i + 1; x.of = A.length; });
+      Object.defineProperty(out, "locked", { value: true, enumerable: false });
+      return out;
+    }
     if (fewRaced(runs, history)) { Object.defineProperty(out, "few", { value: true, enumerable: false }); return out; }
     runs.filter((r) => !isScr(r)).forEach((r) => { const m = markOf(history[r.horse_key], r.date) || trialMark(r); if (!m) return;
       const w = carried(r), pen = maidenPen(history[r.horse_key], r.date);
       out[r.horse_key] = { ...m, raw: m.mark, pen, mark: m.mark - pen, adj: m.mark - pen - (w ? 2 * (w - 58) : 0) }; });
     const order = Object.entries(out).sort((a, b) => b[1].adj - a[1].adj);
     order.forEach(([k, x], i) => { x.rank = i + 1; x.of = order.length; });
+    // final field out (barriers drawn), before the jump, everything loaded (ratings, trial times, no lock yet): lock it
+    if (r0 && order.length && r0.date >= todayISO() && runs.every((r) => isScr(r) || num(r.barrier) > 0) && pk in PRE && !(r0.start_time && Date.parse(r0.start_time) <= Date.now())
+        && !pos(r0) && live0.every((r) => rateAsked[r.horse_key] === 1 && (r.date + "|" + r.horse_key) in fastAsked && !fastWait[r.date + "|" + r.horse_key]))
+      lockRace(pk, r0.race, out, r0);
     return out;
   }
   function rtgFieldCell(r, F, loaded) {
@@ -2545,7 +2769,7 @@
       const s = horseStats(history[r.horse_key] || [], r), scr = isScr(r), dual = scr ? [] : dualOthers(r);
       return `<tr class="${dual.length ? "dualrow" : ""}" style="${scr ? "opacity:.45;text-decoration:line-through" : ""}"><td><b>${dash(r.number)}</b>${Number(r.emergency) === 1 ? ' <span class="pill">EM</span>' : ""}</td>
         <td class="name">${(DROP.set(r.race + "|" + r.horse_key, { r, prior: history[r.horse_key] || [] }), dropCell(r))}${noteIcon(r)}${fastIcon(r)}${wasLine(r)}${((c) => c ? `<div class="vetchips">${c}</div>` : "")(vetChips(r, history[r.horse_key]))}${firstAusNote(firstInAus(r, history[r.horse_key]))}${dual.length ? `<div class="mini dualnote"><b>Dual accepted</b> · also ${dual.map((x) =>
-          `<a href="${raceURL({ track: x.track, date: r.date, race: x.race })}">${esc(track(x.track).name)} R${x.race}</a>${x.start_time ? ` <span>${esc(fmtTime(x.start_time))}</span>` : ""}`).join(", ")}</div>` : ""}${r.gear ? `<div class="mini">Gear: ${esc(r.gear)}</div>` : ""}</td><td class="l5">${scr ? "" : s.last5 || "—"}</td><td>${barTxt(r)}</td><td>${wt(r)}</td>${rtgFieldCell(r, F, loaded)}
+          `<a href="${raceURL({ track: x.track, date: r.date, race: x.race })}">${esc(track(x.track).name)} R${x.race}</a>${x.start_time ? ` <span>${esc(fmtTime(x.start_time))}</span>` : ""}`).join(", ")}</div>` : ""}${r.gear ? `<div class="mini">Gear: ${gearHi(r.gear)}</div>` : ""}</td><td class="l5">${scr ? "" : s.last5 || "—"}</td><td>${barTxt(r)}</td><td>${wt(r)}</td>${rtgFieldCell(r, F, loaded)}
         <td>${personLink("jockey", r.jockey)}</td><td>${personLink("trainer", r.trainer)}${((st) => st && st.n < 3
           ? `<div class="mini newstable" title="Previously trained by ${esc(pname(st.from))}"><b>New stable</b> · ${ordStart(st.n + 1)} start<br>was ${esc(pname(st.from))}</div>` : "")(stableStint(r.trainer, history[r.horse_key]))}</td>${lswCell(history[r.horse_key] || [], r)}${lastSpCell(history[r.horse_key] || [])}<td>${s.career.text}</td><td>${s.dist.text}</td>${bestHereTd(r, BH)}<td title="${esc(classKey(r) ? "Record in " + classKey(r).replace(/^C(\d)$/, "Class $1").replace(/^R/, "Rating ").replace(/^MDN$/, "Maiden").replace(/^RST$/, "Restricted") + " races" : "Today's class isn't a graded level (Open, Handicap...)")}">${s.cls ? s.cls.text : "—"}</td><td class="gocell">${goingAll(history[r.horse_key], r)}</td>
         ${daysTd(s.daysSince)}${mypCell(r, scr)}<td><button class="star ${b[r.horse] ? "on" : ""}" data-h="${esc(r.horse)}" title="Blackbook">${b[r.horse] ? "★" : "☆"}</button></td></tr>${scr ? "" : stewRow(lastStew(r, history), 17)}`;
@@ -2960,7 +3184,7 @@
   // ---------------------------------------------- Apprentices (Australia)
   pages["apprentices"] = async function () {
     loading($("#abody"));
-    let data; try { data = await get("/api/apprentices"); } catch (e) { return fail($("#abody"), e); }
+    let data; try { data = await get("/api/apprentices?v=5"); } catch (e) { return fail($("#abody"), e); }
     const all = (data && data.apprentices) || [];
     const SET = ["Leader", "On Pace", "Midfield", "Off Pace", "Backmarker"];
     const pct = (w, n) => n ? Math.round(1000 * w / n) / 10 : null;
@@ -2979,6 +3203,7 @@
         ["Place %", (a) => a.place, (a) => a.place + "%"], ["ROI", (a) => a.roi ?? -999, (a) => roiTxt(a.roi)], ["A/E", (a) => a.ae ?? -1, (a) => aeTxt(a.ae)],
         ["Metro", (a) => a.metro ? (a.metro.rides ? a.metro.strike : -1) : -1, (a) => a.metro && a.metro.rides ? `${a.metro.wins}/${a.metro.rides} <span class="mini">${a.metro.strike}%</span>` : "—", "", "all"],
         ["Last 50", (a) => a.last50.strike, (a) => `${a.last50.wins} wins <span class="mini">${a.last50.strike}%</span>`],
+        ["Wet tracks", (a) => a.wet && a.wet.rides >= 5 ? a.wet.strike : -1, (a) => a.wet && a.wet.rides ? `<span title="Soft 5 to heavy 10: wins / rides, place ${a.wet.place}%">${a.wet.wins}/${a.wet.rides} <span class="mini">${a.wet.strike}%</span></span>` : "—"],
         ["Rides most for", (a) => a.trainers[0] ? a.trainers[0].rides : 0, (a) => a.trainers.map((t) => `${personLink("trainer", t.name)} <span class="mini">${t.wins}/${t.rides}</span>`).join("<br>") || "—", "name"],
         ["Rides to come", (a) => a.upcoming, (a) => a.upcoming || "—"]],
       settle: [["Rider", (a) => a.name, name, "name"], ["State", (a) => a.state, (a) => esc(a.state || "—")], ["Claim", (a) => a.claim, (a) => a.claim + "kg"], ["Rides", (a) => a.rides, (a) => a.rides],
@@ -3670,6 +3895,8 @@
       ["12m place %", (x) => pct(x.y.p, x.y.r), (x) => pct(x.y.p, x.y.r) + "%"], ["12m ROI", (x) => x.y.roi ?? -999, (x) => roiTxt(x.y.roi)], ["12m A/E", (x) => x.y.ae ?? -1, (x) => aeTxt(x.y.ae)],
       [S.who === "jockey" ? "Rode leaders" : "Leaders", (x) => x.y.lr || 0, (x) => x.y.lr || "—"],
       ["On leaders", (x) => x.y.lr >= 5 ? pct(x.y.lw, x.y.lr) : -1, (x) => x.y.lr ? `<b>${x.y.lw}/${x.y.lr}</b> <span class="mini">${pct(x.y.lw, x.y.lr)}%</span>` : "—"],
+      // wet tracks (soft 5 to heavy 10) over the last 12 months
+      ["Wet tracks", (x) => x.wet && x.wet.r >= 5 ? pct(x.wet.w, x.wet.r) : -1, (x) => x.wet && x.wet.r ? `<span title="Soft 5 to heavy 10, last 12 months: wins / ${S.who === "jockey" ? "rides" : "runners"}, place ${pct(x.wet.p, x.wet.r)}%"><b>${x.wet.w}/${x.wet.r}</b> <span class="mini">${pct(x.wet.w, x.wet.r)}%</span></span>` : "—"],
       ["Last", (x) => x.last, (x) => `<span class="mini">${fmtDate(x.last)}</span>`]];
     const minFor = { l50: 50, l150: 150, y: 50 };
     const drawL = () => {
@@ -3691,7 +3918,7 @@
     };
     const loadL = async () => { $("#jtlb").innerHTML = `<tr><td colspan="12" class="mini">Loading…</td></tr>`;
       L = null;
-      for (let i = 1; i <= 3 && !L; i++) { try { L = await get(`/api/jt-leaders?v=4&who=${S.who}&state=${S.state}&region=${isEU(S.state) ? "all" : S.region}`); }
+      for (let i = 1; i <= 3 && !L; i++) { try { L = await get(`/api/jt-leaders?v=5&who=${S.who}&state=${S.state}&region=${isEU(S.state) ? "all" : S.region}`); }
         catch (e) { if (i === 3) { $("#jtlb").innerHTML = `<tr><td colspan="12">Couldn't load that just now. Try again in a minute.<div class="mini">Server said: ${esc(e.message || String(e))}</div></td></tr>`; return; }
           $("#jtlb").innerHTML = `<tr><td colspan="12" class="mini">Adding up the year's results… (${i + 1} of 3)</td></tr>`; await new Promise((ok) => setTimeout(ok, 2000 * i)); } }
       drawL(); };
@@ -3776,6 +4003,152 @@
     $$("#jtboards button").forEach((x) => x.onclick = () => showBoard(x.dataset.b));
     showBoard(S.board);
   }
+  // our own drawing of a course from its facts: a stadium shape with the right circumference and home straight, the
+  // winning post, the way they run, and the distance back from the post every 200m (chutes and odd shapes aren't known)
+  function trackSchematic(f, cw, dists) {
+    const C = Number(f.circ) || 0, S0 = Number(f.straight) || 0; if (!(C > 400)) return "";
+    let S = S0 || C * 0.2, r = (C - 2 * S) / (2 * Math.PI);
+    if (r < C * 0.08) { r = C * 0.08; S = (C - 2 * Math.PI * r) / 2; }
+    const W = 680, pad = 90, k = (W - 2 * pad) / (S + 2 * r), H = Math.round(2 * r * k + 2 * pad + 20);
+    const cx1 = pad + r * k, cx2 = pad + (r + S) * k, top = pad, bot = pad + 2 * r * k, cy = (top + bot) / 2, R = r * k;
+    // the post at the end of the home straight (along the bottom); the run goes left to right there when anticlockwise
+    const postX = cw ? cx1 : cx2;
+    // a point d metres back from the post, travelling against the run
+    const at = (d) => { d = ((d % C) + C) % C; const seg = [S, Math.PI * r, S, Math.PI * r];
+      // walking backwards from the post: along the home straight, round the turn, down the back straight, round the other turn
+      let x, y, i = 0; while (i < 4 && d > seg[i]) { d -= seg[i]; i++; }
+      const sgn = cw ? 1 : -1;                       // + = moving right along the bottom when walking backwards (clockwise run)
+      if (i === 0) { x = postX + sgn * d * k; y = bot; }
+      else if (i === 1) { const a = d / r, ccx = cw ? cx2 : cx1; x = ccx + sgn * Math.sin(a) * R; y = cy + Math.cos(a) * R; }
+      else if (i === 2) { x = (cw ? cx2 : cx1) - sgn * d * k; y = top; }
+      else { const a = d / r, ccx = cw ? cx1 : cx2; x = ccx - sgn * Math.sin(a) * R; y = cy - Math.cos(a) * R; }
+      return [x, y]; };
+    const outer = `M${cx1},${top} L${cx2},${top} A${R},${R} 0 0 1 ${cx2},${bot} L${cx1},${bot} A${R},${R} 0 0 1 ${cx1},${top} Z`;
+    // the 200m markers (small, inside the track), and a flag at the start of every distance raced here, outside it
+    const marks = []; for (let d = 200; d < C; d += 200) marks.push(d);
+    const out = (x, y, o) => { const dx = x - (x < cx1 ? cx1 : x > cx2 ? cx2 : x), dy = y - cy, m = Math.hypot(dx, x < cx1 || x > cx2 ? dy : (y < cy ? -1 : 1)) || 1;
+      return x < cx1 || x > cx2 ? [x + dx / m * o, y + dy / m * o] : [x, y + (y < cy ? -o : o)]; };
+    const lab = (d) => { const [x, y] = at(d), [ix, iy] = out(x, y, -16);
+      return `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="1.8" fill="#64748b"/>${d % 400 ? "" : `<text x="${ix.toFixed(1)}" y="${(iy + 4).toFixed(1)}" text-anchor="middle" font-size="9" fill="#64748b">${d}</text>`}`; };
+    const D = [...new Set((dists || []).map(Number).filter((d) => d >= 700 && d <= 4000))].sort((a, b) => a - b);
+    let placed = [];
+    const flag = (d) => { const [x, y] = at(d); let o = 20; const near = () => placed.some(([px, py]) => Math.hypot(px - lx, py - ly) < 30);
+      let [lx, ly] = out(x, y, o); while (near() && o < 80) { o += 15; [lx, ly] = out(x, y, o); } placed.push([lx, ly]);
+      return `<line x1="${x.toFixed(1)}" y1="${y.toFixed(1)}" x2="${lx.toFixed(1)}" y2="${ly.toFixed(1)}" stroke="#1d4ed8" stroke-width="1"/><circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="4.5" fill="#1d4ed8" stroke="#fff" stroke-width="1.5"/>
+        <text x="${lx.toFixed(1)}" y="${(ly + (ly < cy ? -3 : 11)).toFixed(1)}" text-anchor="middle" font-size="11" font-weight="700" fill="#1d4ed8">${d}${d > C ? "*" : ""}</text>`; };
+    const ax = cw ? postX + 90 : postX - 90, arrow = cw ? `M${ax},${bot + 26} l-40,0 m0,0 l8,-5 m-8,5 l8,5` : `M${ax},${bot + 26} l40,0 m0,0 l-8,-5 m8,5 l-8,5`;
+    return `<svg viewBox="0 0 ${W} ${H}" class="tkmap" role="img" aria-label="Track map">
+      <path d="${outer}" fill="#ecfdf5" stroke="#16a34a" stroke-width="10" stroke-linejoin="round"/>
+      <path d="M${cw ? cx2 : cx1},${bot} L${cw ? cx1 : cx2},${bot}" stroke="#15803d" stroke-width="10"/>
+      <line x1="${postX}" y1="${bot - 16}" x2="${postX}" y2="${bot + 16}" stroke="#dc2626" stroke-width="3"/><text x="${postX}" y="${bot - 22}" text-anchor="middle" font-size="12" font-weight="700" fill="#dc2626">Finish post</text>
+      ${marks.map(lab).join("")}
+      ${D.map(flag).join("")}
+      <path d="${arrow}" stroke="#334155" stroke-width="2" fill="none"/>
+      <text x="${(cx1 + cx2) / 2}" y="${cy + 4}" text-anchor="middle" font-size="13" fill="#166534">${C}m round · straight ${S0 || "?"}m</text>
+      <text x="${(cx1 + cx2) / 2}" y="${bot + 30}" text-anchor="middle" font-size="11" fill="#334155">home straight</text>
+    </svg>`;
+  }
+  // ------------------------------------------------------------ Racetracks: one track, everything at once
+  pages["tracks"] = async function () {
+    const AUS = new Set(["VIC", "NSW", "QLD", "SA", "WA", "TAS", "ACT", "NT"]);
+    const codes = Object.entries(TRACKS).filter(([c, t]) => AUS.has(String(t[1]).toUpperCase()));
+    const names = [...new Set(codes.map(([c, t]) => t[0]))].sort();
+    $("#tklist").innerHTML = names.map((n) => `<option value="${esc(n)}">`).join("");
+    const q = new URLSearchParams(location.search);
+    const codeOf = (v) => { v = String(v || "").trim(); if (!v) return ""; const up = v.toUpperCase(); if (TRACKS[up]) return up;
+      const k = nameKey(v), hit = codes.find(([c, t]) => nameKey(t[0]) === k); return hit ? hit[0] : ""; };
+    $("#tkfind").onsubmit = (e) => { e.preventDefault(); const c = codeOf($("#tktrack").value);
+      if (!c) { $("#tkbody").innerHTML = `<div class="pad note">Pick a track from the list as you type.</div>`; return; }
+      location.search = `?track=${encodeURIComponent(c)}&period=${$("#tkperiod").value}`; };
+    const code = codeOf(q.get("track")), period = q.get("period") === "24" ? "24" : "12";
+    $("#tkperiod").value = period;
+    if (!code) {
+      $("#tkbody").innerHTML = `<section class="panel"><div class="panelhead">Tracks by state</div><div class="pad tkstates">${["VIC", "NSW", "QLD", "SA", "WA", "TAS", "ACT", "NT"].map((st) => { const L = codes.filter(([c, t]) => String(t[1]).toUpperCase() === st).sort((a, b) => a[1][0].localeCompare(b[1][0]));
+        return L.length ? `<div><b>${st}</b><div class="tklist">${[...new Map(L.map(([c, t]) => [t[0], c])).entries()].map(([n, c]) => `<a href="?track=${encodeURIComponent(c)}">${esc(n)}</a>`).join("")}</div></div>` : ""; }).join("")}</div></section>`;
+      return;
+    }
+    const T = track(code), all = sameTrackCodes(code, { track: code });
+    $("#tktrack").value = T.name; $("#tktitle").textContent = T.name; $("#tkcrumb").textContent = T.name; document.title = `${T.name} | Racetracks | The Sporting Almanac`;
+    $("#tksub").textContent = `${T.state || ""} · ${isClockwise({ track: code }) ? "clockwise (right-handed)" : "anticlockwise (left-handed)"} · the last ${period === "24" ? "2 years" : "12 months"}`;
+    $("#tkbody").innerHTML = `<div class="pad note">Adding up every race here…</div>`;
+    let H; try { H = await get(`/api/track-hub?track=${encodeURIComponent(all.join(","))}&period=${period}`); } catch (e) { H = null; }
+    if (!H || !H.meetings) { $("#tkbody").innerHTML = `<div class="pad note">Couldn't load that just now. Try again in a minute.</div>`; return; }
+    if (!H.meetings.length) { $("#tkbody").innerHTML = `<div class="pad note">No races here in that time.</div>`; return; }
+    const hasSyn = H.meetings.some((m) => m.g === "syn");
+    let g = "all", tab = "jockey", sortK = "w", railF = "all", openRail = "";
+    const pc = (o, k = "w") => o && o.r ? Math.round(100 * o[k] / o.r) : -1;
+    const GL = { all: "All tracks", dry: "Dry (F1–G4)", wet: "Wet (S5–H10)", syn: "Synthetic" };
+    const peopleTab = (who) => { const L = H.people[who].filter((o) => o[g] && o[g].r);
+      const v = (o, k) => { const x = o[g]; return k === "name" ? 0 : k === "wp" ? pc(x) : k === "pp" ? pc(x, "p") : k === "roi" ? (x.roi == null ? -999 : x.roi) : x[k]; };
+      L.sort((a, b) => sortK === "name" ? a.name.localeCompare(b.name) : v(b, sortK) - v(a, sortK) || b[g].w - a[g].w);
+      const th = (k, l) => `<th class="sortth${sortK === k ? " on" : ""}" data-k="${k}">${l}${sortK === k ? " ▾" : ""}</th>`;
+      return `<p class="mini pad" style="margin:0">${L.length} ${who === "jockey" ? "jockeys" : "trainers"} with a runner here (${GL[g].toLowerCase()}). Click a heading to sort, best first. Green: 20%+ wins from 5+ ${who === "jockey" ? "rides" : "runners"}.</p>
+        <div class="tablewrap"><table class="motab"><thead><tr><th class="name sortth${sortK === "name" ? " on" : ""}" data-k="name">${who === "jockey" ? "Jockey" : "Trainer"}</th>${th("r", who === "jockey" ? "Rides" : "Runners")}${th("w", "Wins")}${th("p", "Placed")}${th("wp", "Win %")}${th("pp", "Place %")}${th("prize", "Prize money")}${th("roi", "ROI")}${g === "all" ? "<th>Dry</th><th>Wet</th>" : ""}</tr></thead><tbody>
+        ${L.map((o) => { const x = o[g], good = x.r >= 5 && pc(x) >= 20; const mini = (y) => y && y.r ? `${y.w}/${y.r} <span class="mini">${pc(y)}%</span>` : "–";
+          return `<tr><td class="name"><a class="plink" href="${personURL(who, o.name)}">${esc(pname(personName(o.name)))}</a></td><td>${x.r}</td><td><b>${x.w}</b></td><td>${x.p}</td><td class="${good ? "mogood" : ""}">${pc(x)}%</td><td>${pc(x, "p")}%</td><td>$${x.prize.toLocaleString()}</td>
+            <td class="${x.roi > 0 ? "pos" : ""}">${x.roi == null ? "–" : (x.roi > 0 ? "+" : "") + x.roi + "%"}</td>${g === "all" ? `<td>${mini(o.dry)}</td><td>${mini(o.wet)}</td>` : ""}</tr>`; }).join("")}</tbody></table></div>`; };
+    const barTab = () => { const B = H.barriers[g] || {}, groups = ["≤1100m", "1200m", "1400m", "1600m", "1800–2100m", "2200m+"].filter((k) => B[k]);
+      if (!groups.length) return `<p class="pad note">No barrier figures for ${GL[g].toLowerCase()}.</p>`;
+      return groups.map((dg) => { const z = B[dg], bs = Object.keys(z).map(Number).sort((a, b) => a - b).filter((b) => z[b].r >= 3);
+        const best = Math.max(...bs.map((b) => pc(z[b])));
+        return `<div class="pad"><b>${dg}</b> <span class="mini">· ${bs.reduce((a, b) => a + z[b].w, 0)} races</span></div><div class="tablewrap"><table class="motab tkbars"><thead><tr><th>Barrier</th>${bs.map((b) => `<th>${b}</th>`).join("")}</tr></thead><tbody>
+          <tr><td class="name">Wins / runners</td>${bs.map((b) => `<td>${z[b].w}/${z[b].r}</td>`).join("")}</tr>
+          <tr><td class="name">Win %</td>${bs.map((b) => `<td class="${pc(z[b]) === best && z[b].w >= 2 ? "mobest" : pc(z[b]) >= 15 ? "mogood" : ""}">${pc(z[b])}%</td>`).join("")}</tr>
+          <tr><td class="name">Place %</td>${bs.map((b) => `<td>${pc(z[b], "p")}%</td>`).join("")}</tr></tbody></table></div>`; }).join("") + `<p class="mini pad">Barriers with 3+ runners. Best win strike rate in bold, 15%+ shaded.</p>`; };
+    const sRow = (o) => { if (!o || o.races < 3) return `<td colspan="${SETTLE.length + 1}" class="mini">not enough races</td>`; const b = Math.max(...SETTLE.map((k) => o[k]));
+      return SETTLE.map((k) => `<td class="${o[k] === b ? "mobest" : ""}">${Math.round(100 * o[k] / o.races)}%</td>`).join("") + `<td class="mini">${o.races}</td>`; };
+    const settleTab = () => { const ds = Object.keys(H.settle).map(Number).sort((a, b) => a - b).filter((d) => H.settle[d][g] && H.settle[d][g].races >= 3);
+      return ds.length ? `<div class="tablewrap"><table class="motab mosettle"><thead><tr><th>Distance</th>${SETTLE.map((k) => `<th>${k}</th>`).join("")}<th>Races</th></tr></thead><tbody>
+        ${ds.map((d) => `<tr><td><b>${d}m</b></td>${sRow(H.settle[d][g])}</tr>`).join("")}</tbody></table></div><p class="mini pad">Where the winners were in the running (at the 800m, or the 1200m in races of 1400m+), ${GL[g].toLowerCase()}. Most common in bold.</p>`
+        : `<p class="pad note">Not enough races for ${GL[g].toLowerCase()}.</p>`; };
+    const railTab = () => { const rk = Object.keys(H.byRail).filter((k) => railF === "all" || (railF === "true" ? k === "True" : k !== "True"))
+        .sort((a, b) => (a === "True" ? -1 : b === "True" ? 1 : parseFloat(a.slice(1)) - parseFloat(b.slice(1))));
+      const M = (k) => H.meetings.filter((m) => m.rk === k && (g === "all" || m.g === g));
+      return `<div class="pad"><span class="seg">${[["all", "All rails"], ["true", "True"], ["out", "Out"]].map(([v, l]) => `<button class="filter ${railF === v ? "active" : ""}" data-rail="${v}">${l}</button>`).join("")}</span></div>
+        ${rk.length ? `<div class="tablewrap"><table class="motab"><thead><tr><th class="name">Rail</th><th>Meetings</th>${SETTLE.map((k) => `<th>${k}</th>`).join("")}<th>Races</th><th>Winners' barriers 1–5 / 6–10 / 11+</th></tr></thead><tbody>
+        ${rk.map((k) => { const o = H.byRail[k][g], ms = M(k); if (!ms.length && !o) return "";
+          return `<tr class="tkrail${openRail === k ? " open" : ""}" data-rk="${esc(k)}"><td class="name"><b>${esc(k)}</b> <span class="mini">${openRail === k ? "▾" : "▸"}</span></td><td>${ms.length}</td>${sRow(o)}<td>${o && o.races ? `${Math.round(100 * o.bIn / o.races)}% / ${Math.round(100 * o.bMid / o.races)}% / ${Math.round(100 * o.bOut / o.races)}%` : "–"}</td></tr>
+            ${openRail === k ? `<tr><td colspan="${SETTLE.length + 4}" class="mini">${ms.map((m) => `<a href="${meetingURL(code, m.date)}">${fmtDate(m.date)}</a> ${esc(goingShort(m.going, m.gn))}`).join(" · ") || "No meetings on this kind of track"}</td></tr>` : ""}`; }).join("")}</tbody></table></div>
+        <p class="mini pad">Click a rail for its meetings. Rails come from the results and fields; a meeting with no rail recorded isn't counted here.</p>` : `<p class="pad note">No rails recorded here.</p>`}`; };
+    const meetTab = () => { const L = H.meetings.filter((m) => g === "all" || m.g === g);
+      return `<div class="tablewrap"><table class="motab"><thead><tr><th>Date</th><th>Races</th><th>Going</th><th class="name">Rail</th><th></th></tr></thead><tbody>
+        ${L.map((m) => `<tr><td><a href="${meetingURL(code, m.date)}"><b>${fmtDate(m.date)}</b></a></td><td>${m.races}</td><td>${esc(goingShort(m.going, m.gn) || "—")}</td><td class="name">${esc(m.rail || "—")}</td><td><a href="${meetingURL(code, m.date)}">Results & stewards →</a></td></tr>`).join("")}</tbody></table></div>`; };
+    const infoTab = async () => { const recs = await loadTrackRecords(code).catch(() => []);
+      const F = ((await get(`/api/track-facts?track=${encodeURIComponent(all.join(","))}`).catch(() => [])) || [])[0];
+      const cw = F && F.dir ? F.dir === "clockwise" : isClockwise({ track: code });
+      setTimeout(() => { const a = $("#tkmapat"); if (a) trackMap(a, code, Object.keys(H.settle), { track: code }, null); }, 0);
+      return `<div id="tkmapat"></div><div class="pad"><p><b>${esc(T.name)}</b> · ${esc(T.state || "")} · races ${cw ? "clockwise (right-handed)" : "anticlockwise (left-handed)"}${F ? ` · <b>${F.circ ? F.circ + "m" : "?"}</b> round · home straight <b>${F.straight ? F.straight + "m" : "?"}</b>` : ""}</p>
+
+        <p class="mini">${H.meetings.length} meetings in the last ${period === "24" ? "2 years" : "12 months"}: ${H.meetings.filter((m) => m.g === "dry").length} dry, ${H.meetings.filter((m) => m.g === "wet").length} wet${hasSyn ? `, ${H.meetings.filter((m) => m.g === "syn").length} synthetic` : ""}.</p></div>
+        ${recs.length ? `<div class="pad"><b>Track records</b></div><div class="tablewrap"><table class="motab"><thead><tr><th>Distance</th><th>Surface</th><th>Time</th><th class="name">Horse</th><th>Date</th></tr></thead><tbody>
+          ${recs.slice().sort((a, b) => a.dist - b.dist).map((x) => `<tr><td>${x.dist}m</td><td>${esc(x.surface || "")}</td><td><b>${esc(x.time || "")}</b></td><td class="name">${esc(x.horse || "")}</td><td>${esc(x.date || "")}</td></tr>`).join("")}</tbody></table></div><p class="mini pad">Track records from punters.com.au.</p>` : ""}
+        ${F ? "" : `<p class="mini pad">No size for this track yet, so no map.</p>`}`; };
+    const TABS = [["jockey", "Jockeys"], ["trainer", "Trainers"], ["bar", "Barriers"], ["settle", "Where winners settle"], ["rail", "Rails"], ["meet", "Meetings"], ["info", "Track info"]];
+    const draw = async () => {
+      const body = tab === "jockey" || tab === "trainer" ? peopleTab(tab) : tab === "bar" ? barTab() : tab === "settle" ? settleTab() : tab === "rail" ? railTab() : tab === "meet" ? meetTab() : await infoTab();
+      $("#tkbody").innerHTML = `<section class="panel"><div class="panelhead tkhead"><span class="seg">${TABS.map(([k, l]) => `<button class="filter ${tab === k ? "active" : ""}" data-tab="${k}">${l}</button>`).join("")}</span>
+        <span class="seg">${["all", "dry", "wet"].concat(hasSyn ? ["syn"] : []).map((k) => `<button class="filter ${g === k ? "active" : ""}" data-g="${k}">${GL[k]}</button>`).join("")}</span></div>${body}</section>`;
+      const box = $("#tkbody");
+      box.querySelectorAll("[data-tab]").forEach((b) => b.onclick = () => { tab = b.dataset.tab; sortK = "w"; draw(); });
+      box.querySelectorAll("[data-g]").forEach((b) => b.onclick = () => { g = b.dataset.g; draw(); });
+      box.querySelectorAll("th[data-k]").forEach((b) => b.onclick = () => { sortK = b.dataset.k; draw(); });
+      box.querySelectorAll("[data-rail]").forEach((b) => b.onclick = () => { railF = b.dataset.rail; draw(); });
+      box.querySelectorAll("tr[data-rk]").forEach((b) => b.onclick = () => { openRail = openRail === b.dataset.rk ? "" : b.dataset.rk; draw(); });
+    };
+    draw();
+  };
+  async function personTrials(type, name) {
+    let box = $("#ptrials"); if (!box) { $("#pbody").insertAdjacentHTML("afterend", `<div id="ptrials"></div>`); box = $("#ptrials"); }
+    const L = await get(`/api/person-trials?type=${type}&name=${encodeURIComponent(name)}`).catch(() => []);
+    if (!Array.isArray(L) || !L.length) { box.innerHTML = ""; return; }
+    const w = L.filter((x) => String(x.position).trim() === "1").length;
+    box.innerHTML = `<section class="panel"><div class="panelhead">Barrier trials & jump-outs · last 12 months <span class="mini">· ${L.length} ${type === "jockey" ? "rides" : "runners"}, ${w} heat${w === 1 ? "" : "s"} won</span></div>
+      <div class="tablewrap"><table><thead><tr><th>Date</th><th class="name">Venue</th><th>Heat</th><th>Dist</th><th>Going</th><th class="name">Horse</th><th>Finish</th><th>Margin</th><th class="name">${type === "jockey" ? "Trainer" : "Rider"}</th></tr></thead><tbody>
+      ${L.slice(0, 150).map((x) => { const u = `trials.html?date=${x.date}&track=${encodeURIComponent(x.track)}#heat${x.race}`, jo = /jump/i.test(x.race_name || "");
+        return `<tr><td><a href="${u}">${fmtDate(x.date)}</a></td><td class="name"><a href="${u}">${esc(track(x.track).name)}</a></td><td>${esc(String(x.race))}${jo ? ' <span class="pill">J/O</span>' : ""}</td><td>${dash(x.distance)}</td><td>${goCode(x)}</td>
+          <td class="name"><a href="${horseURL(x.horse)}">${esc(x.horse)}</a></td><td><a href="${u}"><b>${esc(posLabel(x) || x.position || "—")}</b>${x.starters ? `<span class="mini">/${esc(x.starters)}</span>` : ""}</a></td><td>${String(x.position).trim() !== "1" && x.margin ? esc(mgn(x.margin)) + "L" : ""}</td>
+          <td class="name">${personLink(type === "jockey" ? "trainer" : "jockey", type === "jockey" ? x.trainer : x.jockey)}</td></tr>`; }).join("")}</tbody></table></div></section>`;
+  }
   pages["person"] = async function () {
     // boxes: Jockey, Trainer, Track (any combination). Old links: ?type=jockey&name=...
     let jq = fixName(qs("jockey")), tq = fixName(qs("trainer"));
@@ -3815,7 +4188,9 @@
       catch (e) { if (attempt === 4) { $("#pbody").innerHTML = `<div class="pad note">Couldn't load that just now. Press Show to try again.</div>`; return; }
         $("#pbody").innerHTML = `<div class="pad note">Adding up 12 months of results… (${attempt + 1} of 4)</div>`; await new Promise((ok) => setTimeout(ok, 1500 * attempt)); }
     }
-    if (!P.overall.rides && !P.upcoming.length) { $("#pbody").innerHTML = `<div class="pad note">No ${type === "jockey" ? "rides" : "runners"} found for that in the last 12 months. Check the spelling (pick a name from the list as you type).</div>`; return; }
+    // their barrier trials and jump-outs too (an apprentice yet to ride in a race still shows up here), below everything else
+    if (!withName) personTrials(type, name);
+    if (!P.overall.rides && !P.upcoming.length) { $("#pbody").innerHTML = `<div class="pad note">No ${type === "jockey" ? "race rides" : "race runners"} found for that in the last 12 months${type === "jockey" ? " (trials and jump-outs are below)" : ""}. Check the spelling (pick a name from the list as you type).</div>`; return; }
     const shownTitle = [type === "jockey" ? P.name : P.with, type === "jockey" ? P.with : P.name].filter(Boolean).join(" + ") + (hq ? " on " + hq : "") + (trackName ? " at " + trackName : "");
     $("#ptitle").textContent = pname(shownTitle); document.title = shownTitle + " | The Sporting Almanac";
     const ARR = type === "trainer" && !withName ? await stableArrivals(P.name) : null;
@@ -3930,9 +4305,10 @@
     return s && h0 && s.date === h0.date && String(s.track).toUpperCase() === String(h0.track).toUpperCase() ? s : null; };
   // the stewards' words that matter, in three groups: an unlucky finish, a bad start, a horse that raced keenly
   const STEW_KW = [
-    ["fin", "Unlucky", /\b(disappointed for (a |clear )?(narrow )?run(ning)?|was checked|crowded for room|raced wide and without cover|blocked|held up|(raced|racing) in restricted room|restricted room|(had )?difficulty obtaining (completely )?clear running|(went to the (line|end of the race) )?(not|unable to be|could not be|without being|not able to be) (fully )?tested|unable to be tested|not (fully )?ridden out( to the finish)?|unable to (be )?(fully )?ridden out|unable to ride out( in (a|the) normal manner)?|(an )?inquiry (was )?adjourned|adjourned inquir(y|ies))\b/gi],
+    ["fin", "Unlucky", /\b(disappointed for (a |clear )?(narrow )?run(ning)?|was checked|crowded for room|blocked|held up|(raced|racing) in restricted room|restricted room|(had )?difficulty obtaining (completely )?clear running|(went to the (line|end of the race) )?(not|unable to be|could not be|without being|not able to be) (fully )?tested|unable to be tested|not (fully )?ridden out( to the finish)?|unable to (be )?(fully )?ridden out|unable to ride out( in (a|the) normal manner)?|(an )?inquiry (was )?adjourned|adjourned inquir(y|ies))\b/gi],
     ["start", "Bad start", /\b((very |slightly )?slow (into stride|to begin)( \(\d+L\))?|jumped (only )?fairly|began (awkwardly|only fairly|poorly)|missed the start|got unbalanced|bound(ed|ing)|knuckl(ed|ing)( badly)?|stumbl(ed|ing)|(nearly|almost) (lost|dislodged) (its |the |his |her )?rider|stood flat[- ]footed)\b/gi],
-    ["run", "Keen", /\b(pull(ed|ing) hard|over ?rac(e|ed|ing)|(commenced to )?rac(ed|ing) (very )?keenly|raced ungenerously|failed to settle)\b/gi]];
+    ["run", "Keen", /\b(pull(ed|ing) (very |too )?(hard|keenly|freely|for (its|his|her) head)|pulling(?! up| out| away| back)|over[- ]?rac(e|ed|es|ing)|(commenced to )?rac(ed|ing) (very |too )?(keenly|fiercely|freely)|raced ungenerously|(failed|refused|reluctant|unwilling|declined) to settle|(would|did) not settle|(was |were )?(very |too )?keen( early| throughout| in the early stages)?|fought (the |its )?rider|hard to (settle|restrain)|over-?raced)\b/gi],
+    ["wide", "Wide, no cover", /\b((raced|racing|was|being|travelled|caught|trapped|three|four|five|six|seven|3|4|5|6|7)[- ]?(w|wd|wide)|wide)\b[^.;]{0,25}?\b(no cover|without (any )?cover|w\/o cover|nc)\b|\bwithout cover\b/gi]];
   const stewTags = (t) => STEW_KW.filter(([, , re]) => { re.lastIndex = 0; return re.test(String(t || "")); }).map(([k, l]) => `<span class="stewtag st-${k}">${l}</span>`).join("");
   const stewHi = (t) => { let h = esc(t || ""); for (const [k, , re] of STEW_KW) h = h.replace(re, (m) => `<mark class="stk st-${k}">${m}</mark>`); return h; };
   const stewLine = (s) => s ? `<div class="mini stew" title="Click to read it all">🗒 <b>Last start:</b> ${stewTags(s.comment)} ${stewHi(s.comment)}</div>` : "";
@@ -4040,6 +4416,7 @@
     trackLeaders($("#leaders"), t, card.runs[0], card.runs);
     railHistory($("#railhist"), t, card.runs[0], d);
     todaysBest($("#bestpanel"), nums, races, card.history, upR, t, d);
+    meetingOverview($("#meetover"), t, d, card);
     // Racing Australia's description of the meeting: "Metro · TAB meeting · Melbourne Racing Club"
     get(`/api/meeting-info?date=${d}&track=${encodeURIComponent(t)}`).then((mi) => { const x = (mi && mi.meetings || [])[0]; if (!x || !$("#meta")) return;
       const bits = [x.type, x.tab && x.tab.replace(/\s*MEETING$/i, "").replace(/^TAB$/i, "TAB").replace(/^NON[- ]?TAB$/i, "Non-TAB") + " meeting", x.club].filter(Boolean);
@@ -4082,16 +4459,17 @@
       }
       raceTools(runs, card.history, t, d, n, false);
       const drawRes = () => { if (active !== n) return; $("#runners").innerHTML = resRows(runs); };
-      drawRes(); loadRatings(runs.map((r) => r.horse_key)).then(drawRes);
+      drawRes(); loadRatings(runs.map((r) => r.horse_key)).then(drawRes); loadFast(d, runs).then(drawRes);
       speedMapEditor($('[data-tabcontent="speed"]'), runs, card.history, false, mapKey(r0));
       stewardsPanel($('[data-tabcontent="stewards"]'), t, d, n, runs, false, card.history);
     }
     function resRows(runs) {
+      const F = fieldRatings(runs, card.history), loaded = runs.every((r) => rateAsked[r.horse_key] === 1);
       return byFinish(runs).map((r) => {
         const s = horseStats(withThisRun(r, card.history[r.horse_key]), r);
         DROP.set(r.race + "|" + r.horse_key, { r, prior: card.history[r.horse_key] || [] });
         return `<tr class="${pos(r) === 1 ? "win" : ""}"><td>${posLabel(r)}</td><td class="name">${dropCell(r)}${wasLine(r)}</td><td>${barTxt(r)}</td><td>${personLink("trainer", r.trainer)}</td><td>${personLink("jockey", r.jockey)}</td><td>${dash(r.weight)}</td>
-          <td>${s.last5}</td><td>${s.career.text}</td><td title="Positions in running: at the 800m, then the 400m">${pirCell(r) || "—"}</td><td>${dash(r.starting_odds)}</td><td>${marginTxt(r, runs)}</td>${rtgTd(r)}</tr>`;
+          <td>${s.last5}</td><td>${s.career.text}</td><td title="Positions in running: at the 800m, then the 400m">${pirCell(r) || "—"}</td><td>${dash(r.starting_odds)}</td><td>${marginTxt(r, runs)}</td>${rtgFieldCell(r, F, loaded)}${rtgTd(r)}</tr>`;
       }).join("");
     }
     // after the track rating on a result: the winning time, then where the first three were in running (800m-400m)
@@ -4138,7 +4516,9 @@
       return ` · <span class="avginl" style="${st}" title="${ti}">Avg ${h.replace(/^<td[^>]*>/, "").replace(/<\/td>$/, "")}</span>`; };
     const notable = (r0) => { const t = (String(r0.class || "") + " " + String(r0.race_grade || "")).toUpperCase(), nm = raceName(r0.race_name) || "";
       const g = /GROUP 1|\bG1\b/.test(t) ? "G1" : /GROUP 2|\bG2\b/.test(t) ? "G2" : /GROUP 3|\bG3\b/.test(t) ? "G3" : /LISTED|\bLR\b/.test(t) ? "Listed" : "";
-      return g ? `<span class="gtag">${g}</span> ${esc(nm)}` : /\bcup\b/i.test(nm) ? `<b>${esc(nm)}</b>` : ""; };
+      // the tag says it, so "[Listed Race]" / "(Group 1)" / "(LR)" after the name goes
+      const nm2 = nm.replace(/\s*[\[(]\s*(listed( race)?|lr|group\s*[123]|gr(oup)?\.?\s*[123]|g[123])\s*[\])]\s*/gi, " ").replace(/\s+/g, " ").trim();
+      return g ? `<span class="gtag">${g}</span> ${esc(nm2)}` : /\bcup\b/i.test(nm) ? `<b>${esc(nm)}</b>` : ""; };
     const sBest = {}, sCnt = {};
     for (const k of nums) { if (upR(k)) continue; const w = races[k].find((r) => pos(r) === 1), d0 = num(races[k][0].distance), t0 = w && timeSecs(w.finish_time);
       if (!d0 || !t0) continue; sCnt[d0] = (sCnt[d0] || 0) + 1; if (!sBest[d0] || t0 < sBest[d0].t) sBest[d0] = { k, t: t0 }; }
@@ -4321,12 +4701,17 @@
     const live = runs.filter((r) => !isScr(r)), me = new Map(live.map((r) => [r.horse_key, r])), races = {};
     for (const r of live) for (const h of history[r.horse_key] || []) { const k = `${String(h.track).toUpperCase()}|${h.date}|${h.race}`; (races[k] ||= { h, runners: [] }).runners.push({ r, h }); }
     const met = Object.values(races).filter((x) => x.runners.length >= 2).sort((a, b) => String(b.h.date).localeCompare(String(a.h.date)));
-    if (!met.length) { el.innerHTML = `<div class="pad note">None of today's runners have met before.</div>`; return; }
+    // last start weight against today's (claims taken off: what it actually carries)
+    const wRows = live.map((r) => { const l = (history[r.horse_key] || []).find((h) => num(h.weight) && (!r.date || h.date < r.date)), t = carried(r), lw = l ? num(l.weight) - (num(l.claim) || 0) : null;
+      return `<tr><td>${esc(r.number || "")}</td><td class="name">${esc(r.horse)}</td><td>${lw ? lw + "kg" : "—"}${l ? ` <span class="mini">${esc(fmtDate(l.date))}</span>` : ""}</td><td><b>${t ? t + "kg" : "—"}</b></td>
+        <td>${t && lw ? ((d) => d > 0 ? `<span class="neg">+${d}kg</span>` : d < 0 ? `<span class="pos">−${Math.abs(d)}kg</span>` : "same")(Math.round((t - lw) * 10) / 10) : "—"}</td><td>${r.claim && r.claim !== "0" ? `a${esc(r.claim)} (${esc(pname(r.jockey))})` : ""}</td></tr>`; }).join("");
+    const wTab = `<div class="pad"><b>Weights</b> <span class="mini">(last start against today, after any apprentice claim)</span></div><div class="tablewrap"><table><thead><tr><th>No.</th><th class="name">Horse</th><th>Last start</th><th>Today</th><th>Change</th><th>Claim</th></tr></thead><tbody>${wRows}</tbody></table></div>`;
+    if (!met.length) { el.innerHTML = wTab + `<div class="pad note">None of today's runners have met before.</div>`; return; }
     // the tally: for each pair, how often each finished in front
     const W = {}; for (const m of met) { const rs = m.runners.filter((x) => pos(x.h)).sort((a, b) => pos(a.h) - pos(b.h));
       for (let i = 0; i < rs.length; i++) for (let j = i + 1; j < rs.length; j++) { const a = rs[i].r.horse_key, b = rs[j].r.horse_key; (W[a + "|" + b] = (W[a + "|" + b] || 0) + 1); } }
     const ahead = (a, b) => W[a + "|" + b] || 0;
-    el.innerHTML = `<div class="pad note">${met.length} race${met.length === 1 ? "" : "s"} where today's runners met. In each, today's runners in the order they finished, with their margins.</div>
+    el.innerHTML = wTab + `<div class="pad note">${met.length} race${met.length === 1 ? "" : "s"} where today's runners met. In each, today's runners in the order they finished, with their margins.</div>
       <div class="tablewrap"><table><thead><tr><th>Date</th><th class="name">Race</th><th>Dist</th><th>Going</th><th class="name">Today's runners, in finishing order</th></tr></thead><tbody>${
         met.slice(0, 40).map((m) => { const rs = m.runners.slice().sort((a, b) => (pos(a.h) || 99) - (pos(b.h) || 99));
           return `<tr><td><a href="${raceURL(m.h)}">${fmtDate(m.h.date)}</a></td><td class="name">${esc(track(m.h.track, m.h).name)} R${m.h.race} <span class="mini">${esc(classLabel(m.h) || "")}</span></td><td>${dash(m.h.distance)}</td><td>${esc(goingLabel(m.h)) || "—"}</td>
@@ -4440,7 +4825,7 @@
             const gear = gi.length ? `<td class="name">${gi.map((g) => { const A = GEAR[g], T = GEAR[g + "|" + r.trainer];
               const f = (x, who) => x && !x.error && x.n ? `${who} ${x.w}/${x.n} (${pc(x.w, x.n)}%)${x.roi != null ? ` ${x.roi >= 0 ? "+" : ""}${x.roi}%` : ""}` : "";
               const txt = [f(A, "all"), f(T, "stable")].filter(Boolean).join(" · ");
-              return `<div><b>${esc(g)}</b><br><span class="mini">${A || T ? txt || "no history" : "…"}</span></div>`; }).join("")}</td>` : `<td class="mini">–</td>`;
+              return `<div>${KEY_GEAR.test(g) ? `<b class="keygear">${esc(g)}</b>` : esc(g)}<br><span class="mini">${A || T ? txt || "no history" : "…"}</span></div>`; }).join("")}</td>` : `<td class="mini">–</td>`;
             // jockey
             let jk = `<td class="mini">–</td>`;
             if (r.jockey) { const prevJ = last && last.jockey, J = JSR[r.jockey], P = prevJ && JSR[prevJ];
@@ -4504,6 +4889,7 @@
     let B30 = "";
     draw();
     loadRatings(all.map((r) => r.horse_key)).then(draw);
+    loadFast(d, all).then(draw);      // trial ratings for first starters (and the race-morning locks), same as the race pages
     get(`/api/jt-stats?track=${encodeURIComponent(t)}&date=${d}&v=3`).then((j) => { for (const x of j.runners || []) JT[x.race + "|" + x.number] = x; draw(); }).catch(() => {});
     get(`/api/ratings-record?days=30&v=3`).then((x) => { const o = x && x.overall; if (o && o.races) { B30 = `Top-rated, last 30 days: ${o.win_pct}% won from ${o.races.toLocaleString()}${o.roi != null ? `, ${o.roi >= 0 ? "+" : ""}${o.roi}% at SP` : ""} · <a href="ratings.html">record</a>`; draw(); } }).catch(() => {});
   }
@@ -4590,17 +4976,18 @@
     fastTimesButton({ runs }, t, d, () => {}, { anchor: "#comparelink", after: ".hero", pos: "beforebegin" });
     $("#rmeta").textContent = [r0.distance && r0.distance + "m", raceClassText(r0), money(runs.reduce((a, r) => a + (num(r.prize_money) || 0), 0)), goingLabel(r0)].filter((x) => x && x !== "—").join(" · ");
     function render() {
-      const b = book();
+      const b = book(), F = fieldRatings(runs, card.history), loaded = runs.every((r) => rateAsked[r.horse_key] === 1);
       $("#field").innerHTML = runs.map((r) => {
         const s = horseStats(withThisRun(r, card.history[r.horse_key]), r);
         DROP.set(r.race + "|" + r.horse_key, { r, prior: card.history[r.horse_key] || [] });
         return `<tr class="${pos(r) === 1 ? "win" : ""}"><td>${posLabel(r)}</td><td class="name">${dropCell(r)}${wasLine(r)}</td><td>${barTxt(r)}</td><td>${dash(r.weight)}</td><td>${personLink("jockey", r.jockey)}</td><td>${personLink("trainer", r.trainer)}</td>
-          <td>${s.last5}</td><td>${s.career.text}</td><td>${s.dist.text}</td><td title="Positions in running: at the 800m, then the 400m">${pirTxt(r) || "—"}</td><td>${dash(r.starting_odds)}</td><td>${marginTxt(r, runs)}</td>${rtgTd(r)}
+          <td>${s.last5}</td><td>${s.career.text}</td><td>${s.dist.text}</td><td title="Positions in running: at the 800m, then the 400m">${pirTxt(r) || "—"}</td><td>${dash(r.starting_odds)}</td><td>${marginTxt(r, runs)}</td>${rtgFieldCell(r, F, loaded)}${rtgTd(r)}
           <td><button class="star ${b[r.horse] ? "on" : ""}" data-h="${esc(r.horse)}" title="Blackbook">${b[r.horse] ? "★" : "☆"}</button></td></tr>`;
       }).join("");
       $$("#field .star").forEach((x) => x.onclick = () => { toggleBook(x.dataset.h); render(); });
     }
     loadRatings(runs.map((r) => r.horse_key)).then(() => render());
+    loadFast(d, runs).then(() => render());      // trial ratings for first starters, as before the race
     render();
     speedMapEditor($('[data-tabcontent="speed"]'), runs, card.history, false, mapKey(r0));
     if ($('[data-tabcontent="stats"]')) $('[data-tabcontent="stats"]').innerHTML = raceSummary(runs);
@@ -4667,6 +5054,7 @@
     if (!name) {
       $$("#main > :not(.crumb):not(.controls)").forEach((el) => el.classList.add("hidden"));
       $("#hsearch").focus();
+      topEarners($("#main .controls"));
       return;
     }
     $("#horseName").textContent = name.toUpperCase();
@@ -4737,7 +5125,7 @@
       `<tr style="${isScr(e) ? "opacity:.45;text-decoration:line-through" : ""}"><td>${fmtDate(e.date)}</td><td>${!e.start_time || /^12:00\s*am$/i.test(fmtTime(e.start_time)) ? "—" : esc(fmtTime(e.start_time))}</td><td>${esc(track(e.track, e).name)}</td><td class="name"><a href="${raceURL(e)}">${esc(raceName(e.race_name)) || "Race " + e.race}</a>${isScr(e) ? "" : stagePill(fieldStage([e]), e.date)}</td><td>${dash(e.distance)}</td><td>${dash(e.number)}</td><td>${dash(e.barrier)}</td><td>${wt(e)}</td><td>${dash(e.jockey)}</td></tr>`).join("")}</tbody></table></div>`
       : `<p class="note">No upcoming starts in the next few days.</p>`);
     if (entries.length) { const b = $('[data-panel="entries"]'); if (b) b.textContent = `Entries (${entries.length})`; }
-    loadTrials(name, groups.length > 1 || newcomer ? runs : null, entries);
+    loadTrials(name, groups.length > 1 || newcomer ? runs : null, entries).then(() => { if (window.__fgTrialsReady) window.__fgTrialsReady(); }).catch(() => {});
     const next = entries.find((e) => !isScr(e)) || entries[0];
     const star = (disp) => { const on = !!book()[disp]; $("#star").textContent = on ? "★" : "☆"; $("#star").classList.toggle("on", on); };
     if (!runs.length) {
@@ -4823,6 +5211,12 @@
       <p>Days between last two runs: <b>${prev ? days(prev.date, last.date) : "—"}</b></p>`;
 
     let scope = "all", avgs = null, stew = {}, tc = { lo: 1, hi: 10, syn: true };
+    let withTrials = false; try { withTrials = localStorage.getItem("fg_withtrials") === "1"; } catch (e) {}
+    { const f = $('[data-tabcontent="form"] .filters');
+      if (f && !$("#withtrials")) { f.insertAdjacentHTML("beforeend", ` <button class="filter hidden${withTrials ? " active" : ""}" id="withtrials" type="button" title="Show barrier trials and jump-outs in among the runs, by date (they never count in the record or stats)">+ Trials & jump-outs</button>`);
+        $("#withtrials").onclick = () => { withTrials = !withTrials; $("#withtrials").classList.toggle("active", withTrials); try { localStorage.setItem("fg_withtrials", withTrials ? "1" : "0"); } catch (e) {} renderForm(); }; }
+      window.__fgTrialsReady = () => { if (!HTRIALS.length) return; const b = $("#withtrials"); if (b) b.classList.remove("hidden"); if (withTrials) renderForm(); };
+      if (HTRIALS.length) setTimeout(window.__fgTrialsReady, 0); }
     // track rating of a run, 1 (Firm) to 10 (Heavy); overseas runs without a number go by the going word
     const tcNum = (r) => { const n = parseInt(r.track_condition_numeric, 10), g = going(r);
       if (g === "Synthetic") return "syn"; if (n >= 1 && n <= 10) return n;
@@ -4860,7 +5254,15 @@
       const shown = list.filter(tcOk), list0 = list;
       { const el = $("#tcrec"); if (el) { const st = shown.filter((r) => pos(r)), w = st.filter((r) => pos(r) === 1).length, s2 = st.filter((r) => pos(r) === 2).length, s3 = st.filter((r) => pos(r) === 3).length;
         el.innerHTML = tcAll() ? "" : `· <b>${st.length}: ${w}-${s2}-${s3}</b> on these tracks`; } }
-      $("#formrows").innerHTML = shown.map((r) => {
+      // trials and jump-outs in among the runs, by date (they never count in the record or stats)
+      const tri = withTrials ? HTRIALS : [];
+      const triRow = (t) => { const p = pos(t), jo = /jump/i.test(t.race_name || ""), u = `trials.html?date=${t.date}&track=${encodeURIComponent(t.track)}#heat${t.race}`;
+        const oth = (t.top || []).filter((x) => x.horse_key !== horseKey(t.horse)).slice(0, 2).map((x) => `${posLabel(x)} ${esc(x.horse)}`).join(", ");
+        return `<tr class="trialrow"><td><a href="${u}">${fmtDate(t.date)}</a></td><td></td><td>${esc(track(t.track, t).name)}</td>
+          <td colspan="21" class="name"><span class="pill">${jo ? "Jump-out" : "Trial"}</span> <a href="${u}"><b>${p ? posLabel(t) : dash(t.position)}</b>${t.starters ? "/" + esc(t.starters) : ""}</a>
+          · ${dash(t.distance)}m · ${goCode(t)}${p !== 1 && t.margin ? ` · ${esc(mgn(t.margin))}L` : ""}${runTime(t.finish_time) !== "—" ? ` · ${runTime(t.finish_time)}` : ""} · ${personLink("jockey", t.jockey)}${oth ? ` <span class="mini">· ${oth}</span>` : ""}</td></tr>`; };
+      const triBefore = (k) => tri.filter((t) => k === 0 ? t.date > shown[0].date : t.date > shown[k].date && t.date <= shown[k - 1].date).map(triRow).join("");
+      $("#formrows").innerHTML = shown.map((r, k) => triBefore(k) + (() => {
         const i = runs.indexOf(r), p = runs[i + 1];
         return `<tr class="${pos(r) === 1 ? "win" : ""}"><td><a href="${meetingURL(r.track, r.date)}" title="Every result at this meeting">${fmtDate(r.date)}</a></td>${gapTd(p ? daysBetween(r.date, p.date) : null)}<td><a href="${meetingURL(r.track, r.date)}">${esc(track(r.track).name)}</a></td>
           <td class="name"><a href="${raceURL(r)}">${esc(raceName(r.race_name)) || "Race " + r.race}</a>${replayLink(r)}${r.aka ? ` <span class="akatag" title="Raced under its other name">as ${esc(r.aka)}</span>` : ""}</td><td>${dash(r.distance)}</td><td>${esc(goingLabel(r)) || "—"}</td><td>${esc(classLabel(r)) || "—"}</td>
@@ -4871,8 +5273,9 @@
           <td>${p && classLabel(p) !== classLabel(r) ? esc(classLabel(p) + " → " + classLabel(r)) : "—"}</td></tr>`
           + ((c) => c ? `<tr class="stewrow"><td></td><td colspan="20">🗒 <b>Stewards:</b> ${stewTags(c)} ${stewHi(c)}</td></tr>` : "")(stew[r.date + "|" + String(r.track).toUpperCase() + "|" + r.race])
           // a line between preparations (60+ days off), double for a long spell (more than 180 days)
+          + stableRow(r, p, 24)
           + ((g) => g >= 60 ? `<tr class="rbbreak${g > 180 ? " long" : ""}"><td colspan="24"><span>${g} days${g > 180 ? " · long spell" : " · spell"}</span></td></tr>` : "")(p ? days(p.date, r.date) : 0);
-      }).join("") || `<tr><td colspan="21">${list0.length && !tcAll() ? "No runs on that track rating." : `No ${scope === "aus" ? "Australian" : "international"} runs.`}</td></tr>`;
+      })()).join("") + (tri.length && shown.length ? tri.filter((t) => t.date <= shown[shown.length - 1].date).map(triRow).join("") : "") || `<tr><td colspan="21">${list0.length && !tcAll() ? "No runs on that track rating." : `No ${scope === "aus" ? "Australian" : "international"} runs.`}</td></tr>`;
     }
     $$("[data-scope]").forEach((b) => b.onclick = () => { $$("[data-scope]").forEach((x) => x.classList.toggle("active", x === b)); scope = b.dataset.scope; renderForm(); });
     renderForm();
@@ -5157,9 +5560,12 @@
     // who won each of the runners' last 5 starts (or ran 2nd behind them), and the stewards' comment on them
     const wanted = card.runs.flatMap((r) => (card.history[r.horse_key] || []).filter((h) => runOk(h, r)).slice(0, NR).map((h) => [h.track, h.date, h.race, r.horse_key]));
     let EX = {};
+    // a lookup that failed (busy server, slow first call) is tried again, so nothing is missing on the first look
+    const again = async (f, n = 3) => { for (let i = 0; i < n; i++) { try { const v = await f(); if (v && !v.error) return v; } catch (e) {} await new Promise((r) => setTimeout(r, 600 * (i + 1))); } return {}; };
     // (asked 700 runs at a time: the server takes up to 800 in one go)
     for (let i = 0; i < wanted.length; i += 700) {
-      try { Object.assign(EX, await (await fetch(API + "/api/run-extras", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ runs: wanted.slice(i, i + 700) }) })).json()); } catch (e) {}
+      Object.assign(EX, await again(async () => { const x = await fetch(API + "/api/run-extras", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ runs: wanted.slice(i, i + 700) }) });
+        if (!x.ok) throw new Error(x.status); return x.json(); }));
     }
     const exOf = (h) => EX[`${String(h.track).toUpperCase()}|${h.date}|${h.race}`] || {};
     // the race page's flags too: ⏱ quick last start (or trial / jump-out), and the stewards' health flags (🩸 ❤️ 🦵 …)
@@ -5184,15 +5590,31 @@
     // the horse's record and average SP in each class it has run in, today's class first
     const classChart = (r, prior) => { const today = classKey(r), by = {};
       for (const h of prior) { const k = classKey(h); if (!k) continue; (by[k] ||= []).push(h); }
-      const ks = Object.keys(by).sort((a, b) => (b === today) - (a === today) || (LVL(by[b][0]) ?? 0) - (LVL(by[a][0]) ?? 0)).slice(0, 6);
+      // up to 8 classes: today's, then those nearest today's level (so a BM56 isn't pushed out by a BM70), shown strongest first
+      const lv = (k) => LVL(by[k][0]) ?? 0, tl = LVL(r) ?? 0;
+      const near = Object.keys(by).filter((k) => k !== today).sort((a, b) => Math.abs(lv(a) - tl) - Math.abs(lv(b) - tl) || by[b].length - by[a].length).slice(0, by[today] ? 7 : 8);
+      const ks = [...(by[today] ? [today] : []), ...near.sort((a, b) => lv(b) - lv(a))];
+      const tipOf = (l) => esc(l.map((h) => `${fmtDate(h.date)} ${track(h.track, h).name} ${num(h.distance) || ""}m: ${posLabel(h) || "–"}${h.starters ? "/" + h.starters : ""}${num(h.starting_odds) ? " $" + num(h.starting_odds) : ""}`).join("\n"));
       if (!ks.length) return "";
       const sp = (l) => { const v = l.map((h) => num(h.starting_odds)).filter((x) => x > 1); return v.length ? "$" + (v.reduce((a, b) => a + b, 0) / v.length).toFixed(2) : "—"; };
       return `<table class="rbclass"><tr><th>Class</th><th>Record</th><th>Avg SP</th></tr>${today && !by[today] ? `<tr class="today"><td>${esc(classLabel(r))} (today)</td><td>–</td><td>—</td></tr>` : ""}${ks.map((k) =>
-        `<tr class="${k === today ? "today" : ""}"><td>${esc(classLabel(by[k][0]))}${k === today ? " (today)" : ""}</td><td>${record(by[k]).text}</td><td>${sp(by[k])}</td></tr>`).join("")}</table>`; };
+        `<tr class="${k === today ? "today" : ""}" title="${tipOf(by[k])}"><td>${esc(classLabel(by[k][0]))}${k === today ? " (today)" : ""}</td><td>${record(by[k]).text}</td><td>${sp(by[k])}</td></tr>`).join("")}</table>`; };
     // barrier trials and jump-outs, shown in the form in date order among the race starts
     let TRI = {};
     if ($("#rbtri") && $("#rbtri").value !== "no") try { TRI = await (await fetch(API + "/api/trials-many", { method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify({ keys: [...new Set(card.runs.map((r) => r.horse_key))], before: d }) })).json(); } catch (e) {}
+    // winners out of each trial / jump-out heat shown (raced since / won since, before this meeting)
+    let TWO = {};
+    { const hs = [...new Map(Object.values(TRI).flat().map((t) => [`${String(t.track).toUpperCase()}|${t.date}|${t.race}`, [t.track, t.date, String(t.race)]])).values()];
+      for (let i = 0; i < hs.length; i += 300)
+        Object.assign(TWO, await again(async () => { const x = await fetch(API + "/api/trial-heat-wo", { method: "POST", headers: { "content-type": "application/json" },
+          body: JSON.stringify({ heats: hs.slice(i, i + 300), before: d >= todayISO() ? shiftDate(todayISO(), 1) : d }) }); if (!x.ok) throw new Error(x.status); return x.json(); }, 2)); }
+    const triWo = (t, r) => { const x = TWO[`${String(t.track).toUpperCase()}|${t.date}|${t.race}`]; if (!x || !r) return "<td></td>";
+      // the horse itself isn't counted: not among the winners, nor among those that have raced since
+      const self = nameKey(r.horse || ""), w = (x.winners || []).filter((y) => nameKey(y.horse) !== self);
+      const selfRan = (card.history[r.horse_key] || []).some((h) => h.date > t.date && pos(h));
+      const ran = Math.max(0, x.ran - (selfRan ? 1 : 0));
+      return `<td title="${esc(w.length ? "Won since: " + w.map((y) => `${y.horse} (${fmtDate(y.date)})`).join(", ") : "No winners out of this heat yet")} · ${ran} of the other ${Math.max(0, x.field - 1)} have raced since"><span class="${w.length ? "rbwo" : "mini"}">${w.length}wo/${ran}</span></td>`; };
     // today's conditions in a form line: same track, distance within 50m, same going, same rider -> bold
     const SAMEB = (yes, html) => yes ? `<b class="rbsame">${html}</b>` : html;
     const sameTrk = (h, r) => nameKey(track(h.track, h).name) === nameKey(track(r.track, r).name);
@@ -5201,12 +5623,15 @@
     const sameRider = (h, r) => h.jockey && r.jockey && personName(String(h.jockey)) === personName(String(r.jockey));
     const whoTip = (o) => o ? ` data-hf="${esc(o.horse)}"` : "";
     const trialRow = (t, r) => { const jo = /jump/i.test(t.race_name || ""), p = parseInt(t.position, 10), other = p === 1 ? t.second : t.first;
-      return `<tr class="rbtrial"><td class="${["", "p1", "p2", "p3"][p] || ""}"><b>T ${esc(posLabel(t) || t.position || "")}</b>${t.starters ? "/" + esc(t.starters) : ""}${triFast(t)}</td><td>${SAMEB(r && sameTrk(t, r), esc(track(t.track, t).name))}</td><td>${fmtDate(t.date)}</td><td>${SAMEB(r && sameDist(t, r), dash(t.distance) + "m")}</td>
-        <td>${esc(goingLabel(t)) || "—"}</td><td><i>${jo ? "Jump-out" : "Trial"}</i></td><td></td><td></td><td>${t.barrier && t.barrier !== "0" ? "b" + esc(t.barrier) : ""}</td><td></td><td>${SAMEB(r && sameRider(t, r), esc(shortJ(t.jockey)))}</td><td class="rb84"></td><td></td>
-        <td class="rbwho"${whoTip(other)}>${other ? `${p === 1 ? "2nd " : "1st "}${esc(other.horse)}` : ""}</td><td class="tchover" data-tc="${esc(JSON.stringify([t.track, t.date, num(t.distance), String(t.race)]))}" title="Hover or tap: every heat's time that morning">${p !== 1 && t.first && t.first.time ? timeCell({ ...t, finish_time: t.first.time }) : timeCell(t)}</td><td>${p === 1 ? (t.second && t.second.margin ? esc(mgn(t.second.margin)) + "L" : "") : t.margin ? esc(mgn(t.margin)) + "L" : ""}</td><td title="Lengths faster (+) or slower (−) than the average trial-winning time there">${t.L != null ? figTxt(t.L) : ""}</td></tr>`; };
+      const tu = `trials.html?date=${t.date}&track=${encodeURIComponent(t.track)}#heat${t.race}`, tl = (h) => `<a class="rblink" href="${tu}" title="Open that ${jo ? "jump-out" : "trial"}">${h}</a>`;
+      const pn = (o) => `<span class="pgname" data-hf="${esc(o.horse)}" title="Hover or tap for ${esc(o.horse)}'s form">${esc(o.horse)}</span>`;
+      const who = p === 1 ? (t.second ? `2nd ${pn(t.second)}` : "") : [t.first ? `1st ${pn(t.first)}` : "", p !== 2 && t.second ? `2nd ${pn(t.second)}` : ""].filter(Boolean).join(" · ");
+      return `<tr class="rbtrial"><td class="${["", "p1", "p2", "p3"][p] || ""}">${tl(`<b>T ${esc(posLabel(t) || t.position || "")}</b>${t.starters ? "/" + esc(t.starters) : ""}`)}${triFast(t)}</td><td>${tl(SAMEB(r && sameTrk(t, r), esc(track(t.track, t).name)))}</td><td>${tl(fmtDate(t.date))}</td><td>${SAMEB(r && sameDist(t, r), dash(t.distance) + "m")}</td>
+        <td>${goCode(t)}</td><td><i>${jo ? "Jump-out" : "Trial"}</i></td><td></td>${triWo(t, r)}<td>${t.barrier && t.barrier !== "0" ? "b" + esc(t.barrier) : ""}</td><td></td><td>${SAMEB(r && sameRider(t, r), pLink("jockey", t.jockey, true))}</td><td class="rb84">${pirTxt(t)}</td><td></td>
+        <td class="rbwho">${who}</td><td class="tchover" data-tc="${esc(JSON.stringify([t.track, t.date, num(t.distance), String(t.race)]))}" title="Hover or tap: every heat's time that morning">${p !== 1 && t.first && t.first.time ? timeCell({ ...t, finish_time: t.first.time }) : timeCell(t)}</td><td>${p === 1 ? (t.second && t.second.margin ? esc(mgn(t.second.margin)) + "L" : "") : t.margin ? esc(mgn(t.margin)) + "L" : ""}</td><td title="Lengths faster (+) or slower (−) than the average trial-winning time there">${t.L != null ? figTxt(t.L) : ""}</td></tr>`; };
     const woKeys = [...new Set(wanted.map((x) => `${String(x[0]).toUpperCase()}|${x[1]}|${x[2]}`))];
     const WO = {};
-    const woPart = (i) => get(`/api/last-start-winners?races=${encodeURIComponent(JSON.stringify(woKeys.slice(i * 40, i * 40 + 40).map((k) => { const [a, b, c] = k.split("|"); return [a, b, Number(c)]; })))}&before=${d >= todayISO() ? shiftDate(todayISO(), 1) : d}&v=${LIVE.ver}`).catch(() => ({}));
+    const woPart = (i) => again(() => get(`/api/last-start-winners?races=${encodeURIComponent(JSON.stringify(woKeys.slice(i * 40, i * 40 + 40).map((k) => { const [a, b, c] = k.split("|"); return [a, b, Number(c)]; })))}&before=${d >= todayISO() ? shiftDate(todayISO(), 1) : d}&v=${LIVE.ver}`));
     for (let i = 0; i < Math.ceil(woKeys.length / 40); i += 4)
       Object.assign(WO, ...(await Promise.all([i, i + 1, i + 2, i + 3].filter((x) => x < Math.ceil(woKeys.length / 40)).map(woPart))));
     MT_REG.length = 0;
@@ -5233,7 +5658,9 @@
       return inner ? `<td class="lswhover" data-k="${esc(k)}" data-before="${woBefore}" data-self="${esc(nameKey(self || ""))}" data-label="Form out of this race"
         data-pos="${esc(posLabel(h) || h.position || "")}" data-where="${esc(fmtDate(h.date) + " " + track(h.track, h).name)}" data-trk="${esc(track(h.track, h).name)}">${inner}</td>` : "<td></td>"; };
     const woOf = (h, self) => { const x = WO[`${String(h.track).toUpperCase()}|${h.date}|${h.race}`]; if (!x) return "";
-      const n = (x.winners || []).filter((w) => nameKey(w.horse || "") !== nameKey(self)).length; return `<span class="${n ? "rbwo" : "mini"}">${n}wo</span>`; };
+      const n = (x.winners || []).filter((w) => nameKey(w.horse || "") !== nameKey(self)).length;
+      const ran = (x.field || []).filter((f) => f.next && nameKey(f.horse || "") !== nameKey(self)).length;
+      return `<span class="${n ? "rbwo" : "mini"}" title="${n} winner${n === 1 ? "" : "s"} from ${ran} that have raced since">${n}wo/${ran}</span>`; };
     // where it settled, the same way as on the site: position at the 1200m in races of 1400m+, otherwise at the 800m
     const settledAt = (h) => { const at = (v) => { const n = parseInt(v, 10); return n > 0 ? n : null; };
       const st = num(h.distance) >= 1400 && at(h.pos_1200) ? at(h.pos_1200) : at(h.pos_800), n = parseInt(h.starters, 10);
@@ -5242,6 +5669,9 @@
     const figTxt = (L) => { if (L === null) return ""; const k = Math.min(1, Math.abs(L) / 8), a = (0.12 + 0.38 * k).toFixed(2);
       return `<span class="fpill ${L > 0 ? "fplus" : L < 0 ? "fminus" : ""}" style="background:${L > 0 ? `rgba(22,163,74,${a})` : L < 0 ? `rgba(220,38,38,${a})` : "#eef0f3"}">${L > 0 ? "+" : L < 0 ? "−" : ""}${Math.abs(L).toFixed(1)}L</span>`; };
     const rec = (x) => x && x.n ? x.text : "—";
+    // a record with its win and place strike rates; 30% or more is shaded green (win and place judged separately)
+    const recT = (x) => { if (!x || !x.n) return "—"; const w = Math.round(x.win), p = Math.round(x.place);
+      return `${x.text} <span class="rbpct"><span class="${w >= 30 ? "rbgood" : ""}">W${w}%</span> <span class="${p >= 30 ? "rbgood" : ""}">P${p}%</span></span>`; };
     const stamp = new Date().toLocaleTimeString("en-AU", { hour: "numeric", minute: "2-digit" });
     const head = `<div class="rbhead"><span>THE <b>SPORTING</b> ALMANAC</span><span>${esc(tr.name)} · ${esc(fmtDate(d, true))} · updated ${esc(stamp)}</span></div>`;
     const key = `<section class="rbrace rbkey">${head}<h2>How to read this racebook</h2>
@@ -5255,15 +5685,15 @@
       <h3>Each runner's ${NR >= 9999 ? "whole career" : "last " + NR + " starts"}, column by column</h3>
       <table class="rbkeyt rbkeycols"><thead><tr><th>Column</th><th>Example</th><th>What it means</th></tr></thead><tbody>
         ${[["Finish", "3/12", "Finishing position / number of starters"], ["Track", "Flemington", "Where it ran"], ["Date", "14 Nov", "Date of the race"],
-           ["Distance", "1200m", "Race distance"], ["Going", "Good 4", "Track rating"], ["Class", "BM70", "Class or grade of the race"],
+           ["Distance", "1200m", "Race distance"], ["Going", "G4", "Track rating, short: F firm, G good, S soft, H heavy, Syn synthetic (hover for the full rating)"], ["Class", "BM70", "Class or grade of the race"],
            ["⏱", "Moon Dart ⏱", "Ran 3+ lengths quicker than the average winning time there at its last start (⏱T: in a trial or jump-out since). On screen, hover it for the details"],
            ["🩸 ❤️ 🦵", "", "Health flags from the stewards' reports: bled, heart irregularity, lame, breathing, must trial, heat stress, lost a plate"],
            ["Prize", "$50K", "Total prize money of the race: a $50K maiden is usually a stronger race than a $16K one"],
-           ["Form out", "2wo", "How many other horses from that race have won since (before this meeting)"],
+           ["Form out", "2wo/4", "Winners out of that race / how many of the others have raced since (before this meeting). The same for a trial or jump-out heat"],
            ["Barrier", "b5", "Barrier it jumped from"], ["Weight", "58kg", "Weight it carried"], ["Jockey", "J Kah", "Jockey that day (first initial)"],
-           ["Settled", "Midfield", "Where it settled in the running: Leader, On Pace (front quarter), Midfield, Off Pace or Backmarker (last fifth). Taken at the 1200m in races of 1400m or more, otherwise at the 800m. Blank = not recorded"], ["SP", "$4.60", "Starting price"],
+           ["PIR", "12-10", "Positions in running: at the 800m and the 400m (1600m+: the 1200m first, e.g. 12-1-1). Hover for where it settled"], ["SP", "$4.60", "Starting price"],
            ["T", "T 2nd/8", "A barrier trial or jump-out (shaded rows), in date order among the race starts: its place, the heat's winner, winning time and margin"],
-           ["1st / 2nd", "1st Fast Lad 57", "The winner and its weight, or if this horse won, the runner-up"],
+           ["Placegetters", "1st Fast Lad 57 · 2nd Bay Boy", "The other placegetters: a winner shows the 2nd and 3rd, a 2nd the winner and 3rd, a 3rd the winner and 2nd, otherwise the first two"],
            ["Time", "1:09.85", "Winning time of the race (on screen, hover or tap it for every winning time at that meeting)"], ["Margin", "1.5L", "Lengths behind the winner (or the winning margin if it won)"],
            ["Speed", "+1.2L", "Lengths faster (+) or slower (−) than the average winner of that class at that track, distance and going"],
            ["🗒", "", "Stewards' comment on the horse in that race, when there was one"]]
@@ -5290,8 +5720,8 @@
           ${sorted.map((r) => { const p = card.history[r.horse_key] || [], x = horseStats(p, r);
             return isScr(r) ? `<tr class="scr"><td>${esc(r.number || "")}</td><td></td><td class="name"><s>${esc(r.horse)}</s></td><td colspan="9" class="mini">scratched</td></tr>`
               : `<tr><td><b>${esc(r.number || "")}</b></td><td class="rbform">${x.last10 || "—"}</td><td class="name"><b><a class="rblink" href="${horseURL(r.horse, r)}" title="Open ${esc(r.horse)}'s full form">${esc(r.horse)}</a></b>${Number(r.emergency) === 1 ? " (EM)" : ""}${firstInAus(r, p) ? ' <span class="rbaus">1st in Aus</span>' : ""}</td><td>${x.career.text}</td>
-                 <td class="name">${esc(pname(r.trainer) || "—")}${firstForTrainer(r, p)}</td><td class="name">${esc(shortJ(r.jockey) || "—")}</td><td>${barTxt(r)}</td><td>${wt(r)}</td>${daysTd(x.daysSince)}${lastSpCell(p)}${aeiTd(p, r)}<td class="rbprice"></td></tr>`; }).join("")}</tbody></table>
-        ${live.some((r) => r.gear) ? `<p class="rbgear"><b>Gear changes:</b> ${live.filter((r) => r.gear).map((r) => `No. ${esc(r.number || "")} <b>${esc(r.horse)}</b>: ${esc(r.gear)}`).join(" · ")}</p>` : ""}
+                 <td class="name">${pLink("trainer", r.trainer) || "—"}${firstForTrainer(r, p)}</td><td class="name">${pLink("jockey", r.jockey, true) || "—"}</td><td>${barTxt(r)}</td><td>${wt(r)}</td>${daysTd(x.daysSince)}${lastSpCell(p)}${aeiTd(p, r)}<td class="rbprice"></td></tr>`; }).join("")}</tbody></table>
+        ${live.some((r) => r.gear) ? `<p class="rbgear"><b>Gear changes:</b> ${live.filter((r) => r.gear).map((r) => `No. ${esc(r.number || "")} <b>${esc(r.horse)}</b>: ${gearHi(r.gear)}`).join(" · ")}</p>` : ""}
         ${sorted.map((r) => {
           const prior = card.history[r.horse_key] || [], s = horseStats(prior, r), scr = isScr(r);
           if (scr) return `<div class="rbrunner scr"><span class="rbnum">${esc(r.number || "")}</span> <s>${esc(r.horse)}</s> <span class="mini">scratched</span></div>`;
@@ -5304,16 +5734,22 @@
           let above = null;
           const brk = (h) => { const d0 = above; above = h.date; if (!d0 || FILTERED) return ""; const g = days(h.date, d0);
             return g >= 60 ? `<tr class="rbbreak${g > 180 ? " long" : ""}"><td colspan="17"><span>${g} days${g > 180 ? " · long spell" : " · spell"}</span></td></tr>` : ""; };
+          const shownRaces = rows.filter((x) => x.h).map((x) => x.h);
           const last3 = rows.map(({ h, t }) => { if (t) return trialRow(t, r); const e = exOf(h), other = pos(h) === 1 ? e.second : e.first, cm = (e.stewards || {})[r.horse_key];
+            // the other placegetters: a winner shows the 2nd and 3rd, a 2nd the winner and 3rd, a 3rd the winner and 2nd, else the first two
+            const P = pos(h), pg = (k, lab, wtOn) => e[k] ? `${lab} <span class="pgname" data-hf="${esc(e[k].horse)}" title="Hover or tap for ${esc(e[k].horse)}'s form">${esc(e[k].horse)}</span>${wtOn && e[k].weight ? " " + esc(e[k].weight) : ""}` : "";
+            const who = (P === 1 ? [pg("second", "2nd"), pg("third", "3rd")] : P === 2 ? [pg("first", "1st", 1), pg("third", "3rd")] : P === 3 ? [pg("first", "1st", 1), pg("second", "2nd")] : [pg("first", "1st", 1), pg("second", "2nd")]).filter(Boolean).join(" · ");
+            const older = prior[prior.indexOf(h) + 1];
             return brk(h) + `<tr><td class="${["", "p1", "p2", "p3"][pos(h)] || ""}"><b>${posLabel(h)}</b>${h.starters ? "/" + esc(h.starters) : ""}</td><td><a class="rblink" href="${raceURL(h)}" title="Open that race">${SAMEB(sameTrk(h, r), esc(track(h.track, h).name))}</a></td><td><a class="rblink" href="${raceURL(h)}" title="Open that race">${fmtDate(h.date)}</a></td><td>${SAMEB(sameDist(h, r), dash(h.distance) + "m")}</td>
-            <td>${SAMEB(sameGo(h, r), esc(goingLabel(h)) || "—")}</td><td class="${LVL(h) != null && LVL(r) != null && LVL(h) > LVL(r) + 1 ? "rbup" : ""}" title="${LVL(h) != null && LVL(r) != null && LVL(h) > LVL(r) + 1 ? "A stronger class than today's" : ""}">${esc(classLabel(h) || "")}</td><td class="rbprize ${prizeN(h.race_prize) && prizeN(r.prize_money) && prizeN(h.race_prize) > prizeN(r.prize_money) * 1.3 ? "rbup" : ""}">${prizeK(h.race_prize)}</td>${woTd(h, r.horse)}<td>${h.barrier ? "b" + esc(h.barrier) : ""}</td><td>${h.weight ? esc(h.weight) + "kg" : ""}</td><td>${SAMEB(sameRider(h, r), esc(shortJ(h.jockey)))}</td><td class="rb84">${settledAt(h)}</td><td>${dash(h.starting_odds)}</td>
-            <td class="rbwho"${whoTip(other)}>${other ? `${pos(h) === 1 ? "2nd " : "1st "}${esc(other.horse)}${other.weight ? " " + esc(other.weight) : ""}` : ""}</td><td class="mtpick rbmt" data-reg="${MT_REG.push([h.track, h.date, num(h.distance), Number(h.race), posLabel(h) || ""]) - 1}" title="Hover or tap: every winning time at that meeting">${timeCell(pos(h) !== 1 && e.first && e.first.time ? { ...h, finish_time: e.first.time } : h)}</td><td>${marginTxt(pos(h) === 1 && e.second ? { ...h, win_margin: e.second.margin } : h)}</td><td title="Lengths faster (+) or slower (−) than the average winner of this class here">${figTxt(lengthsVsAvg(h, avgs))}</td></tr>`
-              + (cm ? `<tr class="rbstew"><td></td><td colspan="16">🗒 ${esc(cm)}</td></tr>` : "") + popLine(h, r.horse); }).join("");
+            <td>${SAMEB(sameGo(h, r), goCode(h))}</td><td class="${LVL(h) != null && LVL(r) != null && LVL(h) > LVL(r) + 1 ? "rbup" : ""}" title="${LVL(h) != null && LVL(r) != null && LVL(h) > LVL(r) + 1 ? "A stronger class than today's" : ""}">${esc(classLabel(h) || "")}</td><td class="rbprize ${prizeN(h.race_prize) && prizeN(r.prize_money) && prizeN(h.race_prize) > prizeN(r.prize_money) * 1.3 ? "rbup" : ""}">${prizeK(h.race_prize)}</td>${woTd(h, r.horse)}<td>${h.barrier ? "b" + esc(h.barrier) : ""}</td><td>${h.weight ? esc(h.weight) + "kg" : ""}</td><td>${SAMEB(sameRider(h, r), pLink("jockey", h.jockey, true))}</td><td class="rb84" title="${esc(settledAt(h))}">${pirTxt(h)}</td><td>${dash(h.starting_odds)}</td>
+            <td class="rbwho">${who}</td><td class="mtpick rbmt" data-reg="${MT_REG.push([h.track, h.date, num(h.distance), Number(h.race), posLabel(h) || ""]) - 1}" title="Hover or tap: every winning time at that meeting">${((tc) => e.fast ? `<span class="goldtime" title="Fastest of the ${e.fast} races over ${num(h.distance)}m at this meeting">${tc}</span>` : tc)(timeCell(pos(h) !== 1 && e.first && e.first.time ? { ...h, finish_time: e.first.time } : h))}</td><td>${marginTxt(pos(h) === 1 && e.second ? { ...h, win_margin: e.second.margin } : h)}</td><td title="Lengths faster (+) or slower (−) than the average winner of this class here">${figTxt(lengthsVsAvg(h, avgs))}</td></tr>`
+              + (cm ? `<tr class="rbstew"><td></td><td colspan="16">🗒 ${esc(cm)}</td></tr>` : "") + popLine(h, r.horse)
+              + (older && shownRaces.includes(older) && !FILTERED ? stableRow(h, older, 17) : ""); }).join("");
           const f5 = prior.slice(0, 5).map((h) => lengthsVsAvg(h, avgs)).filter((x) => x !== null), fig = f5.length ? Math.round(f5.reduce((a, b) => a + b, 0) / f5.length * 10) / 10 : null;
           return `<div class="rbrunner"><div class="rbtop"><span class="rbnum">${esc(r.number || "")}</span>${silk(r)}
-              <div class="rbname"><b><a class="rblink" href="${horseURL(r.horse, r)}" title="Open ${esc(r.horse)}'s page">${esc(r.horse)}</a></b>${fastIcon(r)}${Number(r.emergency) === 1 ? ' <span class="pill">EM</span>' : ""}${((c) => c ? `<span class="vetchips rbvet">${c}</span>` : "")(vetChips(r, prior))}<div class="mini">Barrier ${barTxt(r)} · ${wt(r)}kg · ${esc(shortJ(r.jockey) || "—")} · Trainer: ${esc(pname(r.trainer) || "—")}${firstForTrainer(r, prior)}</div>${firstAusNote(firstInAus(r, prior))}</div>
+              <div class="rbname"><b><a class="rblink" href="${horseURL(r.horse, r)}" title="Open ${esc(r.horse)}'s page">${esc(r.horse)}</a></b>${fastIcon(r)}${Number(r.emergency) === 1 ? ' <span class="pill">EM</span>' : ""}${((c) => c ? `<span class="vetchips rbvet">${c}</span>` : "")(vetChips(r, prior))}<div class="mini">Barrier ${barTxt(r)} · ${wt(r)}kg · ${pLink("jockey", r.jockey, true) || "—"} · Trainer: ${pLink("trainer", r.trainer) || "—"}${firstForTrainer(r, prior)}</div>${firstAusNote(firstInAus(r, prior))}</div>
               <div class="rbcareer"><div><span class="mini">Career</span> <b>${s.career.text}</b></div><div><span class="mini">Last 10</span> <b>${s.last10 || "—"}</b></div>${fig === null ? "" : `<div><span class="mini">Speed (${f5.length} run${f5.length === 1 ? "" : "s"})</span> <b>${figTxt(fig)}</b></div>`}</div></div>
-            <div class="rbstats">Track ${rec(s.track)} · Dist ${rec(s.dist)} · Trk/Dist ${rec(s.trackDist)} · Good ${gd("Good")} · Soft ${gd("Soft")} · Heavy ${gd("Heavy")} · 1st up ${rec(s.firstUp)} · 2nd up ${rec(s.secondUp)} · 3rd up ${rec(s.thirdUp)} · 3rd up+ ${rec(s.thirdUpPlus)} · ${s.daysSince === null ? "First starter" : s.daysSince + " days since run"}${((w) => w ? ` · ${days(w.date, d)} days since win` : prior.length ? " · no wins yet" : "")(prior.find((h) => pos(h) === 1))}${r.gear ? ` · <b>Gear:</b> ${esc(r.gear)}` : ""}</div>
+            <div class="rbstats">Track ${recT(s.track)} · Dist ${recT(s.dist)} · Trk/Dist ${recT(s.trackDist)} · ${["Good", "Soft", "Heavy"].map((g) => g === going(r) ? `<span class="rbtoday">${g} (today) ${recT(record(prior.filter((h) => going(h) === g)))}</span>` : `${g} ${gd(g)}`).join(" · ")}${going(r) === "Synthetic" ? ` · <span class="rbtoday">Synthetic (today) ${recT(record(prior.filter((h) => going(h) === "Synthetic")))}</span>` : ""} · ${[[1, "1st up", s.firstUp], [2, "2nd up", s.secondUp], [3, "3rd up", s.thirdUp], [4, "3rd up+", s.thirdUpPlus]].map(([k, lab, x]) => ((u) => u === k || (k === 4 && u > 3) ? `<span class="rbtoday">${lab} (today) ${recT(x)}</span>` : `${lab} ${rec(x)}`)(upNumber(prior, r))).join(" · ")} · ${s.daysSince === null ? "First starter" : s.daysSince + " days since run"}${((w) => w ? ` · ${days(w.date, d)} days since win` : prior.length ? " · no wins yet" : "")(prior.find((h) => pos(h) === 1))}${r.gear ? ` · <b>Gear:</b> ${gearHi(r.gear)}` : ""}</div>
             <div class="rbextra">${jtLine(r)}${classChart(r, prior)}</div>
             ${last3 ? `<table class="rblast">${last3}</table>` : `<p class="mini" style="margin:2px 0 0">No race starts or trials yet.</p>`}</div>`;
         }).join("")}
@@ -5731,4 +6167,18 @@
     };
     load(); setInterval(load, 120000);
   }
+})();
+
+// keep the header over the horse-name column pinned too, so it lines up with the sticky names
+(function () {
+  const tag = () => document.querySelectorAll(".tablewrap table").forEach((t) => {
+    const row = t.tBodies[0] && t.tBodies[0].rows[0]; if (!row || !t.tHead) return;
+    const i = [...row.cells].findIndex((c) => c.querySelector(":scope > .horsecell"));
+    if (i < 0) return;
+    const hr = t.tHead.rows[t.tHead.rows.length - 1]; const th = hr && hr.cells[i];
+    if (th && !th.classList.contains("stickname")) th.classList.add("stickname");
+  });
+  let q = 0; const run = () => { if (!q) q = requestAnimationFrame(() => { q = 0; tag(); }); };
+  new MutationObserver(run).observe(document.documentElement, { childList: true, subtree: true });
+  document.addEventListener("DOMContentLoaded", run);
 })();
