@@ -2682,7 +2682,7 @@
     if (prior.length < 10 || prior.some((h) => pos(h) === 1)) return 0;
     return Math.min(8, 3 + (prior.length - 10) * 0.5);
   }
-  // ---- race-morning lock: the first time a race's ratings are fully worked out on race day (before it starts) they're
+  // ---- the lock: the first time a race's ratings are fully worked out once the final field is out (before it starts) they're
   // saved, and from then on every page shows that saved version - before the race, in the results and in the record.
   // Only a scratching changes the order (the rest move up).
   const PRE = {}, preAsked = {}, prePosted = {};
@@ -2714,9 +2714,11 @@
       out[r.horse_key] = { ...m, raw: m.mark, pen, mark: m.mark - pen, adj: m.mark - pen - (w ? 2 * (w - 58) : 0) }; });
     const order = Object.entries(out).sort((a, b) => b[1].adj - a[1].adj);
     order.forEach(([k, x], i) => { x.rank = i + 1; x.of = order.length; });
-    // race day, before the jump, everything loaded (ratings, trial times, and no lock yet): lock this one
-    if (r0 && order.length && r0.date === todayISO() && pk in PRE && !(r0.start_time && Date.parse(r0.start_time) <= Date.now())
-        && !pos(r0) && live0.every((r) => rateAsked[r.horse_key] === 1 && (r.date + "|" + r.horse_key) in fastAsked && !fastWait[r.date + "|" + r.horse_key]))
+    // final field out (barriers drawn), before the jump, everything loaded (ratings, trial times, no lock yet): lock it
+    // (today's races already run that were never locked are locked as shown, so the record counts the same horse)
+    const runAlready = (r0 && r0.start_time && Date.parse(r0.start_time) <= Date.now()) || (r0 && pos(r0));
+    if (r0 && order.length && r0.date >= todayISO() && (!runAlready || r0.date === todayISO()) && runs.every((r) => isScr(r) || num(r.barrier) > 0) && pk in PRE
+        && live0.every((r) => rateAsked[r.horse_key] === 1 && (r.date + "|" + r.horse_key) in fastAsked && !fastWait[r.date + "|" + r.horse_key]))
       lockRace(pk, r0.race, out, r0);
     return out;
   }
