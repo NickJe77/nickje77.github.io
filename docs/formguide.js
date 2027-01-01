@@ -2693,7 +2693,7 @@
   }
   function lockRace(pk, race, out, r0) {
     const id = pk + "|" + race; if (prePosted[id]) return; prePosted[id] = 1;
-    const rows = Object.fromEntries(Object.entries(out).map(([k, x]) => [k, { mark: x.mark, raw: x.raw, pen: x.pen, adj: x.adj, last: x.last, best: x.best, n: x.n, ...(x.trial ? { trial: x.trial } : {}) }]));
+    const rows = Object.fromEntries(Object.entries(out).sort((a, b) => (a[1].rank || 99) - (b[1].rank || 99)).map(([k, x]) => [k, { mark: x.mark, raw: x.raw, pen: x.pen, adj: x.adj, last: x.last, best: x.best, n: x.n, ...(x.trial ? { trial: x.trial } : {}) }]));
     fetch(API + "/api/pre-ratings", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ track: String(r0.track).toUpperCase(), date: r0.date, race: Number(race), rows }) })
       .then((x) => x.json()).then((j) => { if (j && j.saved) (PRE[pk] ||= {})[race] = rows; else if (j && j.ok) { delete preAsked[pk]; loadPre(String(r0.track).toUpperCase(), r0.date); } })
       .catch(() => { delete prePosted[id]; });
@@ -2704,7 +2704,8 @@
     const pk = r0 ? String(r0.track || "").toUpperCase() + "|" + r0.date : "", L = pk && PRE[pk] ? PRE[pk][r0.race] : null;
     if (L) {   // locked on race morning: shown as saved; ranks over the runners still in it
       live0.forEach((r) => { const x = L[r.horse_key]; if (x && isFinite(+x.adj)) out[r.horse_key] = { ...x }; });
-      Object.entries(out).sort((a, b) => b[1].adj - a[1].adj).forEach(([k, x], i, A) => { x.rank = i + 1; x.of = A.length; });
+      const li = Object.keys(L);   // a tie goes to the one listed first when it was locked (the record does the same)
+      Object.entries(out).sort((a, b) => b[1].adj - a[1].adj || li.indexOf(a[0]) - li.indexOf(b[0])).forEach(([k, x], i, A) => { x.rank = i + 1; x.of = A.length; });
       Object.defineProperty(out, "locked", { value: true, enumerable: false });
       return out;
     }
@@ -2712,7 +2713,8 @@
     runs.filter((r) => !isScr(r)).forEach((r) => { const m = markOf(history[r.horse_key], r.date) || trialMark(r); if (!m) return;
       const w = carried(r), pen = maidenPen(history[r.horse_key], r.date);
       out[r.horse_key] = { ...m, raw: m.mark, pen, mark: m.mark - pen, adj: m.mark - pen - (w ? 2 * (w - 58) : 0) }; });
-    const order = Object.entries(out).sort((a, b) => b[1].adj - a[1].adj);
+    const numOf = Object.fromEntries(runs.map((r) => [r.horse_key, num(r.number) || 99]));
+    const order = Object.entries(out).sort((a, b) => b[1].adj - a[1].adj || numOf[a[0]] - numOf[b[0]]);   // a tie: lower saddlecloth first
     order.forEach(([k, x], i) => { x.rank = i + 1; x.of = order.length; });
     // final field out (barriers drawn), before the jump, everything loaded (ratings, trial times, no lock yet): lock it
     // (today's races already run that were never locked are locked as shown, so the record counts the same horse)
