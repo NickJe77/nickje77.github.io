@@ -4889,6 +4889,7 @@
     let B30 = "";
     draw();
     loadRatings(all.map((r) => r.horse_key)).then(draw);
+    loadFast(d, all).then(draw);      // trial ratings for first starters (and the race-morning locks), same as the race pages
     get(`/api/jt-stats?track=${encodeURIComponent(t)}&date=${d}&v=3`).then((j) => { for (const x of j.runners || []) JT[x.race + "|" + x.number] = x; draw(); }).catch(() => {});
     get(`/api/ratings-record?days=30&v=3`).then((x) => { const o = x && x.overall; if (o && o.races) { B30 = `Top-rated, last 30 days: ${o.win_pct}% won from ${o.races.toLocaleString()}${o.roi != null ? `, ${o.roi >= 0 ? "+" : ""}${o.roi}% at SP` : ""} · <a href="ratings.html">record</a>`; draw(); } }).catch(() => {});
   }
