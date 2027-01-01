@@ -2393,7 +2393,9 @@
   function loadFast(d, runs) {
     const mine = [...new Set(runs.filter((r) => !isScr(r)).map((r) => r.horse_key).filter(Boolean))];
     const keys = mine.filter((k) => !(d + "|" + k in fastAsked));
-    const waiting = [...new Set(mine.filter((k) => fastWait[d + "|" + k]).map((k) => fastWait[d + "|" + k]))];
+    // the race-morning locked ratings for these meetings come with it (every page that rates a field loads this)
+    const pre = [...new Set(runs.map((r) => String(r.track || "").toUpperCase()).filter(Boolean))].map((t) => loadPre(t, d));
+    const waiting = [...new Set(mine.filter((k) => fastWait[d + "|" + k]).map((k) => fastWait[d + "|" + k])), ...pre];
     if (!keys.length) return Promise.all(waiting).then(() => {});
     keys.forEach((k) => fastAsked[d + "|" + k] = 1);
     const p = loadFastNow(d, keys).finally(() => keys.forEach((k) => delete fastWait[d + "|" + k]));
@@ -2680,14 +2682,42 @@
     if (prior.length < 10 || prior.some((h) => pos(h) === 1)) return 0;
     return Math.min(8, 3 + (prior.length - 10) * 0.5);
   }
+  // ---- race-morning lock: the first time a race's ratings are fully worked out on race day (before it starts) they're
+  // saved, and from then on every page shows that saved version - before the race, in the results and in the record.
+  // Only a scratching changes the order (the rest move up).
+  const PRE = {}, preAsked = {}, prePosted = {};
+  function loadPre(t, d) {
+    const k = t + "|" + d; if (k in preAsked) return preAsked[k];
+    return preAsked[k] = get(`/api/pre-ratings?track=${encodeURIComponent(t)}&date=${d}`).then((x) => { PRE[k] = x && typeof x === "object" ? x : {}; })
+      .catch(() => { PRE[k] = {}; });
+  }
+  function lockRace(pk, race, out, r0) {
+    const id = pk + "|" + race; if (prePosted[id]) return; prePosted[id] = 1;
+    const rows = Object.fromEntries(Object.entries(out).map(([k, x]) => [k, { mark: x.mark, raw: x.raw, pen: x.pen, adj: x.adj, last: x.last, best: x.best, n: x.n, ...(x.trial ? { trial: x.trial } : {}) }]));
+    fetch(API + "/api/pre-ratings", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ track: String(r0.track).toUpperCase(), date: r0.date, race: Number(race), rows }) })
+      .then((x) => x.json()).then((j) => { if (j && j.saved) (PRE[pk] ||= {})[race] = rows; else if (j && j.ok) { delete preAsked[pk]; loadPre(String(r0.track).toUpperCase(), r0.date); } })
+      .catch(() => { delete prePosted[id]; });
+  }
   function fieldRatings(runs, history) {
     const out = {};
+    const live0 = runs.filter((r) => !isScr(r)), r0 = live0[0] || runs[0];
+    const pk = r0 ? String(r0.track || "").toUpperCase() + "|" + r0.date : "", L = pk && PRE[pk] ? PRE[pk][r0.race] : null;
+    if (L) {   // locked on race morning: shown as saved; ranks over the runners still in it
+      live0.forEach((r) => { const x = L[r.horse_key]; if (x && isFinite(+x.adj)) out[r.horse_key] = { ...x }; });
+      Object.entries(out).sort((a, b) => b[1].adj - a[1].adj).forEach(([k, x], i, A) => { x.rank = i + 1; x.of = A.length; });
+      Object.defineProperty(out, "locked", { value: true, enumerable: false });
+      return out;
+    }
     if (fewRaced(runs, history)) { Object.defineProperty(out, "few", { value: true, enumerable: false }); return out; }
     runs.filter((r) => !isScr(r)).forEach((r) => { const m = markOf(history[r.horse_key], r.date) || trialMark(r); if (!m) return;
       const w = carried(r), pen = maidenPen(history[r.horse_key], r.date);
       out[r.horse_key] = { ...m, raw: m.mark, pen, mark: m.mark - pen, adj: m.mark - pen - (w ? 2 * (w - 58) : 0) }; });
     const order = Object.entries(out).sort((a, b) => b[1].adj - a[1].adj);
     order.forEach(([k, x], i) => { x.rank = i + 1; x.of = order.length; });
+    // race day, before the jump, everything loaded (ratings, trial times, and no lock yet): lock this one
+    if (r0 && order.length && r0.date === todayISO() && pk in PRE && !(r0.start_time && Date.parse(r0.start_time) <= Date.now())
+        && !pos(r0) && live0.every((r) => rateAsked[r.horse_key] === 1 && (r.date + "|" + r.horse_key) in fastAsked && !fastWait[r.date + "|" + r.horse_key]))
+      lockRace(pk, r0.race, out, r0);
     return out;
   }
   function rtgFieldCell(r, F, loaded) {
@@ -4429,16 +4459,17 @@
       }
       raceTools(runs, card.history, t, d, n, false);
       const drawRes = () => { if (active !== n) return; $("#runners").innerHTML = resRows(runs); };
-      drawRes(); loadRatings(runs.map((r) => r.horse_key)).then(drawRes);
+      drawRes(); loadRatings(runs.map((r) => r.horse_key)).then(drawRes); loadFast(d, runs).then(drawRes);
       speedMapEditor($('[data-tabcontent="speed"]'), runs, card.history, false, mapKey(r0));
       stewardsPanel($('[data-tabcontent="stewards"]'), t, d, n, runs, false, card.history);
     }
     function resRows(runs) {
+      const F = fieldRatings(runs, card.history), loaded = runs.every((r) => rateAsked[r.horse_key] === 1);
       return byFinish(runs).map((r) => {
         const s = horseStats(withThisRun(r, card.history[r.horse_key]), r);
         DROP.set(r.race + "|" + r.horse_key, { r, prior: card.history[r.horse_key] || [] });
         return `<tr class="${pos(r) === 1 ? "win" : ""}"><td>${posLabel(r)}</td><td class="name">${dropCell(r)}${wasLine(r)}</td><td>${barTxt(r)}</td><td>${personLink("trainer", r.trainer)}</td><td>${personLink("jockey", r.jockey)}</td><td>${dash(r.weight)}</td>
-          <td>${s.last5}</td><td>${s.career.text}</td><td title="Positions in running: at the 800m, then the 400m">${pirCell(r) || "—"}</td><td>${dash(r.starting_odds)}</td><td>${marginTxt(r, runs)}</td>${rtgTd(r)}</tr>`;
+          <td>${s.last5}</td><td>${s.career.text}</td><td title="Positions in running: at the 800m, then the 400m">${pirCell(r) || "—"}</td><td>${dash(r.starting_odds)}</td><td>${marginTxt(r, runs)}</td>${rtgFieldCell(r, F, loaded)}${rtgTd(r)}</tr>`;
       }).join("");
     }
     // after the track rating on a result: the winning time, then where the first three were in running (800m-400m)
@@ -4944,17 +4975,18 @@
     fastTimesButton({ runs }, t, d, () => {}, { anchor: "#comparelink", after: ".hero", pos: "beforebegin" });
     $("#rmeta").textContent = [r0.distance && r0.distance + "m", raceClassText(r0), money(runs.reduce((a, r) => a + (num(r.prize_money) || 0), 0)), goingLabel(r0)].filter((x) => x && x !== "—").join(" · ");
     function render() {
-      const b = book();
+      const b = book(), F = fieldRatings(runs, card.history), loaded = runs.every((r) => rateAsked[r.horse_key] === 1);
       $("#field").innerHTML = runs.map((r) => {
         const s = horseStats(withThisRun(r, card.history[r.horse_key]), r);
         DROP.set(r.race + "|" + r.horse_key, { r, prior: card.history[r.horse_key] || [] });
         return `<tr class="${pos(r) === 1 ? "win" : ""}"><td>${posLabel(r)}</td><td class="name">${dropCell(r)}${wasLine(r)}</td><td>${barTxt(r)}</td><td>${dash(r.weight)}</td><td>${personLink("jockey", r.jockey)}</td><td>${personLink("trainer", r.trainer)}</td>
-          <td>${s.last5}</td><td>${s.career.text}</td><td>${s.dist.text}</td><td title="Positions in running: at the 800m, then the 400m">${pirTxt(r) || "—"}</td><td>${dash(r.starting_odds)}</td><td>${marginTxt(r, runs)}</td>${rtgTd(r)}
+          <td>${s.last5}</td><td>${s.career.text}</td><td>${s.dist.text}</td><td title="Positions in running: at the 800m, then the 400m">${pirTxt(r) || "—"}</td><td>${dash(r.starting_odds)}</td><td>${marginTxt(r, runs)}</td>${rtgFieldCell(r, F, loaded)}${rtgTd(r)}
           <td><button class="star ${b[r.horse] ? "on" : ""}" data-h="${esc(r.horse)}" title="Blackbook">${b[r.horse] ? "★" : "☆"}</button></td></tr>`;
       }).join("");
       $$("#field .star").forEach((x) => x.onclick = () => { toggleBook(x.dataset.h); render(); });
     }
     loadRatings(runs.map((r) => r.horse_key)).then(() => render());
+    loadFast(d, runs).then(() => render());      // trial ratings for first starters, as before the race
     render();
     speedMapEditor($('[data-tabcontent="speed"]'), runs, card.history, false, mapKey(r0));
     if ($('[data-tabcontent="stats"]')) $('[data-tabcontent="stats"]').innerHTML = raceSummary(runs);
@@ -6140,7 +6172,7 @@
 (function () {
   const tag = () => document.querySelectorAll(".tablewrap table").forEach((t) => {
     const row = t.tBodies[0] && t.tBodies[0].rows[0]; if (!row || !t.tHead) return;
-    const i = [...row.cells].findIndex((c) => c.querySelector(":scope > .horsecell") || (c.classList.contains("name") && c.querySelector('a[href*="horse"]')));
+    const i = [...row.cells].findIndex((c) => c.querySelector(":scope > .horsecell"));
     if (i < 0) return;
     const hr = t.tHead.rows[t.tHead.rows.length - 1]; const th = hr && hr.cells[i];
     if (th && !th.classList.contains("stickname")) th.classList.add("stickname");
