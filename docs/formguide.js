@@ -2624,16 +2624,18 @@
     return x ? { v: x[1], date: x[0], hk: !!hk, ch: prev && L[j + 1] && L[j + 1][1] !== x[1] ? x[1] - L[j + 1][1] : 0 } : null; };
   const rateKey = (h) => `${String(h.track || "").toUpperCase()}|${h.date}|${h.race}|${h.horse_key || horseKey(h.horse)}`;
   function loadRatings(keys) {
-    keys = [...new Set(keys.flatMap((k) => [k, ...(AKA[k] || [])]).filter((k) => k && !(k in rateAsked)))];
+    keys = [...new Set(keys.flatMap((k) => [k, ...(AKA[k] || [])]).filter((k) => k && (!(k in rateAsked) || rateAsked[k] === -1)))];
     if (!keys.length) return Promise.resolve();
     keys.forEach((k) => rateAsked[k] = 0);
     const parts = []; for (let i = 0; i < keys.length; i += 60) parts.push(keys.slice(i, i + 60));
-    return Promise.all(parts.map((p) => Promise.all([get(`/api/ratings?keys=${encodeURIComponent(JSON.stringify(p))}`).then((x) => {
-      ((x && x.rows) || []).forEach(([t, d, n, k, v, l]) => RATE[`${String(t).toUpperCase()}|${d}|${n}|${k}`] = { v, l });
-    }).catch(() => {}),
+    // a failed load is tried once more; if it still fails those horses are marked failed (-1), never "loaded", so a
+    // half-loaded field is never shown as rated or locked
+    const one = (p) => get(`/api/ratings?keys=${encodeURIComponent(JSON.stringify(p))}`).then((x) => {
+      ((x && x.rows) || []).forEach(([t, d, n, k, v, l]) => RATE[`${String(t).toUpperCase()}|${d}|${n}|${k}`] = { v, l }); return true; });
+    return Promise.all(parts.map((p) => Promise.all([one(p).catch(() => new Promise((ok) => setTimeout(ok, 1500)).then(() => one(p))).catch(() => false),
       // official handicap ratings (Racing Australia), newest first
       get(`/api/official?keys=${encodeURIComponent(JSON.stringify(p))}`).then((x) => Object.assign(OFFICIAL, x || {})).catch(() => {})])
-      .then(() => p.forEach((k) => rateAsked[k] = 1)))).then(() => {});
+      .then(([ok]) => p.forEach((k) => rateAsked[k] = ok ? 1 : -1)))).then(() => {});
   }
   const rtgOf = (h) => RATE[rateKey(h)] || null;
   const rtgTxt = (h) => { const x = rtgOf(h); return x ? String(x.v) : "—"; };
