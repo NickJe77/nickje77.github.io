@@ -121,7 +121,14 @@
   // names to show differently from how the feed spells them
   const RENAME = { parislongchamp: "Longchamp" };
   const shortCode = (c) => /^[A-Z0-9 .]{2,5}$/.test(c || "");
+  // New Zealand is covered like Australia (rail, settling, weather, fast races, its own tab): nz marks its tracks,
+  // anz = Australia or New Zealand
   function track(code, extra) {
+    const t = track0(code, extra);
+    if (t.nz === undefined) { t.nz = /^(NZ|NZL|NEW ZEALAND)$/i.test(String(t.state || "")); t.anz = !!t.aus || t.nz; }
+    return t;
+  }
+  function track0(code, extra) {
     const x = extra || {};
     // overseas? from the venue's country, else a non-Australian state/country on the row (GBR, FRA, USA…)
     const st = String(x.venue_country || x.state || x.venue_state || "").toUpperCase();
@@ -828,7 +835,7 @@
   }  // ---- settings: which states and meeting types you want, kept in this browser and (signed in) with your account
   const PREFKEY = "tsa-prefs", AU_STATES = ["VIC", "NSW", "QLD", "SA", "WA", "TAS", "NT", "ACT"], MTYPES = ["Metro", "Provincial", "Country", "Picnic"];
   const getPrefs = () => { try { return { states: [], types: [], hk: true, intl: true, ...(JSON.parse(localStorage.getItem(PREFKEY) || "{}")) }; } catch (e) { return { states: [], types: [], hk: true, intl: true }; } };
-  const prefsSet = (p) => !!(p.states.length || p.types.length || !p.hk || !p.intl);
+  const prefsSet = (p) => !!(p.states.length || p.types.length || p.nz === false || !p.hk || !p.intl);
   async function savePrefs(p) { try { localStorage.setItem(PREFKEY, JSON.stringify(p)); } catch (e) {} if (loggedIn()) await api("/api/auth/prefs", "POST", p).catch(() => {}); }
   async function syncPrefs() {      // once per visit: the account's settings win over this browser's
     if (!loggedIn()) return; try { if (sessionStorage.getItem("tsa-prefs-sync")) return; sessionStorage.setItem("tsa-prefs-sync", "1"); } catch (e) {}
@@ -837,7 +844,7 @@
     else if (prefsSet(getPrefs())) await api("/api/auth/prefs", "POST", getPrefs()).catch(() => {}); }
   // is this meeting one of mine?
   const isMine = (m, P = getPrefs()) => m.t.aus ? ((!P.states.length || P.states.includes(m.t.state)) && (!P.types.length || P.types.includes(m.t.type)))
-    : isHKTrack(m.track, m) ? P.hk !== false : P.intl !== false;
+    : m.t.nz ? P.nz !== false : isHKTrack(m.track, m) ? P.hk !== false : P.intl !== false;
   // add a "My meetings" button to a page's state filter, and start on it when settings are set
   function myStatesButton() {
     const bar = $("#states"); if (!bar || !prefsSet(getPrefs())) return "ALL";
@@ -1414,7 +1421,7 @@
     let windHtml = "", WIND = "";
     try {
       const t = track(code, r0 || {});
-      if (t.aus && t.state && d) {
+      if (t.anz && t.state && d) {
         const w = await get(`/api/weather?track=${encodeURIComponent(code)}&name=${encodeURIComponent(t.name)}&state=${encodeURIComponent(t.state)}&date=${d}`);
         const r = w && w.racing, A = { N: 0, NE: 45, E: 90, SE: 135, S: 180, SW: 225, W: 270, NW: 315 }[r && r.from];
         if (r && A !== undefined) {
@@ -1436,7 +1443,7 @@
   }
   async function weatherStrip(after, code, r0, d) {
     if (!after) return;
-    const t = track(code, r0 || {}); if (!t.aus || !t.state) return;
+    const t = track(code, r0 || {}); if (!t.anz || !t.state) return;
     const old = after.parentNode.querySelector(".wxstrip"); if (old) old.remove();
     let w; try { w = await get(`/api/weather?track=${encodeURIComponent(code)}&name=${encodeURIComponent(t.name)}&state=${encodeURIComponent(t.state)}&date=${d}`); } catch (e) { return; }
     if (!w || w.none) return;
@@ -1453,7 +1460,7 @@
   }
   async function railHistory(host, code, r0, d, mode) {
     if (!host) return;
-    const aus = track(code, r0).aus || isHKTrack(code, r0);   // overseas meetings: no rail or running positions, just the barriers (Hong Kong has both)
+    const aus = track(code, r0).anz || isHKTrack(code, r0);   // overseas meetings: no rail or running positions, just the barriers (Hong Kong and NZ have both)
     let today = aus ? String(r0.rail || "").trim() : "";
     if (!today && aus) {        // results days: the rail isn't on the runners, so look it up
       const x = await get(`/api/rail-of?tracks=${encodeURIComponent(sameTrackCodes(code, r0).join(","))}&date=${d}`).catch(() => null);
@@ -2144,16 +2151,18 @@
     !(String(x.track).toUpperCase() === String(r.track).toUpperCase() && Number(x.race) === Number(r.race)) && (!x.trainer || !r.trainer || sameStable(x.trainer, r.trainer)));
   // a horse lining up in Australia for the first time: it has raced, but only overseas (or it carries an overseas
   // suffix like (GB) and has no Australian starts with us)
+  // (the same for a horse's first start in New Zealand, when the race is in NZ)
   function firstInAus(r, prior) {
-    if (!track(r.track, r).aus) return null;
+    const tr = track(r.track, r); if (!tr.anz) return null;
+    const home = (h) => { const t = track(h.track, h); return tr.nz ? t.nz : t.aus; };
     prior = prior || [];
-    if (prior.some((h) => track(h.track, h).aus)) return null;
-    const away = prior.filter((h) => !track(h.track, h).aus);
+    if (prior.some(home)) return null;
+    const away = prior.filter((h) => !home(h));
     const m = String(r.horse || "").match(/\(([A-Z]{2,3})\)\s*$/), from = m && !["AUS", "NZ"].includes(m[1]) ? m[1] : "";   // NZ-breds often debut here unraced, so only their overseas starts count
     if (!away.length && !from) return null;
-    return { n: away.length, from, last: away[0] || null };
+    return { n: away.length, from, last: away[0] || null, where: tr.nz ? "New Zealand" : "Australia" };
   }
-  const firstAusNote = (f) => f ? `<div class="mini firstaus"><b>First start in Australia</b>${f.n ? ` · ${f.n} start${f.n === 1 ? "" : "s"} overseas, last ${esc(fmtDate(f.last.date))} at ${esc(track(f.last.track, f.last).name)}` : f.from ? ` · imported (${esc(f.from)})` : ""}</div>` : "";
+  const firstAusNote = (f) => f ? `<div class="mini firstaus"><b>First start in ${f.where || "Australia"}</b>${f.n ? ` · ${f.n} start${f.n === 1 ? "" : "s"} overseas, last ${esc(fmtDate(f.last.date))} at ${esc(track(f.last.track, f.last).name)}` : f.from ? ` · imported (${esc(f.from)})` : ""}</div>` : "";
   // jockey with an initial: "Jamie Kah" -> "J Kah"
   const shortJ = (j) => { const w = pname(j).trim().split(/\s+/); return w.length < 2 ? (j || "") : w[0][0] + " " + w.slice(1).join(" "); };
 
@@ -2538,7 +2547,10 @@
     const k = gapKind(n); return k ? `<td class="gap ${k[0]}" title="${k[1]}: ${n} days since its previous run${when === "today" ? "" : ""}">${n}<div class="gapl">${k[1]}</div></td>` : `<td class="gap" title="${n} days since its previous run">${n}</td>`; };
   // young horses against their elders: a 2 or 3yo winning (or close up) in a race open to older horses. Most telling
   // for 3yos early in the season (Aug-Dec) and for 2yos at any time. And a debut win.
-  const youngRestricted = (r) => /\b(?:2|3)\s*-?\s*Y\.?O\.?\b(?!\s*(?:\+|&\s*U|AND\s*U|&\s*O|PLUS))|\b2\s*&\s*3\s*Y/i.test(String(r.class || "") + " " + String(r.race_name || ""));
+  // a race only for young horses: "2YO", "2-Y-O", "3yo" (not "& up"), "2 & 3YO", or nobody in the field older than this horse
+  const youngRestricted = (r) => ["2YO", "3YO"].includes(ageTag(r))
+    || /\b(?:2|3)\s*-?\s*Y[.\-]?\s*O\.?\b(?!\s*(?:\+|&\s*U|AND\s*U|&\s*O|PLUS))|\b2\s*&\s*3\s*Y/i.test(String(r.class || "") + " " + String(r.race_name || ""))
+    || (Number(r.field_age) > 0 && Number(r.field_age) <= (parseInt(r.horse_age, 10) || 0));
   const formBadges = (r, p) => {
     const out = [], a = parseInt(r.horse_age, 10), ps = pos(r), mg = num(mgn(r.margin)), m = parseInt(String(r.date).slice(5, 7), 10);
     if ((a === 2 || a === 3) && ps && !youngRestricted(r) && (ps === 1 || (ps <= 3 && mg && mg <= 1.5))) {
@@ -3100,9 +3112,9 @@
       const same = (u, r) => nameKey(u.t.name) === nameKey(r.t.name)
         || (!TRACKS[String(r.track).toUpperCase()] && r.track.length >= 3 && nameKey(u.t.name).startsWith(String(r.track).toLowerCase().replace(/[^a-z]/g, "")));
       const list = all.filter((m) => !m.upcoming || !done.some((r) => r.t.aus === m.t.aus && same(m, r)))
-        .filter((m) => state === "ALL" || (state === "MINE" ? isMine(m) : state === "HK" ? isHKTrack(m.track, m) : state === "JPN" ? isJPTrack(m.track, m) : state === "INT" ? !m.t.aus && !isHKTrack(m.track, m) && !isJPTrack(m.track, m) : m.t.state === state))
+        .filter((m) => state === "ALL" || (state === "MINE" ? isMine(m) : state === "HK" ? isHKTrack(m.track, m) : state === "JPN" ? isJPTrack(m.track, m) : state === "NZ" ? m.t.nz : state === "INT" ? !m.t.anz && !isHKTrack(m.track, m) && !isJPTrack(m.track, m) : m.t.state === state))
         .filter((m) => (m.t.name + " " + m.track).toLowerCase().includes(q))
-        .sort((a, b) => (b.t.aus - a.t.aus) || (TYPE_ORDER.indexOf(a.t.type) - TYPE_ORDER.indexOf(b.t.type)) || a.t.name.localeCompare(b.t.name));
+        .sort((a, b) => (b.t.aus - a.t.aus) || (b.t.nz - a.t.nz) || (TYPE_ORDER.indexOf(a.t.type) - TYPE_ORDER.indexOf(b.t.type)) || a.t.name.localeCompare(b.t.name));
       $("#count").textContent = list.length + " meetings · " + fmtDate(data.date, true) + (data.date === data.today ? " (today)" : "");
       shown = list; nextUp();
       dayTabs();
@@ -5285,7 +5297,7 @@
     }
     $$("[data-scope]").forEach((b) => b.onclick = () => { $$("[data-scope]").forEach((x) => x.classList.toggle("active", x === b)); scope = b.dataset.scope; renderForm(); });
     renderForm();
-    loadFastRaces(runs.filter((r) => track(r.track).aus)).then(() => { if (runs.some((r) => FASTRACE.has(fastKey(r)))) renderForm(); });
+    loadFastRaces(runs.filter((r) => track(r.track).anz)).then(() => { if (runs.some((r) => FASTRACE.has(fastKey(r)))) renderForm(); });
     loadPrices([...new Set(runs.map((r) => r.horse_key))]).then(() => { if (runs.some(priceOf)) renderForm(); });
 
     // Stats tab: records by distance band, going, track, jockey
@@ -5974,13 +5986,13 @@
           <p class="mini">Tick the states you follow. Leave them all unticked for every state. The Form Guide and Trials pages then open on <b>⭐ My meetings</b> (you can still click All meetings any time).</p>
           <div class="acrow"><b>States</b> ${AU_STATES.map((x) => chk("states", x, P.states.includes(x))).join("")}</div>
           <div class="acrow"><b>Meetings</b> ${MTYPES.map((x) => chk("types", x, P.types.includes(x))).join("")} <span class="mini">(none ticked = all)</span></div>
-          <div class="acrow"><b>Overseas</b> ${chk("hk", "1", P.hk !== false, "Hong Kong")}${chk("intl", "1", P.intl !== false, "Other international")}</div>
+          <div class="acrow"><b>Overseas</b> ${chk("nz", "1", P.nz !== false, "New Zealand")}${chk("hk", "1", P.hk !== false, "Hong Kong")}${chk("intl", "1", P.intl !== false, "Other international")}</div>
           <p class="mini">With one state ticked, Jockeys &amp; Trainers also opens on that state.</p>
           <p><button class="primary" id="acsave">Save settings</button> <button class="filter" id="acclear">Show everything</button> <span id="acmsg" class="mini"></span></p></div></section>`;
       const read = () => ({ states: $$("input[data-g=states]:checked", box).map((x) => x.value), types: $$("input[data-g=types]:checked", box).map((x) => x.value),
-        hk: !!$("input[data-g=hk]", box).checked, intl: !!$("input[data-g=intl]", box).checked });
+        nz: !!$("input[data-g=nz]", box).checked, hk: !!$("input[data-g=hk]", box).checked, intl: !!$("input[data-g=intl]", box).checked });
       $("#acsave").onclick = async () => { await savePrefs(read()); $("#acmsg").textContent = loggedIn() ? "Saved to your account." : "Saved in this browser."; };
-      $("#acclear").onclick = async () => { await savePrefs({ states: [], types: [], hk: true, intl: true }); draw(); $("#acmsg").textContent = "Showing everything."; };
+      $("#acclear").onclick = async () => { await savePrefs({ states: [], types: [], nz: true, hk: true, intl: true }); draw(); $("#acmsg").textContent = "Showing everything."; };
       const out = $("#acout"); if (out) out.onclick = async () => { await api("/api/auth/logout", "POST").catch(() => {}); store.set(TOKEN, ""); store.set(EMAIL, ""); draw(); };
     };
     draw();
